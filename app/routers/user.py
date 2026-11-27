@@ -1,0 +1,46 @@
+from fastapi import APIRouter, Depends
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from app.core.security import get_current_user
+from app.database.database import get_session
+from app.models.user import User as UserDB
+from app.repository.user import UserRepository
+from app.schemas.user import CreateUser, LoginUser, TokenResponse, UserRead
+from app.services.user import UserService
+
+router = APIRouter(prefix="/users", tags=["users"])
+
+
+def get_user_service(session: AsyncSession = Depends(get_session)) -> UserService:
+    return UserService(UserRepository(session))
+
+
+@router.post("/register", response_model=UserRead, status_code=201)
+async def register(user_in: CreateUser, service: UserService = Depends(get_user_service)):
+    return await service.register(user_in)
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    service: UserService = Depends(get_user_service),
+):
+    # Use form_data.username as the identifier (could be email or username)
+    # The service._authenticate_user will normalize and search properly
+    user_in = LoginUser(email=form_data.username, password=form_data.password)
+    return await service.login(user_in)
+
+
+@router.get("", response_model=list[UserRead])
+async def list_users(
+    current_user: UserDB = Depends(get_current_user),
+    service: UserService = Depends(get_user_service),
+):
+    users = await service.repository.get_all()
+    return [UserRead.model_validate(u) for u in users]
+
+
+@router.get("/me-profile", response_model=UserRead)
+async def me_profile(current_user: UserDB = Depends(get_current_user)):
+    return UserRead.model_validate(current_user)
