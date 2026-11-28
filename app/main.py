@@ -1,11 +1,19 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+import os
 
-from app.core.exceptions import EmailAlreadyExistsError, InvalidCredentialsError
+from app.core.exceptions import EmailAlreadyExistsError, InvalidCredentialsError, UsernameAlreadyExistsError
 from app.database.database import create_db
 from app.routers.user import router as user_router
+from app.routers.conversation import router as conversation_router
+from app.routers.message import router as message_router
+from app.routers.websocket import router as websocket_router
+from app.models.conversation import Conversation
+from app.models.conversation_participant import ConversationParticipant
+from app.models.message import Message
 
 
 @asynccontextmanager
@@ -16,6 +24,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(user_router)
+app.include_router(conversation_router)
+app.include_router(message_router)
+app.include_router(websocket_router)
 
 
 @app.exception_handler(InvalidCredentialsError)
@@ -36,6 +47,16 @@ async def email_already_exists_handler(
     )
 
 
+@app.exception_handler(UsernameAlreadyExistsError)
+async def username_already_exists_handler(
+    request: Request, exc: UsernameAlreadyExistsError
+):
+    return JSONResponse(
+        status_code=409,
+        content={"detail": str(exc) or "Usuário já existe"},
+    )
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok"}
@@ -44,3 +65,8 @@ async def health():
 @app.get("/")
 async def api_ok():
     return {"msg": "api funciounando"}
+
+
+@app.get("/chat", response_class=FileResponse)
+async def chat_ui():
+    return FileResponse(os.path.join(os.path.dirname(__file__), "..", "template.html"))
