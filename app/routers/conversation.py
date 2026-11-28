@@ -5,6 +5,9 @@ from app.database.database import get_session
 from app.models.user import User
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
+from app.repository.conversation import ConversationRepository
+from app.repository.friendship import FriendshipRepository
+from app.repository.user import UserRepository
 from app.schemas.conversation import (
     ConversationCreate,
     ConversationRead,
@@ -19,7 +22,10 @@ router = APIRouter(prefix="/conversations", tags=["conversations"])
 
 
 def get_conversation_service(session=Depends(get_session)) -> ConversationService:
-    return ConversationService(session)
+    return ConversationService(
+        session,
+        friendship_repo=FriendshipRepository(session),
+    )
 
 
 @router.post("/", response_model=ConversationRead, status_code=status.HTTP_201_CREATED)

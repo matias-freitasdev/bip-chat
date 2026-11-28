@@ -87,9 +87,24 @@ class TestWebSocket:
             return resp.json()["id"]
 
     async def _setup_two_users(self, base_url):
-        """Register two users, create a conversation between them."""
+        """Register two users, make them friends, create a conversation between them."""
         token1, user1_id = await self._register_and_login(base_url, "wsuser_a", "wsa", "password123")
         token2, user2_id = await self._register_and_login(base_url, "wsuser_b", "wsb", "password123")
+
+        # Make them friends
+        async with httpx.AsyncClient(base_url=base_url) as http_client:
+            headers1 = {"Authorization": f"Bearer {token1}"}
+            headers2 = {"Authorization": f"Bearer {token2}"}
+
+            # User1 sends friend request to user2
+            resp = await http_client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
+            assert resp.status_code == 201, f"Friend request failed: {resp.text}"
+            friendship_id = resp.json()["id"]
+
+            # User2 accepts
+            resp = await http_client.post(f"/friendships/{friendship_id}/accept", headers=headers2)
+            assert resp.status_code == 200, f"Accept failed: {resp.text}"
+
         conv_id = await self._create_conversation(base_url, token1, user2_id)
         return token1, user1_id, token2, user2_id, conv_id
 

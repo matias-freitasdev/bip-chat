@@ -7,6 +7,7 @@ from app.models.conversation_participant import ConversationParticipant
 from app.models.user import User
 from app.repository.conversation import ConversationRepository
 from app.repository.user import UserRepository
+from app.repository.friendship import FriendshipRepository
 from app.schemas.conversation import (
     ConversationCreate,
     ConversationRead,
@@ -17,8 +18,9 @@ from app.schemas.message import MessageRead
 
 
 class ConversationService:
-    def __init__(self, session) -> None:
+    def __init__(self, session, friendship_repo: FriendshipRepository | None = None) -> None:
         self.repository = ConversationRepository(session)
+        self.friendship_repo = friendship_repo or FriendshipRepository(session)
 
     async def _get_other_username(
         self,
@@ -71,10 +73,27 @@ class ConversationService:
                 detail="Informe recipient_id ou recipient_username",
             )
 
+        # Verificar se o usuário destinatário existe (quando recipient_id é fornecido diretamente)
+        if recipient_id is not None:
+            target_user = await self.repository.session.get(User, target_id)
+            if not target_user:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Usuário destinatário não encontrado",
+                )
+
         if current_user.id == target_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Não é possível criar conversa consigo mesmo",
+            )
+
+        # Validar amizade: apenas amigos podem iniciar conversas privadas
+        are_friends = await self.friendship_repo.are_friends(current_user.id, target_id)
+        if not are_friends:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Apenas amigos podem iniciar conversas privadas",
             )
 
         conversation = await self.repository.create_conversation(
@@ -244,6 +263,22 @@ class ConversationService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Usuário não é participante desta conversa",
             )
+
+        # Validar amizade: apenas amigos podem enviar mensagens privadas
+        participants = await self.repository.get_participants(conversation_id)
+        other_user_id = None
+        for p in participants:
+            if p.user_id != current_user.id:
+                other_user_id = p.user_id
+                break
+
+        if other_user_id is not None:
+            are_friends = await self.friendship_repo.are_friends(current_user.id, other_user_id)
+            if not are_friends:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Apenas amigos podem enviar mensagens privadas",
+                )
 
         message = Message(
             sender_id=current_user.id,

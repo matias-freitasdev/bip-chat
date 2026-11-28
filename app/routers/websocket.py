@@ -9,6 +9,8 @@ from app.models.user import User as UserDB
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.repository.conversation import ConversationRepository
+from app.repository.friendship import FriendshipRepository
+from app.repository.user import UserRepository
 from app.services.conversation import ConversationService
 from app.websocket.connection_manager import ConnectionManager
 
@@ -147,7 +149,10 @@ async def websocket_endpoint(
             try:
                 from app.schemas.message import MessageCreate
                 message_create = MessageCreate(content=content.strip())
-                service = ConversationService(session)
+                service = ConversationService(
+                    session,
+                    friendship_repo=FriendshipRepository(session),
+                )
                 persisted_message = await service.send_message(
                     current_user=user,
                     conversation_id=conversation_id,

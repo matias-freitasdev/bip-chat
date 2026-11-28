@@ -11,8 +11,10 @@ from app.routers.user import router as user_router
 from app.routers.conversation import router as conversation_router
 from app.routers.message import router as message_router
 from app.routers.websocket import router as websocket_router
+from app.routers.friendship import router as friendship_router
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
+from app.models.friendship import Friendship
 from app.models.message import Message
 
 
@@ -27,6 +29,7 @@ app.include_router(user_router)
 app.include_router(conversation_router)
 app.include_router(message_router)
 app.include_router(websocket_router)
+app.include_router(friendship_router)
 
 
 @app.exception_handler(InvalidCredentialsError)
