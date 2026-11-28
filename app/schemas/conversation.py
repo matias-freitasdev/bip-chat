@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+import uuid
 
 
 class ConversationCreate(BaseModel):
@@ -19,6 +20,7 @@ class ConversationRead(BaseModel):
     participants: list[ConversationParticipantRead] = []
     other_username: str | None = None
     other_user_id: int | None = None
+    group_id: str | None = None
     last_message_content: str | None = None
     last_message_created_at: str | None = None
     last_message_sender_id: int | None = None

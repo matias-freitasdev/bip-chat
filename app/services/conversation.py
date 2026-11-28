@@ -168,6 +168,7 @@ class ConversationService:
                     participants=participant_reads,
                     other_username=other_username,
                     other_user_id=other_user_id,
+                    group_id=str(conversation.group_id) if conversation.group_id else None,
                     last_message_content=last_message_content,
                     last_message_created_at=str(last_message_created_at) if last_message_created_at else "",
                     last_message_sender_id=last_message_sender_id,

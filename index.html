@@ -169,6 +169,22 @@
             <button onclick="filterConversations('direct')" data-cat="direct" class="cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#282624] text-[#A8A29A] hover:text-[#EAE5DE] transition-colors">Privadas</button>
           </div>
 
+          <!-- Seção BIP GROUPS -->
+          <div class="px-5 pt-6 pb-3 border-t border-[#3E3B37]/40">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="brand-font font-black text-lg text-[#EAE5DE]">BIP GROUPS</h3>
+              <span id="groupCountBadge" class="px-2 py-0.5 rounded-full bg-[#282624] text-[10px] font-bold text-[#A8A29A] border border-[#3E3B37]/50">0 grupos</span>
+            </div>
+            <div id="groupsList" class="space-y-1.5">
+              <!-- Grupos renderizados dinamicamente -->
+            </div>
+            <div class="pt-3">
+              <button onclick="promptCreateGroup()" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#282624] border border-[#3E3B37] text-[#C29E73] text-xs font-bold hover:bg-[#2E2C29] hover:border-[#C29E73]/50 transition-colors">
+                <span>+ Criar grupo</span>
+              </button>
+            </div>
+          </div>
+
           <!-- Busca de usuários para nova conversa -->
           <div class="px-5 pt-4 pb-2">
             <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Iniciar conversa com</label>
@@ -265,12 +281,14 @@
     const API_BASE = window.location.origin;
     const WS_BASE = API_BASE.replace(/^http/, 'ws');
 
-    let token = null;
-    let currentUser = null;
-    let currentConversationId = null;
-    let ws = null;
-    let conversations = [];
-    let messages = [];
+let token = null;
+let currentUser = null;
+let currentConversationId = null;
+let currentGroupId = null;
+let ws = null;
+let conversations = [];
+let groups = [];
+let messages = [];
 
     // =========================================================================
     // AUTH
@@ -410,6 +428,105 @@
       if (!res.ok) return;
       conversations = await res.json();
       renderConversationsList();
+    }
+
+    // =========================================================================
+    // BIP GROUPS
+    // =========================================================================
+    async function loadGroups() {
+      const res = await fetch(`${API_BASE}/groups/`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      groups = await res.json();
+      renderGroups();
+    }
+
+    async function createGroup(name, description = '') {
+      const res = await fetch(`${API_BASE}/groups/`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.detail || 'Erro ao criar grupo');
+        return null;
+      }
+      const g = await res.json();
+      await loadGroups();
+      showToast(`Grupo "${g.name}" criado com sucesso!`);
+      return g;
+    }
+
+    function renderGroups() {
+      const listEl = document.getElementById('groupsList');
+      const badge = document.getElementById('groupCountBadge');
+      if (!listEl || !badge) return;
+
+      badge.textContent = `${groups.length} grupos`;
+
+      if (groups.length === 0) {
+        listEl.innerHTML = '<div class="px-4 py-4 text-center"><p class="text-[#757069] text-[10px]">Nenhum grupo ainda</p></div>';
+        return;
+      }
+
+      listEl.innerHTML = groups.map(g => `
+        <div onclick="selectGroup('${g.id}')" class="cursor-pointer p-3 rounded-xl flex items-center gap-3 transition-all ${currentGroupId === g.id ? 'bg-[#282624] border border-[#3E3B37]' : 'hover:bg-[#282624]/60 border border-transparent'}">
+          <div class="w-10 h-10 rounded-xl shrink-0 overflow-hidden border border-[#3E3B37] bg-[#4B3931] flex items-center justify-center text-[#C29E73] font-extrabold text-[14px]">
+            ${g.name.charAt(0).toUpperCase()}
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between">
+              <h4 class="text-[13px] font-extrabold text-[#EAE5DE] truncate">${escapeHtml(g.name)}</h4>
+              <span class="text-[10px] font-semibold text-[#757069]">${g.created_at ? new Date(g.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
+            </div>
+            <p class="text-[11px] font-medium text-[#A8A29A] truncate mt-0.5">${g.members ? g.members.length : 0} membro${g.members && g.members.length !== 1 ? 's' : ''}</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function promptCreateGroup() {
+      const name = prompt('Nome do grupo:');
+      if (!name || !name.trim()) return;
+      const description = prompt('Descrição (opcional):') || '';
+      await createGroup(name.trim(), description.trim());
+    }
+
+    async function selectGroup(groupId) {
+      currentGroupId = groupId;
+      currentConversationId = null;
+      ws?.close();
+      ws = null;
+
+      const group = groups.find(g => g.id === groupId);
+      if (!group) return;
+
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('chatHeader').classList.remove('hidden');
+      document.getElementById('messagesContainer').classList.remove('hidden');
+
+      document.getElementById('chatTitle').textContent = group.name;
+      document.getElementById('chatSubtitle').textContent = 'Conversa coletiva';
+      document.getElementById('chatAvatar').innerHTML = `
+        <div class="w-full h-full rounded-xl bg-[#4B3931] flex items-center justify-center text-[#C29E73] font-extrabold text-[14px]">
+          ${group.name.charAt(0).toUpperCase()}
+        </div>
+      `;
+
+      renderConversationsList();
+      renderGroups();
+
+      // Buscar a conversa associada ao grupo
+      const res = await fetch(`${API_BASE}/conversations/`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const convs = await res.json();
+        const groupConv = convs.find(c => c.group_id === groupId);
+        if (groupConv) {
+          currentConversationId = groupConv.id;
+          await loadMessages();
+          connectWebSocket();
+        }
+      }
     }
 
     function renderConversationsList() {
@@ -560,6 +677,7 @@
     // =========================================================================
     async function selectConversation(conversationId, otherUsername) {
       currentConversationId = conversationId;
+      currentGroupId = null;
       document.getElementById('emptyState').classList.add('hidden');
       document.getElementById('chatHeader').classList.remove('hidden');
       document.getElementById('messagesContainer').classList.remove('hidden');
@@ -569,6 +687,7 @@
       document.getElementById('chatAvatar').innerHTML = defaultAvatar();
 
       renderConversationsList();
+      renderGroups();
       await loadMessages();
       connectWebSocket();
     }
@@ -661,10 +780,24 @@
     // WEBSOCKET
     // =========================================================================
     function connectWebSocket() {
-      if (!currentConversationId || !token) return;
+      if (!token) return;
       if (ws && ws.readyState === WebSocket.OPEN) ws.close();
 
-      const wsUrl = `${WS_BASE}/ws/conversations/${currentConversationId}?token=${encodeURIComponent(token)}`;
+      // Se estamos em um grupo, buscar a conversa associada
+      let targetConversationId = currentConversationId;
+      if (!targetConversationId && currentGroupId) {
+        const group = groups.find(g => g.id === currentGroupId);
+        if (!group) return;
+        // Buscar conversa do grupo na lista de conversas carregadas
+        const groupConv = conversations.find(c => c.group_id === group.id);
+        if (!groupConv) return;
+        targetConversationId = groupConv.id;
+      }
+      if (!targetConversationId) return;
+
+      currentConversationId = targetConversationId;
+
+      const wsUrl = `${WS_BASE}/ws/conversations/${targetConversationId}?token=${encodeURIComponent(token)}`;
       ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
@@ -697,6 +830,9 @@
               conversation_id: msg.conversation_id,
             });
             renderMessages();
+          } else if (data.type === 'group.member_joined' || data.type === 'group.member_left' || data.type === 'group.member_removed' || data.type === 'group.updated') {
+            // Recarregar grupos quando houver mudança de membros ou info do grupo
+            loadGroups();
           }
         } catch (err) {
           console.error('Erro ao processar mensagem WS:', err);
@@ -718,12 +854,14 @@
 
     function goBackToList() {
       currentConversationId = null;
+      currentGroupId = null;
       ws?.close();
       ws = null;
       document.getElementById('emptyState').classList.remove('hidden');
       document.getElementById('chatHeader').classList.add('hidden');
       document.getElementById('messagesContainer').classList.add('hidden');
       document.getElementById('messagesList').innerHTML = '';
+      renderGroups();
     }
 
     function filterConversations(cat) {
@@ -752,7 +890,7 @@
         token = storedToken;
         authView.classList.add('hidden');
         appView.classList.remove('hidden');
-        loadCurrentUser().then(() => loadConversations()).catch(() => {
+        loadCurrentUser().then(() => loadConversations().then(() => loadGroups())).catch(() => {
           token = null;
           sessionStorage.removeItem('bip_token');
           authView.classList.remove('hidden');
