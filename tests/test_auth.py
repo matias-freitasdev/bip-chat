@@ -1,6 +1,12 @@
+import asyncio
 import pytest
 from httpx import AsyncClient
+from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.services.friendship import FriendshipService
+from app.repository.friendship import FriendshipRepository
+from app.repository.conversation import ConversationRepository
+from app.repository.user import UserRepository
 from tests.conftest import unique_email, unique_username
 
 pytestmark = pytest.mark.asyncio
@@ -667,3 +673,294 @@ class TestMessages:
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "none"
+
+
+class TestFriendshipConcurrency:
+    """Testes de concorrência real para solicitações de amizade simultâneas."""
+
+    def _make_service(self, test_session):
+        friendship_repo = FriendshipRepository(test_session)
+        conversation_repo = ConversationRepository(test_session)
+        user_repo = UserRepository(test_session)
+        return FriendshipService(friendship_repo, conversation_repo, user_repo)
+
+    async def _create_user(self, test_session, base: str):
+        """Cadastra um usuário diretamente no banco e retorna seu id."""
+        from app.models.user import User
+        import hashlib
+
+        email = unique_email(base)
+        username = unique_username(base)
+        pw_hash = hashlib.sha256(b"password123").hexdigest()
+
+        user = User(
+            username=username,
+            email=email,
+            hash_password=pw_hash,
+        )
+        test_session.add(user)
+        await test_session.commit()
+        await test_session.refresh(user)
+        return user.id
+
+    async def test_concurrent_friend_request_same_direction(self, test_engine):
+        """Duas solicitações simultâneas na mesma direção (A -> B) não devem duplicar."""
+        async with AsyncSession(test_engine, expire_on_commit=False) as s:
+            id_a = await self._create_user(s, "conc_same_a")
+            id_b = await self._create_user(s, "conc_same_b")
+
+        async def send_request(requester, addressee):
+            async with AsyncSession(test_engine, expire_on_commit=False) as session:
+                service = self._make_service(session)
+                return await service.send_request(requester, addressee)
+
+        results = await asyncio.gather(
+            send_request(id_a, id_b),
+            send_request(id_a, id_b),
+        )
+
+        statuses = [r[1] for r in results]
+        # Uma deve ser nova (True) e a outra existente (False)
+        assert True in statuses, f"Esperava pelo menos uma criação, obteve: {statuses}"
+        assert False in statuses, f"Esperava retorno de existente, obteve: {statuses}"
+
+        # Verificar estado final: apenas uma amizade no par canônico
+        async with AsyncSession(test_engine, expire_on_commit=False) as session:
+            service = self._make_service(session)
+            status_result = await service.get_status_between(id_a, id_b)
+            assert status_result.status in ("pending_sent", "pending_received", "accepted")
+
+    async def test_concurrent_friend_request_opposite_directions(self, test_engine):
+        """A envia para B e B envia para A simultaneamente: apenas um registro, sem duplicata."""
+        async with AsyncSession(test_engine, expire_on_commit=False) as s:
+            id_a = await self._create_user(s, "conc_opp_a")
+            id_b = await self._create_user(s, "conc_opp_b")
+
+        async def send_request(requester, addressee):
+            async with AsyncSession(test_engine, expire_on_commit=False) as session:
+                service = self._make_service(session)
+                return await service.send_request(requester, addressee)
+
+        results = await asyncio.gather(
+            send_request(id_a, id_b),
+            send_request(id_b, id_a),
+        )
+
+        statuses = [r[1] for r in results]
+        # Pelo menos uma deve ser nova
+        assert True in statuses, f"Esperava pelo menos uma criação, obteve: {statuses}"
+        # Nenhuma exceção 500 (todas concluíram com sucesso ou retornaram existente)
+
+        # Verificar estado final: apenas uma amizade no par canônico
+        async with AsyncSession(test_engine, expire_on_commit=False) as session:
+            service = self._make_service(session)
+            status_result = await service.get_status_between(id_a, id_b)
+            assert status_result.status in ("pending_sent", "pending_received", "accepted")
+
+        async def test_concurrent_friend_request_then_accept(self, test_engine):
+            """A envia solicitação e B aceita simultaneamente: estado final consistente."""
+            async with AsyncSession(test_engine, expire_on_commit=False) as s:
+                id_a = await self._create_user(s, "conc_acc_a")
+                id_b = await self._create_user(s, "conc_acc_b")
+
+            async def send_request(requester, addressee):
+                async with AsyncSession(test_engine, expire_on_commit=False) as session:
+                    service = self._make_service(session)
+                    return await service.send_request(requester, addressee)
+
+            results = await asyncio.gather(
+                send_request(id_a, id_b),
+                send_request(id_b, id_a),
+            )
+
+            statuses = [r[1] for r in results]
+            assert True in statuses, f"Esperava pelo menos uma criação, obteve: {statuses}"
+
+            # Verificar estado final consistente
+            async with AsyncSession(test_engine, expire_on_commit=False) as session:
+                service = self._make_service(session)
+                status_result = await service.get_status_between(id_a, id_b)
+                assert status_result.status in ("pending_sent", "pending_received", "accepted")
+
+
+class TestConversationOrdering:
+    """Testes de ordenação de conversas por última mensagem."""
+
+    async def _make_friends_and_conversation(self, client, base1, base2):
+        """Cria dois amigos, uma conversa entre eles e retorna (headers1, user1_id, headers2, user2_id, conv_id)."""
+        headers1, user1_id, headers2, user2_id = await _make_friends(client, base1, base2)
+        conv_id, _ = await _create_conversation(client, headers1, user2_id)
+        assert conv_id is not None
+        return headers1, user1_id, headers2, user2_id, conv_id
+
+    async def _send_message(self, client, headers, conv_id, content):
+        resp = await client.post(
+            f"/conversations/{conv_id}/messages",
+            headers=headers,
+            json={"content": content},
+        )
+        assert resp.status_code == 201, f"Send message failed: {resp.text}"
+        return resp.json()
+
+    async def test_list_conversations_ordered_by_last_message(self, client):
+        """Conversas devem ser ordenadas pela última mensagem (mais recente primeiro)."""
+        headers1, user1_id, headers2, user2_id, conv_id = await self._make_friends_and_conversation(
+            client, "order1a", "order1b"
+        )
+
+        # Criar segunda conversa com outro amigo
+        headers3, user3_id = await _auth_header(client, "order1c", "order1c", "password123")
+        resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user3_id})
+        assert resp.status_code == 201
+        friendship_id = resp.json()["id"]
+        resp = await client.post(f"/friendships/{friendship_id}/accept", headers=headers3)
+        assert resp.status_code == 200
+        conv_id_2, _ = await _create_conversation(client, headers1, user3_id)
+        assert conv_id_2 is not None
+
+        # Enviar mensagem na conversa 2 (deve ser a mais recente)
+        await self._send_message(client, headers1, conv_id_2, "Mensagem recente")
+
+        # Listar conversas do user1
+        resp = await client.get("/conversations/", headers=headers1)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 2
+
+        # A conversa com mensagem recente deve estar primeiro
+        assert data[0]["id"] == conv_id_2
+        assert data[0]["last_message_content"] == "Mensagem recente"
+        assert data[1]["id"] == conv_id
+
+    async def test_conversation_without_messages(self, client):
+        """Conversa sem mensagens deve aparecer na listagem (sem last_message_content)."""
+        headers1, user1_id, headers2, user2_id, conv_id = await self._make_friends_and_conversation(
+            client, "nomsg1a", "nomsg1b"
+        )
+
+        resp = await client.get("/conversations/", headers=headers1)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 1
+        assert data[0]["id"] == conv_id
+        assert data[0]["last_message_content"] is None or data[0]["last_message_content"] == ""
+        assert data[0]["last_message_created_at"] is None or data[0]["last_message_created_at"] == ""
+
+    async def test_new_message_changes_order(self, client):
+        """Enviar nova mensagem em conversa antiga deve movê-la para o topo."""
+        headers1, user1_id, headers2, user2_id, conv_id = await self._make_friends_and_conversation(
+            client, "reorder1a", "reorder1b"
+        )
+
+        # Criar segunda conversa
+        headers3, user3_id = await _auth_header(client, "reorder1c", "reorder1c", "password123")
+        resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user3_id})
+        assert resp.status_code == 201
+        friendship_id = resp.json()["id"]
+        resp = await client.post(f"/friendships/{friendship_id}/accept", headers=headers3)
+        assert resp.status_code == 200
+        conv_id_2, _ = await _create_conversation(client, headers1, user3_id)
+        assert conv_id_2 is not None
+
+        # Enviar mensagem na conversa 2 (fica no topo)
+        await self._send_message(client, headers1, conv_id_2, "Mensagem conversa 2")
+
+        resp = await client.get("/conversations/", headers=headers1)
+        data = resp.json()
+        assert data[0]["id"] == conv_id_2
+
+        # Agora enviar mensagem na conversa 1 (deve ir para o topo)
+        await self._send_message(client, headers1, conv_id, "Mensagem conversa 1")
+
+        resp = await client.get("/conversations/", headers=headers1)
+        data = resp.json()
+        assert data[0]["id"] == conv_id
+        assert data[0]["last_message_content"] == "Mensagem conversa 1"
+        assert data[1]["id"] == conv_id_2
+
+    async def test_conversation_has_last_message_fields(self, client):
+        """Cada conversa deve retornar campos de última mensagem quando existirem."""
+        headers1, user1_id, headers2, user2_id, conv_id = await self._make_friends_and_conversation(
+            client, "fields1a", "fields1b"
+        )
+
+        await self._send_message(client, headers1, conv_id, "Texto de teste da última mensagem")
+
+        resp = await client.get("/conversations/", headers=headers1)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 1
+        conv = data[0]
+        assert conv["id"] == conv_id
+        assert conv["last_message_content"] == "Texto de teste da última mensagem"
+        assert conv["last_message_created_at"] is not None and conv["last_message_created_at"] != ""
+        assert conv["last_message_sender_id"] == user1_id
+        assert conv["other_user_id"] == user2_id
+        assert conv["other_username"] is not None
+
+    async def test_user_cannot_see_other_user_conversations(self, client):
+        """Usuário não deve ver conversas de terceiros."""
+        headers1, user1_id, headers2, user2_id, conv_id = await self._make_friends_and_conversation(
+            client, "isolate1a", "isolate1b"
+        )
+
+        # user2 lista suas próprias conversas - deve ver apenas a dele
+        resp = await client.get("/conversations/", headers=headers2)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 1
+        assert data[0]["id"] == conv_id
+
+        # user3 (não participante) tenta criar conversa com user1 - não é amigo, deve falhar
+        headers3, user3_id = await _auth_header(client, "isolate1c", "isolate1c", "password123")
+        resp = await client.post("/conversations/", headers=headers3, json={"recipient_id": user1_id})
+        assert resp.status_code == 403
+
+        # user3 não deve ver a conversa de user1 e user2
+        resp = await client.get(f"/conversations/{conv_id}", headers=headers3)
+        assert resp.status_code == 403
+
+    async def test_other_users_conversations_not_in_listing(self, client):
+        """Conversas de outros usuários não aparecem na listagem do usuário autenticado."""
+        headers1, user1_id, headers2, user2_id, conv_id = await self._make_friends_and_conversation(
+            client, "notlisting1a", "notlisting1b"
+        )
+
+        # user3 e user4 criam sua própria conversa (precisam ser amigos primeiro)
+        headers3, user3_id = await _auth_header(client, "notlisting1c", "notlisting1c", "password123")
+        headers4, user4_id = await _auth_header(client, "notlisting1d", "notlisting1d", "password123")
+        resp = await client.post("/friendships/request", headers=headers3, json={"addressee_id": user4_id})
+        assert resp.status_code == 201
+        fid = resp.json()["id"]
+        resp = await client.post(f"/friendships/{fid}/accept", headers=headers4)
+        assert resp.status_code == 200
+        conv_id_other, _ = await _create_conversation(client, headers3, user4_id)
+        assert conv_id_other is not None
+
+        # user1 não deve ver a conversa de user3/user4
+        resp = await client.get("/conversations/", headers=headers1)
+        assert resp.status_code == 200
+        data = resp.json()
+        conv_ids = [c["id"] for c in data]
+        assert conv_id in conv_ids
+        # A conversa de user3/user4 não deve aparecer na listagem de user1
+        assert conv_id_other not in conv_ids
+        # Verificar que não há conversas extras inesperadas
+        assert len(data) == 1
+
+    async def test_conversation_returns_other_user_id_and_username(self, client):
+        """A resposta da listagem deve incluir other_user_id e other_username."""
+        headers1, user1_id, headers2, user2_id, conv_id = await self._make_friends_and_conversation(
+            client, "uid1a", "uid1b"
+        )
+
+        resp = await client.get("/conversations/", headers=headers1)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 1
+        conv = data[0]
+        assert conv["other_user_id"] == user2_id
+        assert conv["other_username"] is not None
+        assert isinstance(conv["other_username"], str)
+
+

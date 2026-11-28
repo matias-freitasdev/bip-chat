@@ -18,6 +18,10 @@ class ConversationRead(BaseModel):
     created_at: str
     participants: list[ConversationParticipantRead] = []
     other_username: str | None = None
+    other_user_id: int | None = None
+    last_message_content: str | None = None
+    last_message_created_at: str | None = None
+    last_message_sender_id: int | None = None
 
     model_config = {"from_attributes": True}
 

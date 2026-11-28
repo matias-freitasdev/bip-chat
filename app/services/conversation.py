@@ -132,13 +132,18 @@ class ConversationService:
         self,
         current_user: User,
     ) -> list[ConversationRead]:
-        """Listar conversas do usuário autenticado."""
-        conversations = await self.repository.get_user_conversations(current_user.id)
+        """Listar conversas do usuário autenticado, ordenadas por última atividade."""
+        conversations_data = await self.repository.get_user_conversations_with_last_message(
+            current_user.id
+        )
 
         result = []
-        for conversation in conversations:
+        for conv_data in conversations_data:
+            conversation = conv_data["conversation"]
             participants = await self.repository.get_participants(conversation.id)
             participant_reads = []
+            other_user_id = None
+            other_username = None
             for p in participants:
                 participant_reads.append(
                     ConversationParticipantRead(
@@ -146,10 +151,15 @@ class ConversationService:
                         joined_at=str(p.joined_at) if p.joined_at else "",
                     )
                 )
+                if p.user_id != current_user.id:
+                    other_user_id = p.user_id
+                    user = await self.repository.session.get(User, p.user_id)
+                    if user:
+                        other_username = user.username
 
-            other_username = await self._get_other_username(
-                current_user.id, conversation.id
-            )
+            last_message_created_at = conv_data["last_message_created_at"]
+            last_message_content = conv_data["last_message_content"]
+            last_message_sender_id = conv_data["last_message_sender_id"]
 
             result.append(
                 ConversationRead(
@@ -157,6 +167,10 @@ class ConversationService:
                     created_at=str(conversation.created_at) if conversation.created_at else "",
                     participants=participant_reads,
                     other_username=other_username,
+                    other_user_id=other_user_id,
+                    last_message_content=last_message_content,
+                    last_message_created_at=str(last_message_created_at) if last_message_created_at else "",
+                    last_message_sender_id=last_message_sender_id,
                 )
             )
 

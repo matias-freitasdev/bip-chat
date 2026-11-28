@@ -621,15 +621,28 @@
         </button>
       </nav>
 
-      <!-- COLUNA 2: Lista de Conversas + Busca de Usuário por Nome -->
+      <!-- COLUNA 2: Lista de Conversas Privadas + Busca -->
       <aside class="flex w-80 shrink-0 flex-col border-r border-bip-border bg-bip-surface/70 xl:w-96">
+        <!-- Seção: BIP GROUPS (reservada, estado vazio) -->
         <div class="border-b border-bip-border p-4 space-y-3">
           <div class="flex items-center justify-between">
-            <h2 class="font-display text-base font-extrabold text-bip-sand">Mensagens</h2>
-            <span id="threadCountBadge" class="rounded-full bg-bip-elevated px-2.5 py-0.5 text-xs font-medium text-bip-muted">4 chats</span>
+            <h2 class="font-display text-base font-extrabold text-bip-sand">BIP GROUPS</h2>
+            <span id="groupCountBadge" class="rounded-full bg-bip-elevated px-2.5 py-0.5 text-xs font-medium text-bip-muted">0 grupos</span>
+          </div>
+          <div class="rounded-2xl border border-bip-border/50 bg-bip-card/50 p-6 text-center">
+            <p class="text-xs font-bold uppercase tracking-wider text-bip-muted">Em breve</p>
+            <p class="mt-1 text-xs text-bip-subtle">BIP Groups estarão disponíveis na próxima atualização.</p>
+          </div>
+        </div>
+
+        <!-- Seção: MENSAGENS PRIVADAS -->
+        <div class="border-b border-bip-border p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-display text-base font-extrabold text-bip-sand">MENSAGENS PRIVADAS</h2>
+            <span id="threadCountBadge" class="rounded-full bg-bip-elevated px-2.5 py-0.5 text-xs font-medium text-bip-muted">0 chats</span>
           </div>
 
-          <!-- Campo de Busca: Acha usuário pelo nome para abrir chat -->
+          <!-- Campo de Busca (preservado para uso futuro com amigos) -->
           <div class="relative flex items-center">
             <span class="pointer-events-none absolute left-3.5 text-bip-muted">
               <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -641,8 +654,8 @@
               id="userSearchInput"
               type="text"
               oninput="renderUsersAndChats()"
-              placeholder="Buscar usuário pelo nome..."
-              aria-label="Buscar usuário pelo nome"
+              placeholder="Buscar conversas..."
+              aria-label="Buscar conversas"
               class="w-full rounded-2xl border border-bip-border bg-bip-card py-2.5 pl-10 pr-9 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
             />
             <button
@@ -657,22 +670,9 @@
               </svg>
             </button>
           </div>
-
-          <!-- Filtros rápidos -->
-          <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-            <button type="button" onclick="setCategoryFilter('all')" data-filter="all" class="filter-chip rounded-xl bg-bip-sand px-3 py-1 text-xs font-bold text-bip-void transition cursor-pointer">
-              Todos
-            </button>
-            <button type="button" onclick="setCategoryFilter('friend')" data-filter="friend" class="filter-chip rounded-xl bg-bip-card px-3 py-1 text-xs font-semibold text-bip-muted hover:text-bip-sand transition cursor-pointer">
-              Pessoas
-            </button>
-            <button type="button" onclick="setCategoryFilter('group')" data-filter="group" class="filter-chip rounded-xl bg-bip-card px-3 py-1 text-xs font-semibold text-bip-muted hover:text-bip-sand transition cursor-pointer">
-              Salas
-            </button>
-          </div>
         </div>
 
-        <!-- Conteúdo Rolável: Resultados de Busca de Usuários + Conversas -->
+        <!-- Conteúdo Rolável: Conversas Privadas -->
         <div id="leftListContainer" class="flex-1 overflow-y-auto p-3 space-y-4">
           <!-- Preenchido dinamicamente via JS -->
         </div>
@@ -1149,23 +1149,16 @@
         const meId = state.currentUserId;
         const other = conv.participants.find((p) => p.user_id !== meId);
         if (!other) continue;
-        const otherUser = state.directoryUsers.find((u) => u._apiId === other.user_id);
-        const userId = otherUser ? otherUser.id : String(other.user_id);
+        const userId = conv.other_user_id ? String(conv.other_user_id) : String(other.user_id);
         if (!state.conversations[userId]) {
           state.conversations[userId] = [];
         }
         state.conversations[userId]._conversationId = conv.id;
-        state.conversations[userId]._otherUserId = other.user_id;
+        state.conversations[userId]._otherUserId = conv.other_user_id;
         state.conversations[userId]._otherUsername = conv.other_username || '';
-        try {
-          const msgs = await loadMessages(conv.id);
-          state.conversations[userId] = msgs;
-          state.conversations[userId]._conversationId = conv.id;
-          state.conversations[userId]._otherUserId = other.user_id;
-          state.conversations[userId]._otherUsername = conv.other_username || '';
-        } catch (e) {
-          console.error('Erro ao carregar mensagens:', e);
-        }
+        state.conversations[userId]._lastMessageContent = conv.last_message_content || null;
+        state.conversations[userId]._lastMessageCreatedAt = conv.last_message_created_at || null;
+        state.conversations[userId]._lastMessageSenderId = conv.last_message_sender_id || null;
       }
     }
 
@@ -1216,9 +1209,20 @@
           const data = JSON.parse(event.data);
           if (data.type === 'message' && data.data) {
             const m = data.data;
-            const userId = state.activeChatId;
-            if (!state.conversations[userId]) state.conversations[userId] = [];
-            state.conversations[userId].push({
+            // Encontrar o userId da conversa pelo conversation_id
+            let targetUserId = null;
+            for (const uid of Object.keys(state.conversations)) {
+              if (state.conversations[uid]._conversationId === m.conversation_id) {
+                targetUserId = uid;
+                break;
+              }
+            }
+            if (!targetUserId) {
+              // Conversa não está no estado local; ignorar
+              return;
+            }
+            if (!state.conversations[targetUserId]) state.conversations[targetUserId] = [];
+            state.conversations[targetUserId].push({
               id: String(m.id),
               sender: m.sender_id === state.currentUserId ? 'me' : 'them',
               type: 'text',
@@ -1226,6 +1230,10 @@
               time: m.created_at ? new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '',
               _apiId: m.id,
             });
+            // Atualizar prévia de última mensagem
+            state.conversations[targetUserId]._lastMessageContent = m.content;
+            state.conversations[targetUserId]._lastMessageCreatedAt = m.created_at || '';
+            state.conversations[targetUserId]._lastMessageSenderId = m.sender_id;
             renderActiveChat();
             renderUsersAndChats();
           }
@@ -1553,135 +1561,104 @@
       clearBtn.classList.toggle('hidden', query.length === 0);
 
       const container = document.getElementById('leftListContainer');
-      const filteredUsers = state.directoryUsers.filter(user => {
-        const matchesQuery = !query || user.name.toLowerCase().includes(query) || user.handle.toLowerCase().includes(query);
-        const matchesCategory = state.categoryFilter === 'all' || user.kind === state.categoryFilter;
-        return matchesQuery && matchesCategory;
+
+      // Construir array de conversas com dados do usuário, ordenado por última atividade
+      const conversationItems = [];
+      for (const userId of Object.keys(state.conversations)) {
+        const msgs = state.conversations[userId];
+        const conversationId = msgs._conversationId;
+        if (!conversationId) continue;
+
+        // Buscar dados do usuário no diretório (para avatar/nome)
+        const user = state.directoryUsers.find((u) => u.id === userId || String(u._apiId) === userId);
+        if (!user) continue;
+
+        const lastContent = msgs._lastMessageContent;
+        const lastCreatedAt = msgs._lastMessageCreatedAt;
+        const lastSenderId = msgs._lastMessageSenderId;
+        const meId = state.currentUserId;
+
+        // Filtrar por busca (nome do usuário ou prévia da mensagem)
+        const matchesQuery = !query ||
+          user.name.toLowerCase().includes(query) ||
+          (lastContent && lastContent.toLowerCase().includes(query));
+
+        if (!matchesQuery) continue;
+
+        const lastTime = lastCreatedAt
+          ? new Date(lastCreatedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+          : '';
+        const preview = lastContent
+          ? (lastContent.length > 40 ? lastContent.slice(0, 40) + '…' : lastContent)
+          : 'Sem mensagens';
+
+        conversationItems.push({
+          userId,
+          user,
+          conversationId,
+          lastTime,
+          preview,
+          isSelected: state.activeChatId === userId,
+        });
+      }
+
+      // Ordenar: conversas com última mensagem primeiro (mais recente), depois sem mensagens
+      conversationItems.sort((a, b) => {
+        const aHas = Boolean(a.preview && a.preview !== 'Sem mensagens');
+        const bHas = Boolean(b.preview && b.preview !== 'Sem mensagens');
+        if (aHas && !bHas) return -1;
+        if (!aHas && bHas) return 1;
+        if (aHas && bHas) {
+          return b.lastTime.localeCompare(a.lastTime);
+        }
+        return 0;
       });
 
-      const activeChatIds = Object.keys(state.conversations);
-      document.getElementById('threadCountBadge').textContent = `${activeChatIds.length} chats`;
+      document.getElementById('threadCountBadge').textContent = `${conversationItems.length} chats`;
 
-      // Quando há busca por nome, destaca os usuários encontrados com ação direta de abrir chat
-      if (query.length > 0) {
-        if (filteredUsers.length === 0) {
-          container.innerHTML = `
-            <div class="rounded-2xl border border-dashed border-bip-border bg-bip-card/50 p-6 text-center">
-              <p class="text-sm font-semibold text-bip-sand">Nenhum usuário encontrado</p>
-              <p class="mt-1 text-xs text-bip-muted">Tente buscar outro nome na rede Bip Chat.</p>
-            </div>
-          `;
-          return;
-        }
-
+      if (conversationItems.length === 0) {
         container.innerHTML = `
-          <div>
-            <p class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-bip-clay">
-              Usuários encontrados (${filteredUsers.length})
-            </p>
-            <div class="space-y-1.5">
-              ${filteredUsers.map(user => `
-                <button
-                  type="button"
-                  onclick="openChatWithUser('${user.id}')"
-                  class="flex w-full items-center justify-between gap-3 rounded-2xl border border-bip-border bg-bip-card p-3 text-left hover:border-bip-clay transition cursor-pointer"
-                >
-                  <div class="flex items-center gap-3 min-w-0">
-                    <div class="relative h-10 w-10 shrink-0 rounded-2xl overflow-hidden border border-bip-border">
-                      ${buildAvatarSvg(user)}
-                      <span class="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-bip-card ${user.online ? 'bg-bip-moss' : 'bg-bip-subtle'}"></span>
-                    </div>
-                    <div class="min-w-0">
-                      <p class="truncate text-sm font-bold text-bip-sand">${escapeHtml(user.name)}</p>
-                      <p class="truncate text-xs text-bip-muted">${escapeHtml(user.role)}</p>
-                    </div>
-                  </div>
-                  <span class="shrink-0 rounded-xl bg-bip-clay/20 px-2.5 py-1 text-[11px] font-bold text-bip-clay">
-                    Abrir chat
-                  </span>
-                </button>
-              `).join('')}
-            </div>
+          <div class="rounded-2xl border border-dashed border-bip-border bg-bip-card/50 p-6 text-center">
+            <p class="text-sm font-semibold text-bip-sand">Nenhuma conversa privada</p>
+            <p class="mt-1 text-xs text-bip-muted">Inicie uma conversa com um amigo através da busca.</p>
           </div>
         `;
         return;
       }
 
-      // Visualização padrão: Conversas abertas + Diretório rápido de pessoas
-      const chatUsers = filteredUsers.filter(u => Boolean(state.conversations[u.id]));
-      const otherUsers = filteredUsers.filter(u => !state.conversations[u.id]);
-
-      let html = '';
-
-      if (chatUsers.length > 0) {
-        html += `
-          <div>
-            <p class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-bip-muted">Conversas</p>
-            <div class="space-y-1.5">
-              ${chatUsers.map(user => {
-                const msgs = state.conversations[user.id] || [];
-                const last = msgs[msgs.length - 1];
-                const preview = last ? (last.type === 'audio' ? `♪ Bip de voz (${last.duration})` : last.text) : 'Sem mensagens';
-                const isSelected = state.activeChatId === user.id;
-
-                return `
-                  <button
-                    type="button"
-                    onclick="openChatWithUser('${user.id}')"
-                    class="flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition cursor-pointer ${
-                      isSelected
-                        ? 'border-bip-clay/60 bg-bip-elevated'
-                        : 'border-transparent bg-bip-card/65 hover:border-bip-border hover:bg-bip-card'
-                    }"
-                  >
-                    <div class="relative h-11 w-11 shrink-0 rounded-2xl overflow-hidden border border-bip-border">
-                      ${buildAvatarSvg(user)}
-                      <span class="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-bip-card ${user.online ? 'bg-bip-moss' : 'bg-bip-subtle'}"></span>
-                    </div>
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center justify-between gap-2">
-                        <p class="truncate text-sm font-bold text-bip-sand">${escapeHtml(user.name)}</p>
-                        <span class="shrink-0 text-[11px] text-bip-muted">${last ? last.time : ''}</span>
-                      </div>
-                      <p class="mt-0.5 truncate text-xs text-bip-muted">${escapeHtml(preview)}</p>
-                    </div>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-          </div>
-        `;
-      }
-
-      if (otherUsers.length > 0) {
-        html += `
-          <div>
-            <p class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-bip-muted">Pessoas disponíveis</p>
-            <div class="space-y-1.5">
-              ${otherUsers.map(user => `
+      container.innerHTML = `
+        <div>
+          <p class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-bip-muted">Conversas</p>
+          <div class="space-y-1.5">
+            ${conversationItems.map(item => {
+              const user = item.user;
+              return `
                 <button
                   type="button"
-                  onclick="openChatWithUser('${user.id}')"
-                  class="flex w-full items-center justify-between gap-3 rounded-2xl border border-transparent bg-bip-card/40 p-2.5 text-left hover:border-bip-border hover:bg-bip-card transition cursor-pointer"
+                  onclick="openChatWithUser('${item.userId}')"
+                  class="flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition cursor-pointer ${
+                    item.isSelected
+                      ? 'border-bip-clay/60 bg-bip-elevated'
+                      : 'border-transparent bg-bip-card/65 hover:border-bip-border hover:bg-bip-card'
+                  }"
                 >
-                  <div class="flex items-center gap-3 min-w-0">
-                    <div class="h-9 w-9 shrink-0 rounded-xl overflow-hidden border border-bip-border">
-                      ${buildAvatarSvg(user)}
-                    </div>
-                    <div class="min-w-0">
-                      <p class="truncate text-xs font-bold text-bip-sand">${escapeHtml(user.name)}</p>
-                      <p class="truncate text-[11px] text-bip-muted">${escapeHtml(user.role)}</p>
-                    </div>
+                  <div class="relative h-11 w-11 shrink-0 rounded-2xl overflow-hidden border border-bip-border">
+                    ${buildAvatarSvg(user)}
+                    <span class="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-bip-card ${user.online ? 'bg-bip-moss' : 'bg-bip-subtle'}"></span>
                   </div>
-                  <span class="text-[11px] font-semibold text-bip-clay">Chat</span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <p class="truncate text-sm font-bold text-bip-sand">${escapeHtml(user.name)}</p>
+                      <span class="shrink-0 text-[11px] text-bip-muted">${item.lastTime}</span>
+                    </div>
+                    <p class="mt-0.5 truncate text-xs text-bip-muted">${escapeHtml(item.preview)}</p>
+                  </div>
                 </button>
-              `).join('')}
-            </div>
+              `;
+            }).join('')}
           </div>
-        `;
-      }
-
-      container.innerHTML = html;
+        </div>
+      `;
     }
 
     /* =====================================================================
@@ -1791,6 +1768,10 @@
           text,
           time: now,
         });
+        // Atualizar prévia de última mensagem (otimista)
+        state.conversations[chatId]._lastMessageContent = text;
+        state.conversations[chatId]._lastMessageCreatedAt = new Date().toISOString();
+        state.conversations[chatId]._lastMessageSenderId = state.currentUserId;
         input.value = '';
         renderUsersAndChats();
         renderActiveChat();
@@ -1800,6 +1781,10 @@
           method: 'POST',
           body: JSON.stringify({ content: text }),
         });
+        // Atualizar prévia com dados persistidos
+        state.conversations[chatId]._lastMessageContent = persisted.content;
+        state.conversations[chatId]._lastMessageCreatedAt = persisted.created_at || new Date().toISOString();
+        state.conversations[chatId]._lastMessageSenderId = persisted.sender_id;
         // Atualiza a mensagem otimista com o ID real
         const optimisticIdx = state.conversations[chatId].findIndex((m) => m.id === 'msg-' + Date.now() && m.text === text);
         // Substitui por mensagem persistida se encontrar
@@ -1833,6 +1818,10 @@
         label: 'Bip rápido enviado',
         time: now
       });
+      // Atualizar prévia de última mensagem
+      state.conversations[chatId]._lastMessageContent = '♪ Bip de voz (0:07)';
+      state.conversations[chatId]._lastMessageCreatedAt = new Date().toISOString();
+      state.conversations[chatId]._lastMessageSenderId = state.currentUserId;
 
       renderUsersAndChats();
       renderActiveChat();

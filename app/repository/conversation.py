@@ -1,9 +1,10 @@
-from sqlmodel import select, func
+from sqlmodel import select, func, and_
 
 from app.database.database import get_session
 from app.models.user import User
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
+from app.models.message import Message
 from app.repository.user import UserRepository
 
 
@@ -103,6 +104,69 @@ class ConversationRepository:
                 conversations.append(conv)
 
         return conversations
+
+    async def get_user_conversations_with_last_message(
+        self, user_id: int
+    ) -> list[dict]:
+        """Retornar conversas do usuário ordenadas por última atividade.
+
+        Cada item é um dicionário com:
+          - conversation: Conversation
+          - last_message_content: str | None
+          - last_message_created_at: datetime | None
+          - last_message_sender_id: int | None
+        Usa window function para evitar consultas N+1.
+        """
+        # Mensagens ranqueadas por conversa (rn = 1 => mensagem mais recente)
+        ranked_msg = (
+            select(
+                Message,
+                func.row_number().over(
+                    partition_by=Message.conversation_id,
+                    order_by=Message.created_at.desc(),
+                ).label("rn"),
+            )
+            .subquery()
+        )
+
+        stmt = (
+            select(
+                Conversation,
+                ranked_msg.c.content.label("last_message_content"),
+                ranked_msg.c.created_at.label("last_message_created_at"),
+                ranked_msg.c.sender_id.label("last_message_sender_id"),
+            )
+            .join(
+                ConversationParticipant,
+                ConversationParticipant.conversation_id == Conversation.id,
+            )
+            .outerjoin(
+                ranked_msg,
+                and_(
+                    ranked_msg.c.conversation_id == Conversation.id,
+                    ranked_msg.c.rn == 1,
+                ),
+            )
+            .where(ConversationParticipant.user_id == user_id)
+            .order_by(
+                ranked_msg.c.created_at.is_(None),
+                ranked_msg.c.created_at.desc(),
+                Conversation.id.desc(),
+            )
+        )
+
+        result = await self.session.exec(stmt)
+        rows = result.all()
+
+        return [
+            {
+                "conversation": row[0],
+                "last_message_content": row[1],
+                "last_message_created_at": row[2],
+                "last_message_sender_id": row[3],
+            }
+            for row in rows
+        ]
 
     async def get_conversation(self, conversation_id: int) -> Conversation | None:
         """Retornar uma conversa pelo ID."""
