@@ -6,6 +6,8 @@ from fastapi.responses import JSONResponse
 from app.core.exceptions import EmailAlreadyExistsError, InvalidCredentialsError
 from app.database.database import create_db
 from app.routers.user import router as user_router
+from app.routers.conversation import router as conversation_router
+from app.routers.websocket import router as websocket_router
 
 
 @asynccontextmanager
@@ -16,6 +18,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(user_router)
+app.include_router(conversation_router)
+app.include_router(websocket_router)
 
 
 @app.exception_handler(InvalidCredentialsError)
