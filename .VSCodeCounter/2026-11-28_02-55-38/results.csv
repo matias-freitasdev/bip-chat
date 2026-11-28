@@ -1,0 +1,36 @@
+"filename", "language", "Python", "HTML", "Ini", "pip requirements", "comment", "blank", "total"
+"/home/matias/Projetos/bip-chat/alembic.ini", "Ini", 0, 0, 123, 0, 0, 27, 150
+"/home/matias/Projetos/bip-chat/alembic/env.py", "Python", 42, 0, 0, 0, 29, 19, 90
+"/home/matias/Projetos/bip-chat/alembic/versions/109e8cd27e79_create_conversation_tables.py", "Python", 67, 0, 0, 0, 10, 11, 88
+"/home/matias/Projetos/bip-chat/alembic/versions/2a3b4c5d6e7f_add_unique_constraints.py", "Python", 15, 0, 0, 0, 12, 9, 36
+"/home/matias/Projetos/bip-chat/app/core/config.py", "Python", 0, 0, 0, 0, 0, 1, 1
+"/home/matias/Projetos/bip-chat/app/core/exceptions.py", "Python", 6, 0, 0, 0, 0, 5, 11
+"/home/matias/Projetos/bip-chat/app/core/security.py", "Python", 72, 0, 0, 0, 0, 23, 95
+"/home/matias/Projetos/bip-chat/app/database/database.py", "Python", 20, 0, 0, 0, 0, 8, 28
+"/home/matias/Projetos/bip-chat/app/database/test_db.py", "Python", 20, 0, 0, 0, 0, 8, 28
+"/home/matias/Projetos/bip-chat/app/main.py", "Python", 54, 0, 0, 0, 0, 18, 72
+"/home/matias/Projetos/bip-chat/app/models/conversation.py", "Python", 6, 0, 0, 0, 0, 3, 9
+"/home/matias/Projetos/bip-chat/app/models/conversation_participant.py", "Python", 12, 0, 0, 0, 0, 5, 17
+"/home/matias/Projetos/bip-chat/app/models/message.py", "Python", 16, 0, 0, 0, 0, 3, 19
+"/home/matias/Projetos/bip-chat/app/models/user.py", "Python", 10, 0, 0, 0, 0, 4, 14
+"/home/matias/Projetos/bip-chat/app/repository/conversation.py", "Python", 102, 0, 0, 0, 26, 24, 152
+"/home/matias/Projetos/bip-chat/app/repository/user.py", "Python", 35, 0, 0, 0, 1, 12, 48
+"/home/matias/Projetos/bip-chat/app/routers/conversation.py", "Python", 68, 0, 0, 0, 4, 13, 85
+"/home/matias/Projetos/bip-chat/app/routers/message.py", "Python", 46, 0, 0, 0, 3, 10, 59
+"/home/matias/Projetos/bip-chat/app/routers/user.py", "Python", 40, 0, 0, 0, 2, 15, 57
+"/home/matias/Projetos/bip-chat/app/routers/websocket.py", "Python", 166, 0, 0, 0, 16, 23, 205
+"/home/matias/Projetos/bip-chat/app/schemas/conversation.py", "Python", 20, 0, 0, 0, 0, 11, 31
+"/home/matias/Projetos/bip-chat/app/schemas/message.py", "Python", 10, 0, 0, 0, 0, 5, 15
+"/home/matias/Projetos/bip-chat/app/schemas/user.py", "Python", 21, 0, 0, 0, 1, 13, 35
+"/home/matias/Projetos/bip-chat/app/services/conversation.py", "Python", 258, 0, 0, 0, 7, 37, 302
+"/home/matias/Projetos/bip-chat/app/services/user.py", "Python", 53, 0, 0, 0, 4, 18, 75
+"/home/matias/Projetos/bip-chat/app/websocket/__init__.py", "Python", 0, 0, 0, 0, 0, 1, 1
+"/home/matias/Projetos/bip-chat/app/websocket/connection_manager.py", "Python", 47, 0, 0, 0, 15, 16, 78
+"/home/matias/Projetos/bip-chat/index.html", "HTML", 0, 680, 0, 0, 11, 74, 765
+"/home/matias/Projetos/bip-chat/pytest.ini", "Ini", 0, 0, 3, 0, 0, 1, 4
+"/home/matias/Projetos/bip-chat/requirements.txt", "pip requirements", 0, 0, 0, 20, 0, 1, 21
+"/home/matias/Projetos/bip-chat/template.html", "HTML", 0, 1294, 0, 0, 78, 126, 1498
+"/home/matias/Projetos/bip-chat/tests/conftest.py", "Python", 44, 0, 0, 0, 2, 18, 64
+"/home/matias/Projetos/bip-chat/tests/test_auth.py", "Python", 292, 0, 0, 0, 24, 53, 369
+"/home/matias/Projetos/bip-chat/tests/test_websocket.py", "Python", 247, 0, 0, 0, 20, 52, 319
+"Total", "-", 1789, 1974, 126, 20, 265, 667, 4841

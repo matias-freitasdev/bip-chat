@@ -6,7 +6,7 @@ from app.core.security import get_current_user
 from app.database.database import get_session
 from app.models.user import User as UserDB
 from app.repository.user import UserRepository
-from app.schemas.user import CreateUser, LoginUser, TokenResponse, UserRead
+from app.schemas.user import CreateUser, LoginUser, TokenResponse, UserRead, UserSearchRead
 from app.services.user import UserService
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -44,3 +44,13 @@ async def list_users(
 @router.get("/me-profile", response_model=UserRead)
 async def me_profile(current_user: UserDB = Depends(get_current_user)):
     return UserRead.model_validate(current_user)
+
+
+@router.get("/search", response_model=list[UserSearchRead])
+async def search_users(
+    q: str,
+    current_user: UserDB = Depends(get_current_user),
+    service: UserService = Depends(get_user_service),
+):
+    users = await service.search_users(q)
+    return [UserSearchRead.model_validate(u) for u in users]

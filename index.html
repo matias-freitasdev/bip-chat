@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bip Chat</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #161615;
+      --surface-primary: #21201E;
+      --surface-elevated: #282624;
+      --surface-secondary: #2E2C29;
+      --surface-tertiary: #363330;
+      --border-subtle: #3E3B37;
+      --text-primary: #EAE5DE;
+      --text-secondary: #A8A29A;
+      --text-muted: #757069;
+      --sage-deep: #4F8A59;
+      --brown-coffee: #7A574A;
+      --brown-dark: #3A2A24;
+      --sand-accent: #C29E73;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(circle at 14% 16%, rgba(122, 87, 74, 0.14) 0%, transparent 42%),
+        radial-gradient(circle at 86% 84%, rgba(79, 138, 89, 0.09) 0%, transparent 48%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    h1, h2, h3, .brand-font {
+      font-family: 'Nunito', sans-serif;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .dark-scroll::-webkit-scrollbar { width: 5px; }
+    .dark-scroll::-webkit-scrollbar-track { background: transparent; }
+    .dark-scroll::-webkit-scrollbar-thumb { background: #3E3B37; border-radius: 999px; }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: translateY(8px) scale(0.96); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .msg-pop { animation: popIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+    @keyframes wavePulse {
+      0%, 100% { transform: scaleY(0.45); }
+      50% { transform: scaleY(1); }
+    }
+    .wave-playing .wave-bar { animation: wavePulse 0.7s infinite ease-in-out; }
+    .wave-playing .wave-bar:nth-child(2n) { animation-delay: 0.15s; }
+    .wave-playing .wave-bar:nth-child(3n) { animation-delay: 0.3s; }
+    .wave-playing .wave-bar:nth-child(4n) { animation-delay: 0.45s; }
+  </style>
+</head>
+<body class="antialiased selection:bg-[#4F8A59] selection:text-[#EAE5DE]">
+
+  <!-- ===== AUTH VIEW (login / register) ===== -->
+  <div id="authView" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-[#21201E] rounded-[34px] p-8 sm:p-10 shadow-[0_30px_70px_rgba(0,0,0,0.6)] border border-[#3E3B37]">
+      <div class="text-center mb-8">
+        <div class="w-12 h-12 rounded-2xl bg-[#4F8A59] flex items-center justify-center mx-auto mb-4">
+          <svg class="w-6 h-6 text-[#EAE5DE]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </div>
+        <h1 class="brand-font font-black text-2xl text-[#EAE5DE]">Bip Chat</h1>
+        <p id="authSubtitle" class="text-[#A8A29A] text-sm mt-2">Bem-vindo de volta</p>
+      </div>
+
+      <form id="authForm" class="space-y-4">
+        <input type="hidden" id="authMode" value="login" />
+        <div id="authFieldUsername" class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors hidden">
+          <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Usuário</label>
+          <input id="authUsername" type="text" placeholder="seuusuario" class="w-full" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">E-mail</label>
+          <input id="authEmail" type="email" required placeholder="seu@email.com"
+            class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Senha</label>
+          <input id="authPassword" type="password" required placeholder="••••••••"
+            class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors" />
+        </div>
+        <div id="authFieldConfirm" class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors hidden">
+          <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Confirme a senha</label>
+          <input id="authConfirmPassword" type="password" placeholder="••••••••" class="w-full" />
+        </div>
+        <div class="flex items-center justify-between">
+          <label class="flex items-center gap-2 text-xs text-[#A8A29A] cursor-pointer">
+            <input type="checkbox" class="rounded text-[#4F8A59] focus:ring-[#4F8A59]"> Lembrar-me
+          </label>
+          <button type="button" id="toggleAuthMode" class="text-xs font-bold text-[#C29E73] hover:text-[#E8B78A]">Criar conta</button>
+        </div>
+        <button type="submit" id="authSubmitBtn" class="w-full bg-[#4F8A59] hover:bg-[#43784C] text-[#EAE5DE] font-bold py-3.5 rounded-xl transition-colors shadow-lg flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+          <span id="authBtnText">Entrar</span>
+        </button>
+        <p id="authError" class="text-[11px] text-[#E8838A] hidden text-center mt-2"></p>
+      </form>
+
+      <div class="mt-6 pt-6 border-t border-[#3E3B37] text-center">
+        <p class="text-xs text-[#757069]">Bip Chat &bull; Paleta escura neutra</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MAIN CHAT APP ===== -->
+  <div id="appView" class="hidden h-screen flex flex-col overflow-hidden">
+    <!-- Top App Bar -->
+    <header class="h-16 px-4 sm:px-6 bg-[#1C1B19] border-b border-[#3E3B37]/80 flex items-center justify-between shrink-0 z-20">
+      <div class="flex items-center gap-3 min-w-0">
+        <button id="backToListBtn" class="hidden md:hidden w-9 h-9 rounded-full bg-[#282624] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center hover:bg-[#2E2C29] transition-colors">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <div class="w-9 h-9 rounded-2xl bg-[#4F8A59]/20 border border-[#4F8A59]/40 flex items-center justify-center text-[#72B87E] shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h2 id="appHeaderTitle" class="brand-font font-black text-base sm:text-lg text-[#EAE5DE] truncate">Conversas</h2>
+          <p id="appHeaderSubtitle" class="text-[11px] font-medium text-[#A8A29A] truncate">Selecione uma conversa</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="logoutBtn" class="w-9 h-9 rounded-full bg-[#282624] hover:bg-[#2E2C29] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Sair">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="flex-1 flex min-h-0 overflow-hidden">
+      <!-- Conversations List -->
+      <aside id="conversationsSidebar" class="w-80 md:w-[360px] bg-[#1E1D1B] border-r border-[#3E3B37]/80 flex flex-col shrink-0">
+        <div class="px-5 pt-5 pb-3">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="brand-font font-black text-lg text-[#EAE5DE]">Mensagens</h3>
+              <p id="sidebarSubtitle" class="text-[11px] font-medium text-[#A8A29A"]>Todas as conversas ativas</p>
+            </div>
+            <button onclick="openNewConversation()" class="w-9 h-9 rounded-full bg-[#282624] hover:bg-[#2E2C29] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Nova conversa">
+              <svg class="w-4 h-4 text-[#C29E73]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+          </div>
+
+          <div class="relative mb-3">
+            <svg class="w-4 h-4 text-[#757069] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="searchConversations" placeholder="Buscar conversas..."
+              class="w-full bg-[#282624] rounded-full py-2 pl-10 pr-4 text-xs font-semibold text-[#EAE5DE] placeholder-[#757069] border border-[#3E3B37]/80 focus:outline-none focus:border-[#C29E73]/70 transition-colors" />
+          </div>
+
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            <button onclick="filterConversations('all')" data-cat="all" data-active="true" class="cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#C29E73] text-[#161615] transition-colors">Todos</button>
+            <button onclick="filterConversations('direct')" data-cat="direct" class="cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#282624] text-[#A8A29A] hover:text-[#EAE5DE] transition-colors">Privadas</button>
+          </div>
+
+          <!-- Busca de usuários para nova conversa -->
+          <div class="px-5 pt-4 pb-2">
+            <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Iniciar conversa com</label>
+            <div class="relative">
+              <svg class="w-4 h-4 text-[#757069] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="searchUser" placeholder="Buscar usuário por username..."
+                class="w-full bg-[#282624] rounded-full py-2 pl-10 pr-4 text-xs font-semibold text-[#EAE5DE] placeholder-[#757069] border border-[#3E3B37]/80 focus:outline-none focus:border-[#C29E73]/70 transition-colors" />
+            </div>
+            <div id="userSearchResults" class="absolute left-0 right-0 mt-1 bg-[#21201E] border border-[#3E3B37] rounded-xl shadow-lg z-30 max-h-48 overflow-y-auto hidden"></div>
+            <p id="userSearchEmpty" class="text-[11px] text-[#757069] mt-1 hidden">Nenhum usuário encontrado</p>
+          </div>
+        </div>
+
+        <div id="conversationsList" class="flex-1 overflow-y-auto dark-scroll px-3 pb-4 space-y-1.5"></div>
+
+        <div class="px-5 pb-4 text-center">
+          <p class="text-[10px] text-[#757069] font-bold uppercase tracking-wider">Bip Chat</p>
+        </div>
+      </aside>
+
+      <!-- Active Conversation -->
+      <section id="activeConversation" class="flex-1 flex flex-col min-w-0 relative bg-[#23211F]">
+        <!-- Empty State -->
+        <div id="emptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center p-8 z-10">
+          <div class="w-16 h-16 rounded-full bg-[#282624] flex items-center justify-center mb-4 border border-[#3E3B37]">
+            <svg class="w-8 h-8 text-[#757069]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          </div>
+          <h3 class="brand-font font-bold text-lg text-[#EAE5DE] mb-2">Selecione uma conversa</h3>
+          <p class="text-[#A8A29A] text-sm">Clique em uma conversa na lista ou inicie uma nova</p>
+        </div>
+
+        <!-- Chat Header -->
+        <div id="chatHeader" class="hidden h-[74px] px-5 sm:px-8 bg-[#21201E]/85 backdrop-blur-md border-b border-[#3E3B37]/80 flex items-center justify-between gap-4 relative z-10 shrink-0">
+          <div class="flex items-center gap-3.5 min-w-0 cursor-pointer" onclick="goBackToList()">
+            <div id="chatAvatar" class="w-11 h-11 rounded-full bg-[#282624] p-0.5 shadow-sm overflow-hidden border border-[#3E3B37] shrink-0"></div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h3 id="chatTitle" class="brand-font font-black text-base sm:text-lg text-[#EAE5DE] truncate">Conversa</h3>
+                <span class="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#4F8A59]/15 text-[#72B87E]">
+                  <span class="w-1.5 h-1.5 rounded-full bg-[#4F8A59]"></span> Ativo
+                </span>
+              </div>
+              <p id="chatSubtitle" class="text-xs font-medium text-[#A8A29A] truncate"></p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="typingIndicator" class="hidden w-9 h-9 rounded-full bg-[#282624] text-[#C29E73] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Escrevendo...">
+              <svg class="w-4 h-4 animate-pulse" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="1"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Messages -->
+        <div id="messagesContainer" class="hidden flex-1 overflow-y-auto dark-scroll px-5 sm:px-10 py-6">
+          <div class="max-w-3xl mx-auto">
+            <div class="flex items-center justify-center mb-6">
+              <span class="px-3.5 py-1 rounded-full text-[11px] font-bold bg-[#282624]/90 text-[#A8A29A] border border-[#3E3B37]/80" id="dateDivider">Hoje</span>
+            </div>
+            <div id="messagesList" class="space-y-4"></div>
+          </div>
+        </div>
+
+        <!-- Composer -->
+        <div class="px-5 sm:px-8 pb-5 pt-2 shrink-0 border-t border-[#3E3B37]/30 bg-[#161615]/40 backdrop-blur">
+          <form id="messageForm" class="max-w-3xl mx-auto">
+            <div class="bg-[#282624] border border-[#3E3B37] rounded-full p-1.5 pl-4 flex items-center gap-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.35)]">
+              <input type="text" id="messageInput" placeholder="Escreva uma mensagem no Bip Chat..."
+                autocomplete="off" class="flex-1 bg-transparent text-sm font-semibold text-[#EAE5DE] placeholder-[#757069] focus:outline-none py-1.5" />
+              <button type="submit" class="px-4 sm:px-5 py-2.5 rounded-full bg-[#4F8A59] hover:bg-[#43784C] text-[#EAE5DE] text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0">
+                <span>Enviar</span>
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                </svg>
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 translate-y-4">
+    <div class="bg-[#282624] text-[#EAE5DE] px-5 py-2.5 rounded-full shadow-2xl text-xs font-bold flex items-center gap-2 border border-[#3E3B37]">
+      <span class="w-2 h-2 rounded-full bg-[#4F8A59] animate-pulse"></span>
+      <span id="toastText">Mensagem enviada</span>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONFIG
+    // =========================================================================
+    const API_BASE = window.location.origin;
+    const WS_BASE = API_BASE.replace(/^http/, 'ws');
+
+    let token = null;
+    let currentUser = null;
+    let currentConversationId = null;
+    let ws = null;
+    let conversations = [];
+    let messages = [];
+
+    // =========================================================================
+    // AUTH
+    // =========================================================================
+    const authView = document.getElementById('authView');
+    const appView = document.getElementById('appView');
+    const authForm = document.getElementById('authForm');
+    const authModeInput = document.getElementById('authMode');
+    const authSubmitBtn = document.getElementById('authSubmitBtn');
+    const authBtnText = document.getElementById('authBtnText');
+    const authSubtitle = document.getElementById('authSubtitle');
+    const toggleAuthModeBtn = document.getElementById('toggleAuthMode');
+    const authError = document.getElementById('authError');
+
+    let isLoginMode = true;
+
+    toggleAuthModeBtn.addEventListener('click', () => {
+      isLoginMode = !isLoginMode;
+      authModeInput.value = isLoginMode ? 'login' : 'register';
+      authSubtitle.textContent = isLoginMode ? 'Bem-vindo de volta' : 'Crie sua conta';
+      authBtnText.textContent = isLoginMode ? 'Entrar' : 'Criar conta';
+      toggleAuthModeBtn.textContent = isLoginMode ? 'Criar conta' : 'Já tem uma conta?';
+      authError.classList.add('hidden');
+      authForm.reset();
+
+      const usernameField = document.getElementById('authFieldUsername');
+      const confirmField = document.getElementById('authFieldConfirm');
+      if (isLoginMode) {
+        usernameField.classList.add('hidden');
+        confirmField.classList.add('hidden');
+      } else {
+        usernameField.classList.remove('hidden');
+        confirmField.classList.remove('hidden');
+      }
+    });
+
+    authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      authError.classList.add('hidden');
+      const email = document.getElementById('authEmail').value;
+      const password = document.getElementById('authPassword').value;
+
+      const btn = authSubmitBtn;
+      const originalHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<svg class="w-5 h-5 text-[#EAE5DE] animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>';
+
+      try {
+        if (isLoginMode) {
+          const formData = new URLSearchParams();
+          formData.append('username', email);
+          formData.append('password', password);
+          const res = await fetch(`${API_BASE}/users/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formData
+          });
+          if (!res.ok) throw new Error('E-mail ou senha inválidos');
+          const data = await res.json();
+          token = data.access_token;
+          sessionStorage.setItem('bip_token', token);
+        } else {
+          const username = document.getElementById('authUsername').value.trim();
+          const confirmPassword = document.getElementById('authConfirmPassword').value;
+
+          if (!username) throw new Error('Informe um usuário');
+          if (password !== confirmPassword) throw new Error('As senhas não coincidem');
+
+          const res = await fetch(`${API_BASE}/users/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: username,
+              email: email,
+              password: password
+            })
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || 'Erro ao cadastrar');
+          }
+          // Switch to login mode after successful registration
+          isLoginMode = true;
+          authModeInput.value = 'login';
+          authSubtitle.textContent = 'Bem-vindo de volta';
+          authBtnText.textContent = 'Entrar';
+          toggleAuthModeBtn.textContent = 'Criar conta';
+          authForm.reset();
+          document.getElementById('authFieldUsername').classList.add('hidden');
+          document.getElementById('authFieldConfirm').classList.add('hidden');
+          showToast('Conta criada! Faça login para continuar.');
+          return; // Don't auto-login, let user enter credentials
+        }
+
+        await loadCurrentUser();
+        authView.classList.add('hidden');
+        appView.classList.remove('hidden');
+        loadConversations();
+      } catch (err) {
+        authError.textContent = err.message;
+        authError.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    });
+
+    async function loadCurrentUser() {
+      const res = await fetch(`${API_BASE}/users/me-profile`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Não foi possível identificar o usuário');
+      currentUser = await res.json();
+      return currentUser;
+    }
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      token = null;
+      currentUser = null;
+      currentConversationId = null;
+      ws?.close();
+      sessionStorage.removeItem('bip_token');
+      appView.classList.add('hidden');
+      authView.classList.remove('hidden');
+      document.getElementById('conversationsList').innerHTML = '';
+      document.getElementById('messagesList').innerHTML = '';
+      document.getElementById('chatHeader').classList.add('hidden');
+      document.getElementById('messagesContainer').classList.add('hidden');
+      document.getElementById('emptyState').classList.remove('hidden');
+    });
+
+    // =========================================================================
+    // CONVERSATIONS
+    // =========================================================================
+    async function loadConversations() {
+      const res = await fetch(`${API_BASE}/conversations/`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      conversations = await res.json();
+      renderConversationsList();
+    }
+
+    function renderConversationsList() {
+      const listEl = document.getElementById('conversationsList');
+      const search = document.getElementById('searchConversations').value.toLowerCase();
+      const filter = document.querySelector('.cat-pill[data-active="true"]')?.dataset.cat || 'all';
+
+      const filtered = conversations.filter(c => {
+        const matchSearch = (c.other_username || c.name || '').toLowerCase().includes(search);
+        const matchFilter = filter === 'all' || c.category === filter;
+        return matchSearch && matchFilter;
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="px-4 py-8 text-center"><p class="text-[#757069] text-xs">Nenhuma conversa encontrada</p></div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(c => `
+        <div onclick="selectConversation(${c.id}, '${c.other_username || 'Conversa'}')"
+             class="cursor-pointer p-3 rounded-2xl flex items-center gap-3 transition-all ${currentConversationId === c.id ? 'bg-[#282624] border border-[#3E3B37]' : 'hover:bg-[#282624]/60 border border-transparent'}">
+          <div class="w-11 h-11 rounded-full shrink-0 overflow-hidden border border-[#3E3B37]">
+            ${defaultAvatar()}
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between">
+              <h4 class="text-[13px] font-extrabold text-[#EAE5DE] truncate">${c.other_username || 'Conversa'}</h4>
+              <span class="text-[10px] font-semibold text-[#757069]">${c.created_at || '—'}</span>
+            </div>
+            <p class="text-[11px] font-medium text-[#A8A29A] truncate mt-0.5">Clique para abrir conversa</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function defaultAvatar() {
+      return `<svg class="w-full h-full text-[#C29E73]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+    }
+
+    document.getElementById('searchConversations').addEventListener('input', renderConversationsList);
+    document.querySelectorAll('.cat-pill').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        document.querySelectorAll('.cat-pill').forEach(b => {
+          b.className = 'cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#282624] text-[#A8A29A] hover:text-[#EAE5DE] transition-colors';
+          b.removeAttribute('data-active');
+        });
+        e.target.className = 'cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#C29E73] text-[#161615] transition-colors';
+        e.target.setAttribute('data-active', 'true');
+        renderConversationsList();
+      });
+    });
+
+    let searchingUsers = false;
+
+    // =========================================================================
+    // NOVA CONVERSA (busca por username, substitui o prompt)
+    // =========================================================================
+    const userSearchInput = document.getElementById('searchUser');
+    const userSearchResults = document.getElementById('userSearchResults');
+    const userSearchEmpty = document.getElementById('userSearchEmpty');
+    let userSearchDebounce;
+
+    userSearchInput.addEventListener('input', (e) => {
+      const q = e.target.value.trim();
+      userSearchResults.classList.add('hidden');
+      userSearchEmpty.classList.add('hidden');
+      clearTimeout(userSearchDebounce);
+      if (!q) {
+        userSearchResults.innerHTML = '';
+        return;
+      }
+      userSearchDebounce = setTimeout(async () => {
+        try {
+          const res = await fetch(`${API_BASE}/users/search?q=${encodeURIComponent(q)}`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (!res.ok) {
+            userSearchResults.innerHTML = '';
+            userSearchEmpty.classList.remove('hidden');
+            userSearchEmpty.textContent = 'Erro ao buscar usuários';
+            return;
+          }
+          const users = await res.json();
+          userSearchResults.innerHTML = '';
+          if (users.length === 0) {
+            userSearchEmpty.classList.remove('hidden');
+            return;
+          }
+          userSearchEmpty.classList.add('hidden');
+          userSearchResults.classList.remove('hidden');
+          users.forEach(u => {
+            const el = document.createElement('div');
+            el.className = 'px-4 py-2.5 hover:bg-[#282624] cursor-pointer border-b border-[#3E3B37]/50 last:border-0 text-sm text-[#EAE5DE]';
+            el.textContent = u.username;
+            el.onclick = () => {
+              startConversationWithUser(u.id, u.username);
+              userSearchInput.value = '';
+              userSearchResults.innerHTML = '';
+              userSearchResults.classList.add('hidden');
+            };
+            userSearchResults.appendChild(el);
+          });
+        } catch (err) {
+          userSearchResults.innerHTML = '';
+          userSearchEmpty.classList.remove('hidden');
+          userSearchEmpty.textContent = 'Erro ao buscar usuários';
+        }
+      }, 300);
+    });
+
+    // Fechar resultados ao clicar fora
+    document.addEventListener('click', (e) => {
+      if (!userSearchInput.contains(e.target) && !userSearchResults.contains(e.target)) {
+        userSearchResults.classList.add('hidden');
+      }
+    });
+
+    async function startConversationWithUser(recipientId, recipientUsername) {
+      if (!recipientId) return;
+      try {
+        const res = await fetch(`${API_BASE}/conversations/`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ recipient_id: recipientId })
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || 'Erro ao criar conversa');
+        }
+        const data = await res.json();
+        await loadConversations();
+        selectConversation(data.id, data.other_username || recipientUsername || 'Conversa');
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function openNewConversation() {
+      userSearchInput.focus();
+      userSearchInput.value = '';
+      userSearchResults.innerHTML = '';
+      userSearchResults.classList.remove('hidden');
+      userSearchEmpty.classList.add('hidden');
+    }
+
+    // =========================================================================
+    // ACTIVE CONVERSATION
+    // =========================================================================
+    async function selectConversation(conversationId, otherUsername) {
+      currentConversationId = conversationId;
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('chatHeader').classList.remove('hidden');
+      document.getElementById('messagesContainer').classList.remove('hidden');
+
+      document.getElementById('chatTitle').textContent = otherUsername;
+      document.getElementById('chatSubtitle').textContent = 'Conversa privada';
+      document.getElementById('chatAvatar').innerHTML = defaultAvatar();
+
+      renderConversationsList();
+      await loadMessages();
+      connectWebSocket();
+    }
+
+    async function loadMessages() {
+      if (!currentConversationId) return;
+      const res = await fetch(`${API_BASE}/conversations/${currentConversationId}/messages`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) return;
+      messages = await res.json();
+      renderMessages();
+    }
+
+    function renderMessages() {
+      const listEl = document.getElementById('messagesList');
+      listEl.innerHTML = messages.map(msg => {
+        const isMe = msg.sender_id === currentUser.id;
+        const padClass = 'py-3 px-4';
+        if (isMe) {
+          return `
+            <div class="msg-pop flex flex-col items-end">
+              <div class="max-w-[82%] bg-[#4B3931] text-[#EAE5DE] border border-[#634C42] rounded-[22px] rounded-br-md ${padClass} shadow-sm">
+                <p class="font-semibold leading-snug">${escapeHtml(msg.content)}</p>
+              </div>
+              <span class="text-[10px] font-semibold text-[#A8A29A] mt-1 mr-1">${formatTime(msg.created_at)} • Lido</span>
+            </div>
+          `;
+        } else {
+          const senderAvatar = defaultAvatar();
+          return `
+            <div class="msg-pop flex items-end gap-2.5">
+              <div class="w-7 h-7 rounded-full shrink-0 overflow-hidden border border-[#3E3B37]">${senderAvatar}</div>
+              <div class="max-w-[80%]">
+                <div class="bg-[#21201E]/90 backdrop-blur-sm text-[#EAE5DE] rounded-[22px] rounded-bl-md ${padClass} border border-[#3E3B37] shadow-sm">
+                  <p class="font-medium leading-snug">${escapeHtml(msg.content)}</p>
+                </div>
+                <span class="block text-[10px] font-medium text-[#757069] mt-1 ml-1">${formatTime(msg.created_at)}</span>
+              </div>
+            </div>
+          `;
+        }
+      }).join('');
+      scrollToBottom();
+    }
+
+    function scrollToBottom() {
+      const container = document.getElementById('messagesContainer');
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // =========================================================================
+    // SEND MESSAGE (WebSocket only — REST é usado somente para histórico)
+    // =========================================================================
+    document.getElementById('messageForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('messageInput');
+      const content = input.value.trim();
+      if (!content || !currentConversationId) return;
+
+      input.disabled = true;
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'message', content }));
+        input.value = '';
+        input.disabled = false;
+        input.focus();
+      } else {
+        // Não limpar o campo: manter o texto para o usuário tentar novamente
+        showToast('WebSocket não conectado. Tentando reconectar...');
+        connectWebSocket();
+        input.disabled = false;
+        input.focus();
+      }
+    });
+
+    // =========================================================================
+    // WEBSOCKET
+    // =========================================================================
+    function connectWebSocket() {
+      if (!currentConversationId || !token) return;
+      if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+
+      const wsUrl = `${WS_BASE}/ws/conversations/${currentConversationId}?token=${encodeURIComponent(token)}`;
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        console.log('WebSocket conectado');
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+
+          // Erros do servidor
+          if (data.type === 'error') {
+            const code = data.data?.code || 'ERROR';
+            const message = data.data?.message || 'Erro desconhecido';
+            showToast(`[${code}] ${message}`);
+            return;
+          }
+
+          if (data.type === 'message' && data.data) {
+            const msg = data.data;
+
+            // Evitar duplicados: se já temos esta mensagem pelo id, ignora
+            if (messages.some(m => m.id === msg.id)) return;
+
+            messages.push({
+              id: msg.id,
+              sender_id: msg.sender_id,
+              content: msg.content,
+              created_at: msg.created_at,
+              conversation_id: msg.conversation_id,
+            });
+            renderMessages();
+          }
+        } catch (err) {
+          console.error('Erro ao processar mensagem WS:', err);
+          showToast('Erro ao processar mensagem recebida');
+        }
+      };
+
+      ws.onclose = () => {
+        console.log('WebSocket desconectado');
+        // Reconnect after 3 seconds
+        setTimeout(() => connectWebSocket(), 3000);
+      };
+
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err);
+        ws.close();
+      };
+    }
+
+    function goBackToList() {
+      currentConversationId = null;
+      ws?.close();
+      ws = null;
+      document.getElementById('emptyState').classList.remove('hidden');
+      document.getElementById('chatHeader').classList.add('hidden');
+      document.getElementById('messagesContainer').classList.add('hidden');
+      document.getElementById('messagesList').innerHTML = '';
+    }
+
+    function filterConversations(cat) {
+      // Simple filter UI only; backend doesn't support category filter
+      showToast('Filtro de categoria não disponível no backend');
+    }
+
+    // =========================================================================
+    // UI HELPERS
+    // =========================================================================
+    let toastTimeout;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-4');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-4');
+      }, 2400);
+    }
+
+    // Initialize
+    window.addEventListener('DOMContentLoaded', () => {
+      const storedToken = sessionStorage.getItem('bip_token');
+      if (storedToken) {
+        token = storedToken;
+        authView.classList.add('hidden');
+        appView.classList.remove('hidden');
+        loadCurrentUser().then(() => loadConversations()).catch(() => {
+          token = null;
+          sessionStorage.removeItem('bip_token');
+          authView.classList.remove('hidden');
+        });
+      }
+    });
+  </script>
+</body>
+</html>

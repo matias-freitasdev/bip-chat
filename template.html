@@ -1,0 +1,1939 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bip Chat — Versão PC</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Nunito', 'sans-serif'],
+            sans: ['Plus Jakarta Sans', 'sans-serif'],
+          },
+          colors: {
+            bip: {
+              void: '#161615',
+              surface: '#21201E',
+              card: '#282624',
+              elevated: '#2E2C29',
+              border: '#3A3733',
+              sand: '#EAE5DE',
+              muted: '#A39D94',
+              subtle: '#757068',
+              clay: '#C29E73',
+              mocha: '#6E4F43',
+              cocoa: '#3A2A24',
+              moss: '#4F8A59',
+              amber: '#D48A3A',
+              sky: '#5C8EB3',
+            }
+          },
+          boxShadow: {
+            soft: '0 10px 30px -10px rgba(0, 0, 0, 0.55)',
+            panel: '0 24px 60px -18px rgba(0, 0, 0, 0.72)',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* Estilo base para a versão PC com paleta neutra escura e rolagem discreta */
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background-color: #161615;
+      color: #EAE5DE;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+
+    .font-display {
+      font-family: 'Nunito', sans-serif;
+    }
+
+    /* Scrollbars customizadas neutras */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #36332F;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4A4640;
+    }
+
+    /* Ondas sonoras animadas das mensagens Bip */
+    @keyframes bipWave {
+      0%, 100% { transform: scaleY(0.42); }
+      50% { transform: scaleY(1); }
+    }
+    .bip-wave-bar {
+      transform-origin: center;
+      animation: bipWave 1.15s ease-in-out infinite;
+    }
+    .paused .bip-wave-bar {
+      animation-play-state: paused;
+    }
+
+    /* Checkbox estilizado para "Lembre de mim" */
+    .bip-checkbox {
+      appearance: none;
+      -webkit-appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 6px;
+      border: 1.5px solid #4A453F;
+      background-color: #21201E;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      flex-shrink: 0;
+    }
+    .bip-checkbox:checked {
+      background-color: #C29E73;
+      border-color: #C29E73;
+    }
+    .bip-checkbox:checked::after {
+      content: "";
+      width: 5px;
+      height: 9px;
+      border: solid #161615;
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg) translate(-0.5px, -0.5px);
+    }
+
+    /* Range slider neutro para controle de brilho */
+    input[type="range"].bip-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 9999px;
+      background: #3A3733;
+      outline: none;
+    }
+    input[type="range"].bip-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      background: #EAE5DE;
+      border: 3px solid #C29E73;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+  </style>
+</head>
+<body class="bg-bip-void text-bip-sand antialiased selection:bg-bip-clay/30 selection:text-bip-sand">
+
+  <!-- Barra de notificação não intrusiva (substitui alert/confirm) -->
+  <div id="bipToast" class="fixed bottom-5 right-5 z-50 hidden max-w-sm items-center gap-3 rounded-2xl border border-bip-border bg-bip-elevated/95 px-4 py-3 text-sm text-bip-sand shadow-panel backdrop-blur-md transition-all">
+    <span id="bipToastIcon" class="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-bip-clay/20 text-bip-clay"></span>
+    <p id="bipToastText" class="flex-1 leading-snug text-bip-sand"></p>
+    <button type="button" onclick="hideToast()" aria-label="Fechar aviso" class="rounded-lg p-1 text-bip-muted hover:bg-bip-card hover:text-bip-sand">
+      <!-- Ícone Fechar (SVG próprio do Bip Chat) -->
+      <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M18 6L6 18M6 6l12 12" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- =====================================================================
+       TELA DE AUTENTICAÇÃO (LOGIN / CRIAR CONTA) — ESTÉTICA NEUTRA ESCURA
+       ===================================================================== -->
+  <section id="authView" class="relative min-h-screen w-full overflow-hidden bg-bip-void flex items-center justify-center p-4 sm:p-8">
+    <!-- Formas orgânicas sutis ao fundo no estilo Bip Chat -->
+    <div class="pointer-events-none fixed -top-28 -right-24 h-80 w-80 rounded-full bg-bip-moss/15 blur-3xl"></div>
+    <div class="pointer-events-none fixed -bottom-32 -left-24 h-96 w-96 rounded-full bg-bip-mocha/20 blur-3xl"></div>
+
+    <div class="relative z-10 grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-[28px] border border-bip-border bg-bip-surface shadow-panel lg:grid-cols-12">
+
+      <!-- Coluna Esquerda: Identidade Editorial do Bip Chat -->
+      <div class="flex flex-col justify-between border-b border-bip-border bg-bip-card/70 p-7 sm:p-10 lg:col-span-6 lg:border-b-0 lg:border-r">
+        <div>
+          <!-- Marca Bip Chat com ícone orgânico personalizado -->
+          <div class="flex items-center gap-3">
+            <div class="flex h-11 w-11 items-center justify-center rounded-2xl border border-bip-border bg-bip-elevated text-bip-clay shadow-soft">
+              <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 6.5A3.5 3.5 0 0 1 8.5 3h7A3.5 3.5 0 0 1 19 6.5v6a3.5 3.5 0 0 1-3.5 3.5H10l-4.2 3.4A.6.6 0 0 1 5 18.9V6.5Z" />
+                <circle cx="9.5" cy="9.5" r="1.2" fill="currentColor" stroke="none" />
+                <circle cx="14.5" cy="9.5" r="1.2" fill="currentColor" stroke="none" />
+                <path d="M9.8 12.6c.7.7 1.5 1 2.2 1s1.5-.3 2.2-1" />
+              </svg>
+            </div>
+            <div>
+              <h1 class="font-display text-2xl font-black tracking-tight text-bip-sand">Bip Chat</h1>
+              <p class="text-xs font-medium text-bip-muted">Conversas calmas • Versão Desktop</p>
+            </div>
+          </div>
+
+          <!-- Ilustração editorial orgânica (Trilha & Floresta em SVG) -->
+          <div class="mt-7 overflow-hidden rounded-3xl border border-bip-border bg-bip-void/80 p-4">
+            <svg viewBox="0 0 420 175" class="h-36 w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect width="420" height="175" rx="18" fill="#1C1B19" />
+              <!-- Sol / Lua quente discreta -->
+              <circle cx="348" cy="44" r="22" fill="#C29E73" fill-opacity="0.22" />
+              <circle cx="348" cy="44" r="13" fill="#C29E73" fill-opacity="0.65" />
+              <!-- Colinas ao fundo -->
+              <path d="M0 128C65 96 135 102 205 124C275 146 345 104 420 116V175H0V128Z" fill="#2A2825" />
+              <!-- Camada verde musgo -->
+              <path d="M0 140C90 118 175 150 265 130C330 116 378 126 420 134V175H0V140Z" fill="#4F8A59" fill-opacity="0.38" />
+              <!-- Trilha terrosa -->
+              <path d="M92 175C108 152 145 144 176 152C205 160 225 170 245 175H92Z" fill="#6E4F43" fill-opacity="0.55" />
+              <!-- Personagem ilustrado minimalista -->
+              <g transform="translate(132, 74)">
+                <rect x="12" y="34" width="22" height="24" rx="10" fill="#5C8EB3" />
+                <circle cx="23" cy="20" r="13" fill="#C29E73" />
+                <path d="M11 17C12 9 19 6 26 7C31 8 35 12 35 17C30 14 18 14 11 17Z" fill="#3A2A24" />
+                <circle cx="19" cy="21" r="1.5" fill="#161615" />
+                <circle cx="27" cy="21" r="1.5" fill="#161615" />
+                <path d="M20.5 25.5C21.8 27 24.2 27 25.5 25.5" stroke="#161615" stroke-width="1.6" stroke-linecap="round" />
+              </g>
+              <!-- Balões de bip decorativos -->
+              <rect x="188" y="52" width="128" height="34" rx="14" fill="#282624" stroke="#3A3733" />
+              <circle cx="206" cy="69" r="5" fill="#4F8A59" />
+              <rect x="219" y="64" width="76" height="5" rx="2.5" fill="#EAE5DE" fill-opacity="0.65" />
+              <rect x="219" y="73" width="48" height="4" rx="2" fill="#A39D94" fill-opacity="0.5" />
+            </svg>
+          </div>
+
+          <h2 class="mt-6 font-display text-2xl font-extrabold leading-snug text-bip-sand">
+            Seu espaço tranquilo para conversar, buscar pessoas e ajustar cada detalhe.
+          </h2>
+          <p class="mt-2.5 text-sm leading-relaxed text-bip-muted">
+            Ambiente neutro escuro feito para leitura confortável no computador, com busca direta por nome de usuário e notas rápidas em Bip.
+          </p>
+        </div>
+
+        <div class="mt-8 flex flex-wrap items-center gap-2.5 pt-4 border-t border-bip-border/70 text-xs text-bip-muted">
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-bip-elevated px-3 py-1.5 text-bip-sand">
+            <span class="h-2 w-2 rounded-full bg-bip-moss"></span>
+            Busca por nome
+          </span>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-bip-elevated px-3 py-1.5 text-bip-sand">
+            <span class="h-2 w-2 rounded-full bg-bip-clay"></span>
+            Áudio &amp; texto
+          </span>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-bip-elevated px-3 py-1.5 text-bip-sand">
+            <span class="h-2 w-2 rounded-full bg-bip-amber"></span>
+            Estilo personalizável
+          </span>
+        </div>
+      </div>
+
+      <!-- Coluna Direita: Formulário de Login OU Formulário de Criar Conta -->
+      <div class="flex flex-col justify-center p-7 sm:p-10 lg:col-span-6">
+
+        <!-- ================= MODO LOGIN (SOMENTE E-MAIL E SENHA) ================= -->
+        <div id="loginPanel" class="w-full max-w-md mx-auto">
+          <div class="mb-7">
+            <span class="inline-block rounded-full border border-bip-border bg-bip-elevated px-3 py-1 text-xs font-semibold text-bip-clay">
+              Entrar na conta
+            </span>
+            <h2 class="mt-3 font-display text-2xl font-black text-bip-sand">Bem-vindo de volta</h2>
+            <p class="mt-1 text-sm text-bip-muted">Acesse o Bip Chat com seu e-mail e senha.</p>
+          </div>
+
+          <form id="loginForm" onsubmit="handleLoginSubmit(event)" class="space-y-4" novalidate>
+            <!-- Campo: E-mail -->
+            <div>
+              <label for="loginEmail" class="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-bip-muted">
+                E-mail
+              </label>
+              <div class="relative flex items-center">
+                <span class="pointer-events-none absolute left-3.5 text-bip-muted">
+                  <!-- Ícone E-mail personalizado -->
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2.5" y="4.5" width="19" height="15" rx="3.5" />
+                    <path d="M4 7l8 6 8-6" />
+                  </svg>
+                </span>
+                <input
+                  id="loginEmail"
+                  type="email"
+                  required
+                  placeholder="voce@exemplo.com"
+                  class="w-full rounded-2xl border border-bip-border bg-bip-card py-3 pl-10 pr-4 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
+                />
+              </div>
+            </div>
+
+            <!-- Campo: Senha -->
+            <div>
+              <div class="mb-1.5 flex items-center justify-between">
+                <label for="loginPassword" class="block text-xs font-semibold uppercase tracking-wider text-bip-muted">
+                  Senha
+                </label>
+              </div>
+              <div class="relative flex items-center">
+                <span class="pointer-events-none absolute left-3.5 text-bip-muted">
+                  <!-- Ícone Cadeado personalizado -->
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="4.5" y="10.5" width="15" height="10" rx="3" />
+                    <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+                    <circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none" />
+                  </svg>
+                </span>
+                <input
+                  id="loginPassword"
+                  type="password"
+                  required
+                  placeholder="Digite sua senha"
+                  class="w-full rounded-2xl border border-bip-border bg-bip-card py-3 pl-10 pr-11 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
+                />
+                <button
+                  type="button"
+                  onclick="togglePasswordVisibility('loginPassword', this)"
+                  aria-label="Mostrar ou ocultar senha"
+                  class="absolute right-3 rounded-lg p-1 text-bip-muted hover:text-bip-sand transition"
+                >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" />
+                    <circle cx="12" cy="12" r="2.5" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- Opção: Lembre de mim -->
+            <div class="flex items-center justify-between pt-1">
+              <label for="rememberMe" class="inline-flex cursor-pointer items-center gap-2.5 text-sm text-bip-sand/90 select-none">
+                <input id="rememberMe" type="checkbox" class="bip-checkbox" />
+                <span>Lembre de mim</span>
+              </label>
+            </div>
+
+            <!-- Feedback visual de front-end (integração com back-end no futuro) -->
+            <div id="loginFeedback" class="hidden rounded-2xl border border-bip-clay/40 bg-bip-clay/10 px-4 py-2.5 text-xs text-bip-sand"></div>
+
+            <!-- Botão Principal: Entrar -->
+            <button
+              type="submit"
+              class="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-bip-clay px-5 py-3.5 font-display text-sm font-extrabold text-bip-void shadow-soft hover:brightness-105 active:scale-[0.99] transition cursor-pointer"
+            >
+              <span>Entrar</span>
+              <!-- Ícone Seta Entrar personalizado -->
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M5 12h14" />
+                <path d="M13 6l6 6-6 6" />
+              </svg>
+            </button>
+          </form>
+
+          <!-- Rodapé do Login com botão pequeno "Criar conta" -->
+          <div class="mt-6 flex items-center justify-between border-t border-bip-border/70 pt-4 text-xs text-bip-muted">
+            <span>Ainda não tem acesso?</span>
+            <button
+              type="button"
+              onclick="switchAuthMode('register')"
+              class="rounded-xl border border-bip-border bg-bip-card px-3 py-1.5 text-xs font-semibold text-bip-sand hover:border-bip-clay hover:text-bip-clay transition cursor-pointer"
+            >
+              Criar conta
+            </button>
+          </div>
+        </div>
+
+        <!-- ================= MODO CRIAR CONTA ================= -->
+        <!-- Ordem exata: 1. Nome, 2. E-mail, 3. Senha, 4. Senha novamente, 5. Botão Criar -->
+        <div id="registerPanel" class="hidden w-full max-w-md mx-auto">
+          <div class="mb-6">
+            <div class="flex items-center justify-between">
+              <span class="inline-block rounded-full border border-bip-border bg-bip-elevated px-3 py-1 text-xs font-semibold text-bip-moss">
+                Nova conta
+              </span>
+              <button
+                type="button"
+                onclick="switchAuthMode('login')"
+                class="inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-medium text-bip-muted hover:bg-bip-card hover:text-bip-sand transition cursor-pointer"
+              >
+                <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 12H5" />
+                  <path d="M11 18l-6-6 6-6" />
+                </svg>
+                Voltar ao login
+              </button>
+            </div>
+            <h2 class="mt-3 font-display text-2xl font-black text-bip-sand">Criar conta no Bip Chat</h2>
+            <p class="mt-1 text-sm text-bip-muted">Preencha seus dados na ordem abaixo para começar.</p>
+          </div>
+
+          <form id="registerForm" onsubmit="handleRegisterSubmit(event)" class="space-y-3.5" novalidate>
+            <!-- 1. Nome -->
+            <div>
+              <label for="regName" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-bip-muted">
+                1. Nome
+              </label>
+              <div class="relative flex items-center">
+                <span class="pointer-events-none absolute left-3.5 text-bip-muted">
+                  <!-- Ícone Usuário personalizado -->
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4.5 20a7.5 7.5 0 0 1 15 0" />
+                  </svg>
+                </span>
+                <input
+                  id="regName"
+                  type="text"
+                  required
+                  placeholder="Seu nome completo ou apelido"
+                  class="w-full rounded-2xl border border-bip-border bg-bip-card py-2.5 pl-10 pr-4 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
+                />
+              </div>
+            </div>
+
+            <!-- 2. E-mail -->
+            <div>
+              <label for="regEmail" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-bip-muted">
+                2. E-mail
+              </label>
+              <div class="relative flex items-center">
+                <span class="pointer-events-none absolute left-3.5 text-bip-muted">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="2.5" y="4.5" width="19" height="15" rx="3.5" />
+                    <path d="M4 7l8 6 8-6" />
+                  </svg>
+                </span>
+                <input
+                  id="regEmail"
+                  type="email"
+                  required
+                  placeholder="voce@exemplo.com"
+                  class="w-full rounded-2xl border border-bip-border bg-bip-card py-2.5 pl-10 pr-4 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
+                />
+              </div>
+            </div>
+
+            <!-- 3. Senha -->
+            <div>
+              <label for="regPassword" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-bip-muted">
+                3. Senha
+              </label>
+              <div class="relative flex items-center">
+                <span class="pointer-events-none absolute left-3.5 text-bip-muted">
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="4.5" y="10.5" width="15" height="10" rx="3" />
+                    <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+                    <circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none" />
+                  </svg>
+                </span>
+                <input
+                  id="regPassword"
+                  type="password"
+                  required
+                  placeholder="Crie uma senha"
+                  class="w-full rounded-2xl border border-bip-border bg-bip-card py-2.5 pl-10 pr-11 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
+                />
+                <button
+                  type="button"
+                  onclick="togglePasswordVisibility('regPassword', this)"
+                  aria-label="Mostrar ou ocultar senha"
+                  class="absolute right-3 rounded-lg p-1 text-bip-muted hover:text-bip-sand transition"
+                >
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z" />
+                    <circle cx="12" cy="12" r="2.5" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+
+            <!-- 4. Senha novamente (verificação de igualdade) -->
+            <div>
+              <label for="regConfirmPassword" class="mb-1 block text-xs font-semibold uppercase tracking-wider text-bip-muted">
+                4. Confirmar senha
+              </label>
+              <div class="relative flex items-center">
+                <span class="pointer-events-none absolute left-3.5 text-bip-muted">
+                  <!-- Ícone Verificação / Escudo Bip -->
+                  <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 3l7.5 3.2v5.8c0 4.8-3.2 8.8-7.5 10-4.3-1.2-7.5-5.2-7.5-10V6.2L12 3Z" />
+                    <path d="M9 12.2l2 2 4-4.2" />
+                  </svg>
+                </span>
+                <input
+                  id="regConfirmPassword"
+                  type="password"
+                  required
+                  placeholder="Digite a senha novamente"
+                  oninput="checkPasswordMatchLive()"
+                  class="w-full rounded-2xl border border-bip-border bg-bip-card py-2.5 pl-10 pr-4 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
+                />
+              </div>
+              <p id="passwordMatchHint" class="mt-1.5 min-h-[18px] text-xs text-bip-muted"></p>
+            </div>
+
+            <!-- 5. Botão Criar -->
+            <button
+              type="submit"
+              class="mt-1 flex w-full items-center justify-center gap-2 rounded-2xl bg-bip-moss px-5 py-3.5 font-display text-sm font-extrabold text-bip-sand shadow-soft hover:brightness-110 active:scale-[0.99] transition cursor-pointer"
+            >
+              <!-- Ícone Criar conta personalizado -->
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>Criar</span>
+            </button>
+          </form>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- =====================================================================
+       APLICAÇÃO PRINCIPAL DESKTOP (VERSÃO PC IDÊNTICA AO PROTÓTIPO)
+       ===================================================================== -->
+  <div id="pcAppView" class="hidden min-h-screen w-full flex-col bg-bip-void text-bip-sand">
+
+    <!-- Barra Superior Discreta (Header PC) -->
+    <header class="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-bip-border bg-bip-surface/95 px-4 sm:px-6 backdrop-blur-md">
+      <!-- Marca + Status da Sessão -->
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-2xl border border-bip-border bg-bip-elevated text-bip-clay">
+          <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 6.5A3.5 3.5 0 0 1 8.5 3h7A3.5 3.5 0 0 1 19 6.5v6a3.5 3.5 0 0 1-3.5 3.5H10l-4.2 3.4A.6.6 0 0 1 5 18.9V6.5Z" />
+            <circle cx="9.5" cy="9.5" r="1.2" fill="currentColor" stroke="none" />
+            <circle cx="14.5" cy="9.5" r="1.2" fill="currentColor" stroke="none" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="font-display text-lg font-black tracking-tight text-bip-sand">Bip Chat</span>
+            <span class="rounded-full border border-bip-border bg-bip-card px-2 py-0.5 text-[11px] font-medium text-bip-muted">PC</span>
+          </div>
+          <p id="activeSessionLabel" class="text-xs text-bip-muted">Conectado como <span class="text-bip-sand font-medium">Luan Mendes</span></p>
+        </div>
+      </div>
+
+      <!-- Ações Direitas: Alternar Gaveta de Aparência + Voltar ao Login -->
+      <div class="flex items-center gap-2.5">
+        <button
+          type="button"
+          onclick="toggleAppearanceDrawer()"
+          class="inline-flex items-center gap-2 rounded-2xl border border-bip-border bg-bip-card px-3.5 py-2 text-xs font-semibold text-bip-sand hover:border-bip-clay transition cursor-pointer"
+        >
+          <!-- Ícone Aparência / Ajustes Bip -->
+          <svg class="h-4 w-4 text-bip-clay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.8 2-1.9 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.3c2.6 0 4.7-2.1 4.7-4.7C22 6.2 17.5 3 12 3Z" />
+            <circle cx="8" cy="10" r="1.2" fill="currentColor" stroke="none" />
+            <circle cx="11.5" cy="7.5" r="1.2" fill="currentColor" stroke="none" />
+            <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor" stroke="none" />
+          </svg>
+          <span class="hidden sm:inline">Aparência</span>
+        </button>
+
+        <button
+          type="button"
+          onclick="openAuthScreen('login')"
+          class="inline-flex items-center gap-2 rounded-2xl border border-bip-border bg-bip-elevated px-3.5 py-2 text-xs font-semibold text-bip-muted hover:text-bip-sand transition cursor-pointer"
+          title="Ir para tela de Login / Conta"
+        >
+          <!-- Ícone Sair / Trocar Conta -->
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+            <path d="M10 17l5-5-5-5" />
+            <path d="M15 12H3" />
+          </svg>
+          <span class="hidden md:inline">Conta</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Layout Principal em 3 Colunas (Navegação + Conversas/Busca + Chat Central + Gaveta Aparência) -->
+    <main class="mx-auto flex w-full max-w-[1480px] flex-1 overflow-hidden">
+
+      <!-- COLUNA 1: Navegação Lateral Compacta -->
+      <nav aria-label="Navegação principal" class="flex w-16 shrink-0 flex-col items-center justify-between border-r border-bip-border bg-bip-surface py-5 sm:w-20">
+        <div class="flex flex-col items-center gap-3">
+          <button
+            type="button"
+            onclick="setSidebarTab('chats')"
+            id="navChatsBtn"
+            aria-label="Conversas"
+            class="flex h-11 w-11 items-center justify-center rounded-2xl bg-bip-clay/20 text-bip-clay border border-bip-clay/40 transition cursor-pointer"
+          >
+            <!-- Ícone Conversas -->
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a8.5 8.5 0 0 1-8.5 8.5c-1.4 0-2.8-.3-4-.9L3 21l1.4-5.2A8.4 8.4 0 0 1 3.5 12 8.5 8.5 0 0 1 12 3.5 8.5 8.5 0 0 1 21 12Z" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onclick="setSidebarTab('find')"
+            id="navFindBtn"
+            aria-label="Buscar usuário pelo nome"
+            class="flex h-11 w-11 items-center justify-center rounded-2xl text-bip-muted hover:bg-bip-card hover:text-bip-sand transition cursor-pointer"
+          >
+            <!-- Ícone Lupa / Encontrar Pessoa -->
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="6.5" />
+              <path d="M16 16l4.5 4.5" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onclick="toggleAppearanceDrawer()"
+            aria-label="Estúdio de aparência"
+            class="flex h-11 w-11 items-center justify-center rounded-2xl text-bip-muted hover:bg-bip-card hover:text-bip-sand transition cursor-pointer"
+          >
+            <!-- Ícone Sliders -->
+            <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7h16" />
+              <circle cx="9" cy="7" r="2.2" fill="#21201E" />
+              <path d="M4 17h16" />
+              <circle cx="15" cy="17" r="2.2" fill="#21201E" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- Avatar do Usuário Atual -->
+        <button
+          type="button"
+          onclick="openAuthScreen('login')"
+          title="Gerenciar conta"
+          class="group relative flex h-11 w-11 items-center justify-center rounded-2xl border border-bip-border bg-bip-elevated overflow-hidden hover:border-bip-clay transition cursor-pointer"
+        >
+          <span id="currentUserAvatarBox" class="flex h-full w-full items-center justify-center"></span>
+          <span class="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-bip-surface bg-bip-moss"></span>
+        </button>
+      </nav>
+
+      <!-- COLUNA 2: Lista de Conversas + Busca de Usuário por Nome -->
+      <aside class="flex w-80 shrink-0 flex-col border-r border-bip-border bg-bip-surface/70 xl:w-96">
+        <div class="border-b border-bip-border p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="font-display text-base font-extrabold text-bip-sand">Mensagens</h2>
+            <span id="threadCountBadge" class="rounded-full bg-bip-elevated px-2.5 py-0.5 text-xs font-medium text-bip-muted">4 chats</span>
+          </div>
+
+          <!-- Campo de Busca: Acha usuário pelo nome para abrir chat -->
+          <div class="relative flex items-center">
+            <span class="pointer-events-none absolute left-3.5 text-bip-muted">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="6.5" />
+                <path d="M16 16l4.5 4.5" />
+              </svg>
+            </span>
+            <input
+              id="userSearchInput"
+              type="text"
+              oninput="renderUsersAndChats()"
+              placeholder="Buscar usuário pelo nome..."
+              aria-label="Buscar usuário pelo nome"
+              class="w-full rounded-2xl border border-bip-border bg-bip-card py-2.5 pl-10 pr-9 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
+            />
+            <button
+              id="clearSearchBtn"
+              type="button"
+              onclick="clearUserSearch()"
+              aria-label="Limpar busca"
+              class="hidden absolute right-2.5 rounded-lg p-1 text-bip-muted hover:text-bip-sand transition cursor-pointer"
+            >
+              <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Filtros rápidos -->
+          <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button type="button" onclick="setCategoryFilter('all')" data-filter="all" class="filter-chip rounded-xl bg-bip-sand px-3 py-1 text-xs font-bold text-bip-void transition cursor-pointer">
+              Todos
+            </button>
+            <button type="button" onclick="setCategoryFilter('friend')" data-filter="friend" class="filter-chip rounded-xl bg-bip-card px-3 py-1 text-xs font-semibold text-bip-muted hover:text-bip-sand transition cursor-pointer">
+              Pessoas
+            </button>
+            <button type="button" onclick="setCategoryFilter('group')" data-filter="group" class="filter-chip rounded-xl bg-bip-card px-3 py-1 text-xs font-semibold text-bip-muted hover:text-bip-sand transition cursor-pointer">
+              Salas
+            </button>
+          </div>
+        </div>
+
+        <!-- Conteúdo Rolável: Resultados de Busca de Usuários + Conversas -->
+        <div id="leftListContainer" class="flex-1 overflow-y-auto p-3 space-y-4">
+          <!-- Preenchido dinamicamente via JS -->
+        </div>
+      </aside>
+
+      <!-- COLUNA 3: Área Central de Conversa Ativa -->
+      <section id="chatStage" class="flex min-w-0 flex-1 flex-col bg-bip-void">
+        <!-- Cabeçalho da Conversa Ativa -->
+        <div id="chatHeader" class="flex items-center justify-between border-b border-bip-border bg-bip-surface/80 px-5 py-3.5">
+          <div class="flex items-center gap-3.5 min-w-0">
+            <div id="activeChatAvatar" class="h-11 w-11 shrink-0 rounded-2xl border border-bip-border bg-bip-elevated overflow-hidden"></div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h3 id="activeChatName" class="truncate font-display text-base font-extrabold text-bip-sand">Clara Vasconcelos</h3>
+                <span id="activeChatHandle" class="hidden sm:inline text-xs text-bip-muted">@clarav</span>
+              </div>
+              <p id="activeChatStatus" class="truncate text-xs text-bip-moss">Online agora • Trilha da Serra</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <!-- Botão para enviar um Bip rápido -->
+            <button
+              type="button"
+              onclick="sendQuickBipAudio()"
+              class="inline-flex items-center gap-1.5 rounded-2xl border border-bip-border bg-bip-card px-3 py-2 text-xs font-semibold text-bip-sand hover:border-bip-clay transition cursor-pointer"
+              title="Enviar nota de voz Bip"
+            >
+              <!-- Ícone Onda Sonora Bip -->
+              <svg class="h-4 w-4 text-bip-clay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M4 10v4" />
+                <path d="M8 7v10" />
+                <path d="M12 4v16" />
+                <path d="M16 8v8" />
+                <path d="M20 10v4" />
+              </svg>
+              <span class="hidden sm:inline">Enviar Bip</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Banner Ilustrado Orgânico Discreto no Topo do Chat -->
+        <div id="chatSceneBanner" class="mx-5 mt-4 flex items-center justify-between rounded-2xl border border-bip-border/80 bg-bip-card/75 px-4 py-2.5">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-bip-moss/20 text-bip-moss">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3L4 19h16L12 3Z" />
+                <path d="M12 13v6" />
+              </svg>
+            </span>
+            <p id="chatSceneCaption" class="truncate text-xs text-bip-muted">
+              Ambiente neutro ativo • Mensagens organizadas para leitura tranquila.
+            </p>
+          </div>
+          <span id="fontSizeIndicator" class="ml-2 shrink-0 rounded-lg bg-bip-elevated px-2 py-0.5 text-[11px] font-medium text-bip-clay">
+            15px
+          </span>
+        </div>
+
+        <!-- Fluxo de Mensagens -->
+        <div id="messagesList" class="flex-1 space-y-4 overflow-y-auto px-5 py-5">
+          <!-- Mensagens renderizadas via JS -->
+        </div>
+
+        <!-- Barra Inferior de Composição -->
+        <div class="border-t border-bip-border bg-bip-surface/90 p-4 sm:px-6">
+          <form id="messageForm" onsubmit="handleSendMessage(event)" class="mx-auto flex max-w-4xl items-center gap-2.5">
+            <!-- Botão Emoji Rápido -->
+            <button
+              type="button"
+              onclick="insertQuickEmoji('🌿')"
+              aria-label="Inserir reação orgânica"
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-bip-border bg-bip-card text-base hover:border-bip-clay transition cursor-pointer"
+            >
+              🌿
+            </button>
+
+            <input
+              id="messageInput"
+              type="text"
+              placeholder="Escreva uma mensagem no Bip Chat..."
+              class="min-w-0 flex-1 rounded-2xl border border-bip-border bg-bip-card px-4 py-3 text-sm text-bip-sand placeholder:text-bip-subtle focus:border-bip-clay focus:outline-none transition"
+            />
+
+            <button
+              type="submit"
+              class="inline-flex h-11 shrink-0 items-center gap-2 rounded-2xl bg-bip-clay px-4 font-display text-sm font-extrabold text-bip-void hover:brightness-105 active:scale-[0.99] transition cursor-pointer"
+            >
+              <span>Enviar</span>
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 2L11 13" />
+                <path d="M22 2l-7 20-4-9-9-4 20-7Z" />
+              </svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- COLUNA 4 (Gaveta Recolhível): Estúdio de Aparência -->
+      <aside id="appearanceDrawer" class="w-80 shrink-0 border-l border-bip-border bg-bip-surface p-5 overflow-y-auto">
+        <div class="flex items-center justify-between pb-4 border-b border-bip-border">
+          <div>
+            <h3 class="font-display text-sm font-extrabold text-bip-sand">Aparência da Conversa</h3>
+            <p class="text-xs text-bip-muted">Ajustes visuais no PC</p>
+          </div>
+          <button
+            type="button"
+            onclick="toggleAppearanceDrawer()"
+            aria-label="Fechar painel de aparência"
+            class="rounded-xl p-1.5 text-bip-muted hover:bg-bip-card hover:text-bip-sand transition cursor-pointer"
+          >
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="mt-5 space-y-6">
+          <!-- Controle de Brilho do Painel -->
+          <div>
+            <div class="mb-2 flex items-center justify-between text-xs">
+              <span class="font-semibold text-bip-sand">Brilho da área de leitura</span>
+              <span id="brightnessValue" class="text-bip-clay font-semibold">100%</span>
+            </div>
+            <input
+              id="brightnessSlider"
+              type="range"
+              min="75"
+              max="105"
+              value="100"
+              oninput="updateAppearance()"
+              class="bip-slider"
+            />
+          </div>
+
+          <!-- Paleta de Superfície Escura Neutra -->
+          <div>
+            <span class="mb-2.5 block text-xs font-semibold text-bip-sand">Tom da superfície</span>
+            <div class="grid grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onclick="setSurfaceTone('void')"
+                data-tone="void"
+                class="tone-btn flex flex-col items-center gap-1.5 rounded-2xl border border-bip-clay bg-bip-card p-2.5 text-xs transition cursor-pointer"
+              >
+                <span class="h-6 w-full rounded-lg bg-[#161615] border border-bip-border"></span>
+                <span class="text-[11px] font-medium text-bip-sand">Carvão</span>
+              </button>
+
+              <button
+                type="button"
+                onclick="setSurfaceTone('mocha')"
+                data-tone="mocha"
+                class="tone-btn flex flex-col items-center gap-1.5 rounded-2xl border border-bip-border bg-bip-card p-2.5 text-xs transition cursor-pointer"
+              >
+                <span class="h-6 w-full rounded-lg bg-[#241D1A] border border-[#453731]"></span>
+                <span class="text-[11px] font-medium text-bip-muted">Café</span>
+              </button>
+
+              <button
+                type="button"
+                onclick="setSurfaceTone('moss')"
+                data-tone="moss"
+                class="tone-btn flex flex-col items-center gap-1.5 rounded-2xl border border-bip-border bg-bip-card p-2.5 text-xs transition cursor-pointer"
+              >
+                <span class="h-6 w-full rounded-lg bg-[#19211C] border border-[#2F4035]"></span>
+                <span class="text-[11px] font-medium text-bip-muted">Floresta</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Tamanho da Fonte -->
+          <div>
+            <span class="mb-2.5 block text-xs font-semibold text-bip-sand">Tamanho do texto</span>
+            <div class="flex items-center justify-between rounded-2xl border border-bip-border bg-bip-card p-2">
+              <button
+                type="button"
+                onclick="stepFontSize(-1)"
+                aria-label="Diminuir tamanho do texto"
+                class="flex h-9 w-9 items-center justify-center rounded-xl bg-bip-elevated text-base font-bold text-bip-sand hover:bg-bip-border transition cursor-pointer"
+              >
+                −
+              </button>
+              <span id="fontSizeStepperLabel" class="font-display text-sm font-extrabold text-bip-sand">15 px</span>
+              <button
+                type="button"
+                onclick="stepFontSize(1)"
+                aria-label="Aumentar tamanho do texto"
+                class="flex h-9 w-9 items-center justify-center rounded-xl bg-bip-elevated text-base font-bold text-bip-sand hover:bg-bip-border transition cursor-pointer"
+              >
+                +
+              </button>
+            </div>
+          </div>
+
+          <!-- Alinhamento das Mensagens -->
+          <div>
+            <span class="mb-2.5 block text-xs font-semibold text-bip-sand">Alinhamento do texto</span>
+            <div class="grid grid-cols-3 gap-2 rounded-2xl border border-bip-border bg-bip-card p-1.5">
+              <button
+                type="button"
+                onclick="setTextAlign('left')"
+                data-align="left"
+                class="align-btn flex items-center justify-center rounded-xl bg-bip-elevated py-2 text-bip-sand transition cursor-pointer"
+                aria-label="Alinhar à esquerda"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M4 6h16M4 12h11M4 18h14" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onclick="setTextAlign('center')"
+                data-align="center"
+                class="align-btn flex items-center justify-center rounded-xl py-2 text-bip-muted hover:text-bip-sand transition cursor-pointer"
+                aria-label="Centralizar"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M4 6h16M7 12h10M5 18h14" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onclick="setTextAlign('justify')"
+                data-align="justify"
+                class="align-btn flex items-center justify-center rounded-xl py-2 text-bip-muted hover:text-bip-sand transition cursor-pointer"
+                aria-label="Justificar"
+              >
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    /* =====================================================================
+       ESTADO CENTRAL DO FRONT-END (BIP CHAT — VERSÃO PC)
+       ===================================================================== */
+    const state = {
+      currentUser: {
+        name: 'Luan Mendes',
+        email: 'luan@bipchat.app',
+        accent: '#C29E73',
+        hair: '#3A2A24'
+      },
+      activeChatId: 'clara',
+      categoryFilter: 'all',
+      playingAudioId: null,
+      appearance: {
+        brightness: 100,
+        tone: 'void',
+        fontSize: 15,
+        align: 'left',
+        drawerOpen: true
+      },
+      // Diretório de usuários para busca por nome e abertura imediata de chat
+      directoryUsers: [
+        {
+          id: 'clara',
+          name: 'Clara Vasconcelos',
+          handle: '@clarav',
+          role: 'Ilustradora • Trilha da Serra',
+          online: true,
+          kind: 'friend',
+          skin: '#C29E73',
+          hair: '#3A2A24',
+          outfit: '#4F8A59'
+        },
+        {
+          id: 'rafael',
+          name: 'Rafael Monteiro',
+          handle: '@rafam',
+          role: 'Editor • Caderno de Campo',
+          online: true,
+          kind: 'friend',
+          skin: '#B5895A',
+          hair: '#241D1A',
+          outfit: '#5C8EB3'
+        },
+        {
+          id: 'beatriz',
+          name: 'Beatriz Almeida',
+          handle: '@bia.almeida',
+          role: 'Design Gráfico • Estúdio',
+          online: false,
+          kind: 'friend',
+          skin: '#CFA67E',
+          hair: '#6E4F43',
+          outfit: '#D48A3A'
+        },
+        {
+          id: 'trilha-grupo',
+          name: 'Clube da Trilha',
+          handle: '#trilha',
+          role: 'Sala • 14 membros presentes',
+          online: true,
+          kind: 'group',
+          skin: '#6E4F43',
+          hair: '#4F8A59',
+          outfit: '#C29E73'
+        },
+        {
+          id: 'lucas',
+          name: 'Lucas Ferreira',
+          handle: '@lucas.f',
+          role: 'Fotografia • Diário Noturno',
+          online: true,
+          kind: 'friend',
+          skin: '#A67B52',
+          hair: '#1A1918',
+          outfit: '#4F8A59'
+        },
+        {
+          id: 'sofia',
+          name: 'Sofia Nogueira',
+          handle: '@sofianog',
+          role: 'Arquitetura • Notas Visuais',
+          online: false,
+          kind: 'friend',
+          skin: '#D4AF87',
+          hair: '#4A352D',
+          outfit: '#5C8EB3'
+        }
+      ],
+      // Conversas ativas indexadas pelo ID do usuário/sala
+      conversations: {
+        clara: [
+          {
+            id: 'm1',
+            sender: 'them',
+            type: 'text',
+            text: 'Oi! Separei os rascunhos da trilha em tons neutros escuros para não cansar a vista durante a noite.',
+            time: '09:14',
+            reaction: '🌿'
+          },
+          {
+            id: 'm2',
+            sender: 'them',
+            type: 'audio',
+            duration: '0:12',
+            label: 'Bip de voz • Trilha da manhã',
+            time: '09:15'
+          },
+          {
+            id: 'm3',
+            sender: 'me',
+            type: 'text',
+            text: 'Ficou bem equilibrado. A leitura no PC fica bem mais leve assim.',
+            time: '09:17'
+          }
+        ],
+        rafael: [
+          {
+            id: 'm4',
+            sender: 'them',
+            type: 'text',
+            text: 'Você já revisou os capítulos curtos que mandei ontem?',
+            time: 'Ontem'
+          },
+          {
+            id: 'm5',
+            sender: 'me',
+            type: 'text',
+            text: 'Sim! Deixei tudo pronto para o fechamento de hoje.',
+            time: 'Ontem'
+          }
+        ],
+        beatriz: [
+          {
+            id: 'm6',
+            sender: 'them',
+            type: 'text',
+            text: 'Testei os ícones orgânicos no painel lateral e combinaram bastante com o tema.',
+            time: 'Qui'
+          }
+        ],
+        'trilha-grupo': [
+          {
+            id: 'm7',
+            sender: 'them',
+            type: 'text',
+            text: 'Quem topa uma caminhada leve no sábado às 7h antes do calor?',
+            time: '08:40'
+          },
+          {
+            id: 'm8',
+            sender: 'me',
+            type: 'text',
+            text: 'Eu confirmo presença! Levo água e o caderno de anotações.',
+            time: '08:45'
+          }
+        ]
+      }
+    };
+
+    /* =====================================================================
+       API CLIENT — CONEXÃO COM O BACK-END (JWT + sessionStorage)
+       ===================================================================== */
+    const API_BASE = '';
+
+    let wsSocket = null;
+    let wsConversationId = null;
+
+    function getToken() {
+      return sessionStorage.getItem('bip_token');
+    }
+
+    function setToken(token) {
+      sessionStorage.setItem('bip_token', token);
+    }
+
+    function removeToken() {
+      sessionStorage.removeItem('bip_token');
+    }
+
+    async function apiRequest(path, options = {}) {
+      const headers = {
+        'Content-Type': 'application/json',
+        ...options.headers,
+      };
+      const token = getToken();
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      const res = await fetch(API_BASE + path, {
+        ...options,
+        headers,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || `Erro ${res.status}`);
+      }
+      if (res.status === 204) return null;
+      return await res.json();
+    }
+
+    async function loadCurrentUser() {
+      const user = await apiRequest('/users/me-profile');
+      state.currentUser = {
+        name: user.username,
+        email: user.email,
+        accent: '#C29E73',
+        hair: '#3A2A24',
+      };
+      state.currentUserId = user.id;
+      return user;
+    }
+
+    async function loadDirectoryUsers() {
+      const users = await apiRequest('/users/search?q=');
+      state.directoryUsers = users.map((u) => ({
+        id: String(u.id),
+        name: u.username,
+        handle: `@${u.username}`,
+        role: 'Usuário Bip Chat',
+        online: true,
+        kind: 'friend',
+        skin: '#C29E73',
+        hair: '#3A2A24',
+        outfit: '#4F8A59',
+        _apiId: u.id,
+      }));
+    }
+
+    async function loadConversations() {
+      const conversations = await apiRequest('/conversations/');
+      state.conversations = {};
+      for (const conv of conversations) {
+        const meId = state.currentUserId;
+        const other = conv.participants.find((p) => p.user_id !== meId);
+        if (!other) continue;
+        const otherUser = state.directoryUsers.find((u) => u._apiId === other.user_id);
+        const userId = otherUser ? otherUser.id : String(other.user_id);
+        if (!state.conversations[userId]) {
+          state.conversations[userId] = [];
+        }
+        state.conversations[userId]._conversationId = conv.id;
+        state.conversations[userId]._otherUserId = other.user_id;
+        state.conversations[userId]._otherUsername = conv.other_username || '';
+        try {
+          const msgs = await loadMessages(conv.id);
+          state.conversations[userId] = msgs;
+          state.conversations[userId]._conversationId = conv.id;
+          state.conversations[userId]._otherUserId = other.user_id;
+          state.conversations[userId]._otherUsername = conv.other_username || '';
+        } catch (e) {
+          console.error('Erro ao carregar mensagens:', e);
+        }
+      }
+    }
+
+    async function loadMessages(conversationId) {
+      const msgs = await apiRequest(`/conversations/${conversationId}/messages`);
+      return msgs.map((m) => ({
+        id: String(m.id),
+        sender: m.sender_id === state.currentUserId ? 'me' : 'them',
+        type: 'text',
+        text: m.content,
+        time: m.created_at ? new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '',
+        _apiId: m.id,
+      }));
+    }
+
+    async function ensureConversationWithUser(otherUserId) {
+      const existing = state.directoryUsers.find((u) => u.id === otherUserId);
+      if (!existing) return null;
+      // Tenta buscar conversa existente
+      try {
+        const conv = await apiRequest(`/conversations/existing/${existing._apiId}`);
+        return conv;
+      } catch (e) {
+        // Se não existir, cria nova
+        const newConv = await apiRequest('/conversations/', {
+          method: 'POST',
+          body: JSON.stringify({ recipient_id: existing._apiId }),
+        });
+        return newConv;
+      }
+    }
+
+    function openWebSocket(conversationId) {
+      if (wsSocket) {
+        wsSocket.close();
+        wsSocket = null;
+      }
+      const token = getToken();
+      if (!token) return;
+      const wsUrl = `ws://${window.location.host}/ws/conversations/${conversationId}?token=${encodeURIComponent(token)}`;
+      wsSocket = new WebSocket(wsUrl);
+      wsConversationId = conversationId;
+      wsSocket.onopen = () => {
+        console.log('WebSocket conectado');
+      };
+      wsSocket.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.type === 'message' && data.data) {
+            const m = data.data;
+            const userId = state.activeChatId;
+            if (!state.conversations[userId]) state.conversations[userId] = [];
+            state.conversations[userId].push({
+              id: String(m.id),
+              sender: m.sender_id === state.currentUserId ? 'me' : 'them',
+              type: 'text',
+              text: m.content,
+              time: m.created_at ? new Date(m.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '',
+              _apiId: m.id,
+            });
+            renderActiveChat();
+            renderUsersAndChats();
+          }
+        } catch (e) {
+          console.error('Erro ao processar mensagem WebSocket:', e);
+        }
+      };
+      wsSocket.onclose = () => {
+        wsSocket = null;
+      };
+    }
+
+    function closeWebSocket() {
+      if (wsSocket) {
+        wsSocket.close();
+        wsSocket = null;
+      }
+    }
+
+    /* =====================================================================
+       GERADOR DE AVATARES ILUSTRADOS (ESTILO ORGÂNICO BIP CHAT)
+       ===================================================================== */
+    function buildAvatarSvg(user) {
+      return `
+        <svg viewBox="0 0 64 64" class="h-full w-full" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect width="64" height="64" fill="#282624" />
+          <circle cx="52" cy="14" r="14" fill="${user.outfit || '#4F8A59'}" fill-opacity="0.25" />
+          <path d="M14 62C15 48 22 42 32 42C42 42 49 48 50 62" fill="${user.outfit || '#5C8EB3'}" />
+          <circle cx="32" cy="28" r="14" fill="${user.skin || '#C29E73'}" />
+          <path d="M18 25C19 14 26 11 33 12C40 13 46 18 46 25C40 21 24 21 18 25Z" fill="${user.hair || '#3A2A24'}" />
+          <circle cx="27" cy="29" r="1.7" fill="#161615" />
+          <circle cx="37" cy="29" r="1.7" fill="#161615" />
+          <path d="M29.5 34.5C31 36.2 33 36.2 34.5 34.5" stroke="#161615" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      `;
+    }
+
+    /* =====================================================================
+       NOTIFICAÇÕES SUAVES (SEM alert() OU confirm())
+       ===================================================================== */
+    let toastTimer = null;
+    function showToast(message, type = 'info') {
+      const toast = document.getElementById('bipToast');
+      const textEl = document.getElementById('bipToastText');
+      const iconEl = document.getElementById('bipToastIcon');
+
+      textEl.textContent = message;
+      if (type === 'success') {
+        iconEl.className = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-bip-moss/25 text-bip-moss';
+        iconEl.innerHTML = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7" /></svg>`;
+      } else {
+        iconEl.className = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-bip-clay/20 text-bip-clay';
+        iconEl.innerHTML = `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M12 8v4" /><circle cx="12" cy="16" r="1" fill="currentColor" stroke="none" /></svg>`;
+      }
+
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, 3400);
+    }
+
+    function hideToast() {
+      const toast = document.getElementById('bipToast');
+      toast.classList.add('hidden');
+      toast.classList.remove('flex');
+    }
+
+    /* =====================================================================
+       AUTENTICAÇÃO: LOGIN (E-MAIL + SENHA + LEMBRE DE MIM + CRIAR CONTA)
+       E CRIAR CONTA (NOME -> E-MAIL -> SENHA -> SENHA NOVAMENTE -> CRIAR)
+       ===================================================================== */
+    function switchAuthMode(mode) {
+      const loginPanel = document.getElementById('loginPanel');
+      const registerPanel = document.getElementById('registerPanel');
+      document.getElementById('loginFeedback').classList.add('hidden');
+
+      if (mode === 'register') {
+        loginPanel.classList.add('hidden');
+        registerPanel.classList.remove('hidden');
+      } else {
+        registerPanel.classList.add('hidden');
+        loginPanel.classList.remove('hidden');
+      }
+    }
+
+    function openAuthScreen(mode = 'login') {
+      switchAuthMode(mode);
+      document.getElementById('pcAppView').classList.add('hidden');
+      document.getElementById('pcAppView').classList.remove('flex');
+      document.getElementById('authView').classList.remove('hidden');
+    }
+
+    async function enterPcApp() {
+      document.getElementById('authView').classList.add('hidden');
+      const appView = document.getElementById('pcAppView');
+      appView.classList.remove('hidden');
+      appView.classList.add('flex');
+      renderAllPc();
+    }
+
+    async function restoreSession() {
+      const token = getToken();
+      if (!token) return false;
+      try {
+        await loadCurrentUser();
+        await loadDirectoryUsers();
+        await loadConversations();
+        return true;
+      } catch (e) {
+        removeToken();
+        return false;
+      }
+    }
+
+    function togglePasswordVisibility(inputId, btnEl) {
+      const input = document.getElementById(inputId);
+      const isHidden = input.type === 'password';
+      input.type = isHidden ? 'text' : 'password';
+      btnEl.classList.toggle('text-bip-clay', isHidden);
+    }
+
+    async function handleLoginSubmit(event) {
+      event.preventDefault();
+      const email = document.getElementById('loginEmail').value.trim();
+      const password = document.getElementById('loginPassword').value;
+      const remember = document.getElementById('rememberMe').checked;
+      const feedback = document.getElementById('loginFeedback');
+
+      if (!email || !password) {
+        feedback.textContent = 'Preencha seu e-mail e sua senha para entrar.';
+        feedback.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        feedback.classList.add('hidden');
+        const formData = new URLSearchParams();
+        formData.append('username', email);
+        formData.append('password', password);
+
+        const res = await fetch('/users/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: formData,
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || 'E-mail ou senha inválidos');
+        }
+
+        const data = await res.json();
+        setToken(data.access_token);
+
+        await loadCurrentUser();
+        await loadDirectoryUsers();
+        await loadConversations();
+
+        showToast(`Bem-vindo, ${state.currentUser.name}!`, 'success');
+        enterPcApp();
+      } catch (err) {
+        feedback.textContent = err.message;
+        feedback.classList.remove('hidden');
+        showToast(err.message, 'error');
+      }
+    }
+
+    function checkPasswordMatchLive() {
+      const pass = document.getElementById('regPassword').value;
+      const confirm = document.getElementById('regConfirmPassword').value;
+      const hint = document.getElementById('passwordMatchHint');
+
+      if (!confirm) {
+        hint.textContent = '';
+        hint.className = 'mt-1.5 min-h-[18px] text-xs text-bip-muted';
+        return;
+      }
+
+      if (pass === confirm) {
+        hint.textContent = 'As senhas conferem.';
+        hint.className = 'mt-1.5 min-h-[18px] text-xs text-bip-moss';
+      } else {
+        hint.textContent = 'As senhas ainda não são iguais.';
+        hint.className = 'mt-1.5 min-h-[18px] text-xs text-bip-amber';
+      }
+    }
+
+    async function handleRegisterSubmit(event) {
+      event.preventDefault();
+      const name = document.getElementById('regName').value.trim();
+      const email = document.getElementById('regEmail').value.trim();
+      const password = document.getElementById('regPassword').value;
+      const confirmPassword = document.getElementById('regConfirmPassword').value;
+      const hint = document.getElementById('passwordMatchHint');
+
+      if (!name || !email || !password || !confirmPassword) {
+        hint.textContent = 'Preencha nome, e-mail e as duas senhas.';
+        hint.className = 'mt-1.5 min-h-[18px] text-xs text-bip-amber';
+        return;
+      }
+
+      if (password !== confirmPassword) {
+        hint.textContent = 'A senha de confirmação precisa ser igual à senha digitada acima.';
+        hint.className = 'mt-1.5 min-h-[18px] text-xs text-bip-amber';
+        return;
+      }
+
+      try {
+        const user = await apiRequest('/users/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: name,
+            email: email,
+            password: password,
+          }),
+        });
+
+        showToast(`Conta de ${user.username} criada com sucesso!`, 'success');
+
+        const formData = new URLSearchParams();
+        formData.append('username', email);
+        formData.append('password', password);
+
+        const res = await fetch('/users/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: formData,
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          setToken(data.access_token);
+          await loadCurrentUser();
+          await loadDirectoryUsers();
+          await loadConversations();
+          showToast(`Bem-vindo, ${state.currentUser.name}!`, 'success');
+          enterPcApp();
+        } else {
+          openAuthScreen('login');
+        }
+      } catch (err) {
+        hint.textContent = err.message;
+        hint.className = 'mt-1.5 min-h-[18px] text-xs text-bip-amber';
+        showToast(err.message, 'error');
+      }
+    }
+
+    /* =====================================================================
+       BUSCA DE USUÁRIO PELO NOME E ABERTURA DE CHAT
+       ===================================================================== */
+    function setSidebarTab(tab) {
+      const chatsBtn = document.getElementById('navChatsBtn');
+      const findBtn = document.getElementById('navFindBtn');
+      const searchInput = document.getElementById('userSearchInput');
+
+      if (tab === 'find') {
+        findBtn.className = 'flex h-11 w-11 items-center justify-center rounded-2xl bg-bip-clay/20 text-bip-clay border border-bip-clay/40 transition cursor-pointer';
+        chatsBtn.className = 'flex h-11 w-11 items-center justify-center rounded-2xl text-bip-muted hover:bg-bip-card hover:text-bip-sand transition cursor-pointer';
+        searchInput.focus();
+      } else {
+        chatsBtn.className = 'flex h-11 w-11 items-center justify-center rounded-2xl bg-bip-clay/20 text-bip-clay border border-bip-clay/40 transition cursor-pointer';
+        findBtn.className = 'flex h-11 w-11 items-center justify-center rounded-2xl text-bip-muted hover:bg-bip-card hover:text-bip-sand transition cursor-pointer';
+      }
+    }
+
+    function clearUserSearch() {
+      const input = document.getElementById('userSearchInput');
+      input.value = '';
+      renderUsersAndChats();
+    }
+
+    function setCategoryFilter(filter) {
+      state.categoryFilter = filter;
+      document.querySelectorAll('.filter-chip').forEach(btn => {
+        const active = btn.dataset.filter === filter;
+        btn.className = active
+          ? 'filter-chip rounded-xl bg-bip-sand px-3 py-1 text-xs font-bold text-bip-void transition cursor-pointer'
+          : 'filter-chip rounded-xl bg-bip-card px-3 py-1 text-xs font-semibold text-bip-muted hover:text-bip-sand transition cursor-pointer';
+      });
+      renderUsersAndChats();
+    }
+
+    async function openChatWithUser(userId) {
+      const user = state.directoryUsers.find((u) => u.id === userId);
+      if (!user) return;
+
+      try {
+        const conv = await ensureConversationWithUser(userId);
+        if (conv) {
+          const convId = conv.id || (user._conversationId);
+          if (convId) {
+            // Carrega mensagens da conversa
+            const msgs = await loadMessages(convId);
+            state.conversations[userId] = msgs;
+            state.conversations[userId]._conversationId = convId;
+            state.conversations[userId]._otherUserId = user._apiId;
+            state.conversations[userId]._otherUsername = conv.other_username || user.name;
+            openWebSocket(convId);
+          }
+        }
+      } catch (e) {
+        // Se não conseguir carregar, continua com conversa local vazia
+        if (!state.conversations[userId]) {
+          state.conversations[userId] = [
+            {
+              id: 'welcome-' + Date.now(),
+              sender: 'them',
+              type: 'text',
+              text: `Chat aberto com ${user.name}. Envie uma mensagem ou um Bip para começar.`,
+              time: 'Agora',
+            },
+          ];
+        }
+      }
+
+      state.activeChatId = userId;
+      renderAllPc();
+      showToast(`Chat aberto com ${user.name}.`);
+    }
+
+    function renderUsersAndChats() {
+      const query = document.getElementById('userSearchInput').value.trim().toLowerCase();
+      const clearBtn = document.getElementById('clearSearchBtn');
+      clearBtn.classList.toggle('hidden', query.length === 0);
+
+      const container = document.getElementById('leftListContainer');
+      const filteredUsers = state.directoryUsers.filter(user => {
+        const matchesQuery = !query || user.name.toLowerCase().includes(query) || user.handle.toLowerCase().includes(query);
+        const matchesCategory = state.categoryFilter === 'all' || user.kind === state.categoryFilter;
+        return matchesQuery && matchesCategory;
+      });
+
+      const activeChatIds = Object.keys(state.conversations);
+      document.getElementById('threadCountBadge').textContent = `${activeChatIds.length} chats`;
+
+      // Quando há busca por nome, destaca os usuários encontrados com ação direta de abrir chat
+      if (query.length > 0) {
+        if (filteredUsers.length === 0) {
+          container.innerHTML = `
+            <div class="rounded-2xl border border-dashed border-bip-border bg-bip-card/50 p-6 text-center">
+              <p class="text-sm font-semibold text-bip-sand">Nenhum usuário encontrado</p>
+              <p class="mt-1 text-xs text-bip-muted">Tente buscar outro nome na rede Bip Chat.</p>
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = `
+          <div>
+            <p class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-bip-clay">
+              Usuários encontrados (${filteredUsers.length})
+            </p>
+            <div class="space-y-1.5">
+              ${filteredUsers.map(user => `
+                <button
+                  type="button"
+                  onclick="openChatWithUser('${user.id}')"
+                  class="flex w-full items-center justify-between gap-3 rounded-2xl border border-bip-border bg-bip-card p-3 text-left hover:border-bip-clay transition cursor-pointer"
+                >
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="relative h-10 w-10 shrink-0 rounded-2xl overflow-hidden border border-bip-border">
+                      ${buildAvatarSvg(user)}
+                      <span class="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-bip-card ${user.online ? 'bg-bip-moss' : 'bg-bip-subtle'}"></span>
+                    </div>
+                    <div class="min-w-0">
+                      <p class="truncate text-sm font-bold text-bip-sand">${escapeHtml(user.name)}</p>
+                      <p class="truncate text-xs text-bip-muted">${escapeHtml(user.role)}</p>
+                    </div>
+                  </div>
+                  <span class="shrink-0 rounded-xl bg-bip-clay/20 px-2.5 py-1 text-[11px] font-bold text-bip-clay">
+                    Abrir chat
+                  </span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // Visualização padrão: Conversas abertas + Diretório rápido de pessoas
+      const chatUsers = filteredUsers.filter(u => Boolean(state.conversations[u.id]));
+      const otherUsers = filteredUsers.filter(u => !state.conversations[u.id]);
+
+      let html = '';
+
+      if (chatUsers.length > 0) {
+        html += `
+          <div>
+            <p class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-bip-muted">Conversas</p>
+            <div class="space-y-1.5">
+              ${chatUsers.map(user => {
+                const msgs = state.conversations[user.id] || [];
+                const last = msgs[msgs.length - 1];
+                const preview = last ? (last.type === 'audio' ? `♪ Bip de voz (${last.duration})` : last.text) : 'Sem mensagens';
+                const isSelected = state.activeChatId === user.id;
+
+                return `
+                  <button
+                    type="button"
+                    onclick="openChatWithUser('${user.id}')"
+                    class="flex w-full items-center gap-3 rounded-2xl border p-3 text-left transition cursor-pointer ${
+                      isSelected
+                        ? 'border-bip-clay/60 bg-bip-elevated'
+                        : 'border-transparent bg-bip-card/65 hover:border-bip-border hover:bg-bip-card'
+                    }"
+                  >
+                    <div class="relative h-11 w-11 shrink-0 rounded-2xl overflow-hidden border border-bip-border">
+                      ${buildAvatarSvg(user)}
+                      <span class="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-bip-card ${user.online ? 'bg-bip-moss' : 'bg-bip-subtle'}"></span>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <p class="truncate text-sm font-bold text-bip-sand">${escapeHtml(user.name)}</p>
+                        <span class="shrink-0 text-[11px] text-bip-muted">${last ? last.time : ''}</span>
+                      </div>
+                      <p class="mt-0.5 truncate text-xs text-bip-muted">${escapeHtml(preview)}</p>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      if (otherUsers.length > 0) {
+        html += `
+          <div>
+            <p class="mb-2 px-1 text-[11px] font-bold uppercase tracking-wider text-bip-muted">Pessoas disponíveis</p>
+            <div class="space-y-1.5">
+              ${otherUsers.map(user => `
+                <button
+                  type="button"
+                  onclick="openChatWithUser('${user.id}')"
+                  class="flex w-full items-center justify-between gap-3 rounded-2xl border border-transparent bg-bip-card/40 p-2.5 text-left hover:border-bip-border hover:bg-bip-card transition cursor-pointer"
+                >
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="h-9 w-9 shrink-0 rounded-xl overflow-hidden border border-bip-border">
+                      ${buildAvatarSvg(user)}
+                    </div>
+                    <div class="min-w-0">
+                      <p class="truncate text-xs font-bold text-bip-sand">${escapeHtml(user.name)}</p>
+                      <p class="truncate text-[11px] text-bip-muted">${escapeHtml(user.role)}</p>
+                    </div>
+                  </div>
+                  <span class="text-[11px] font-semibold text-bip-clay">Chat</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      }
+
+      container.innerHTML = html;
+    }
+
+    /* =====================================================================
+       MENSAGENS E NOTAS DE VOZ BIP
+       ===================================================================== */
+    function renderActiveChat() {
+      const user = state.directoryUsers.find(u => u.id === state.activeChatId) || state.directoryUsers[0];
+      const msgs = state.conversations[user.id] || [];
+
+      document.getElementById('activeChatAvatar').innerHTML = buildAvatarSvg(user);
+      document.getElementById('activeChatName').textContent = user.name;
+      document.getElementById('activeChatHandle').textContent = user.handle;
+      document.getElementById('activeChatStatus').textContent = user.online
+        ? `Online agora • ${user.role}`
+        : `Visto por último recentemente • ${user.role}`;
+      document.getElementById('activeChatStatus').className = user.online
+        ? 'truncate text-xs text-bip-moss'
+        : 'truncate text-xs text-bip-muted';
+
+      const listEl = document.getElementById('messagesList');
+      listEl.style.fontSize = `${state.appearance.fontSize}px`;
+      listEl.style.textAlign = state.appearance.align;
+
+      listEl.innerHTML = msgs.map(msg => {
+        const isMe = msg.sender === 'me';
+        const alignRow = isMe ? 'justify-end' : 'justify-start';
+        const bubbleStyle = isMe
+          ? 'bg-bip-mocha/75 border-bip-clay/35 text-bip-sand'
+          : 'bg-bip-card border-bip-border text-bip-sand';
+
+        if (msg.type === 'audio') {
+          const isPlaying = state.playingAudioId === msg.id;
+          return `
+            <div class="flex ${alignRow}">
+              <div class="max-w-md rounded-3xl border ${bubbleStyle} px-4 py-3 shadow-soft">
+                <div class="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onclick="toggleAudioPlayback('${msg.id}')"
+                    aria-label="Reproduzir ou pausar Bip"
+                    class="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-bip-clay text-bip-void hover:brightness-105 transition cursor-pointer"
+                  >
+                    ${isPlaying
+                      ? `<svg class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>`
+                      : `<svg class="h-4 w-4 ml-0.5" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5.5l11 6.5-11 6.5v-13Z" /></svg>`
+                    }
+                  </button>
+                  <div class="flex items-center gap-1 ${isPlaying ? '' : 'paused'}" style="height: 22px;">
+                    ${[6, 14, 20, 11, 18, 9, 16, 12, 7].map((h, idx) => `
+                      <span class="bip-wave-bar w-1 rounded-full bg-bip-clay" style="height: ${h}px; animation-delay: ${idx * 0.1}s;"></span>
+                    `).join('')}
+                  </div>
+                  <span class="ml-1 text-xs font-semibold text-bip-muted">${msg.duration}</span>
+                </div>
+                <div class="mt-1.5 flex items-center justify-between text-[11px] text-bip-muted">
+                  <span>${escapeHtml(msg.label || 'Nota de voz Bip')}</span>
+                  <span>${msg.time}</span>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        return `
+          <div class="flex ${alignRow}">
+            <div class="max-w-lg rounded-3xl border ${bubbleStyle} px-4 py-3 shadow-soft">
+              <p class="leading-relaxed">${escapeHtml(msg.text)}</p>
+              <div class="mt-1.5 flex items-center justify-end gap-2 text-[11px] text-bip-muted">
+                ${msg.reaction ? `<span>${msg.reaction}</span>` : ''}
+                <span>${msg.time}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+
+    async function handleSendMessage(event) {
+      event.preventDefault();
+      const input = document.getElementById('messageInput');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const chatId = state.activeChatId;
+      const user = state.directoryUsers.find((u) => u.id === chatId);
+      if (!user) return;
+
+      try {
+        let conversationId = state.conversations[chatId]?._conversationId;
+        if (!conversationId) {
+          const conv = await ensureConversationWithUser(chatId);
+          conversationId = conv.id;
+          state.conversations[chatId]._conversationId = conv.id;
+          state.conversations[chatId]._otherUserId = user._apiId;
+          state.conversations[chatId]._otherUsername = conv.other_username || user.name;
+          openWebSocket(conversationId);
+        }
+
+        const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        // Adiciona imediatamente ao front (otimista)
+        state.conversations[chatId].push({
+          id: 'msg-' + Date.now(),
+          sender: 'me',
+          type: 'text',
+          text,
+          time: now,
+        });
+        input.value = '';
+        renderUsersAndChats();
+        renderActiveChat();
+
+        // Envia para o backend
+        const persisted = await apiRequest(`/conversations/${conversationId}/messages`, {
+          method: 'POST',
+          body: JSON.stringify({ content: text }),
+        });
+        // Atualiza a mensagem otimista com o ID real
+        const optimisticIdx = state.conversations[chatId].findIndex((m) => m.id === 'msg-' + Date.now() && m.text === text);
+        // Substitui por mensagem persistida se encontrar
+        const persistedMsg = {
+          id: String(persisted.id),
+          sender: 'me',
+          type: 'text',
+          text: persisted.content,
+          time: persisted.created_at ? new Date(persisted.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : now,
+          _apiId: persisted.id,
+        };
+        // Remove a otimista e adiciona a persistida
+        state.conversations[chatId] = state.conversations[chatId].filter((m) => m.id !== 'msg-' + Date.now() || m.text !== text);
+        state.conversations[chatId].push(persistedMsg);
+        renderActiveChat();
+      } catch (err) {
+        showToast('Erro ao enviar mensagem: ' + err.message, 'error');
+      }
+    }
+
+    function sendQuickBipAudio() {
+      const chatId = state.activeChatId;
+      if (!state.conversations[chatId]) state.conversations[chatId] = [];
+      const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+      state.conversations[chatId].push({
+        id: 'bip-' + Date.now(),
+        sender: 'me',
+        type: 'audio',
+        duration: '0:07',
+        label: 'Bip rápido enviado',
+        time: now
+      });
+
+      renderUsersAndChats();
+      renderActiveChat();
+      showToast('Nota de voz Bip adicionada à conversa.');
+    }
+
+    function insertQuickEmoji(emoji) {
+      const input = document.getElementById('messageInput');
+      input.value = input.value ? `${input.value} ${emoji}` : `${emoji} `;
+      input.focus();
+    }
+
+    function toggleAudioPlayback(msgId) {
+      state.playingAudioId = state.playingAudioId === msgId ? null : msgId;
+      renderActiveChat();
+    }
+
+    /* =====================================================================
+       APARÊNCIA NO PC (BRILHO, TOM NEUTRO ESCURO, FONTE E ALINHAMENTO)
+       ===================================================================== */
+    function toggleAppearanceDrawer() {
+      state.appearance.drawerOpen = !state.appearance.drawerOpen;
+      const drawer = document.getElementById('appearanceDrawer');
+      drawer.classList.toggle('hidden', !state.appearance.drawerOpen);
+    }
+
+    function updateAppearance() {
+      const brightness = Number(document.getElementById('brightnessSlider').value);
+      state.appearance.brightness = brightness;
+      document.getElementById('brightnessValue').textContent = `${brightness}%`;
+      document.getElementById('chatStage').style.filter = `brightness(${brightness}%)`;
+    }
+
+    function setSurfaceTone(tone) {
+      state.appearance.tone = tone;
+      const stage = document.getElementById('chatStage');
+      stage.classList.remove('bg-bip-void', 'bg-[#241D1A]', 'bg-[#19211C]');
+
+      if (tone === 'mocha') {
+        stage.classList.add('bg-[#241D1A]');
+      } else if (tone === 'moss') {
+        stage.classList.add('bg-[#19211C]');
+      } else {
+        stage.classList.add('bg-bip-void');
+      }
+
+      document.querySelectorAll('.tone-btn').forEach(btn => {
+        const active = btn.dataset.tone === tone;
+        btn.classList.toggle('border-bip-clay', active);
+        btn.classList.toggle('border-bip-border', !active);
+      });
+    }
+
+    function stepFontSize(delta) {
+      const next = Math.min(20, Math.max(13, state.appearance.fontSize + delta));
+      state.appearance.fontSize = next;
+      document.getElementById('fontSizeStepperLabel').textContent = `${next} px`;
+      document.getElementById('fontSizeIndicator').textContent = `${next}px`;
+      renderActiveChat();
+    }
+
+    function setTextAlign(align) {
+      state.appearance.align = align;
+      document.querySelectorAll('.align-btn').forEach(btn => {
+        const active = btn.dataset.align === align;
+        btn.className = active
+          ? 'align-btn flex items-center justify-center rounded-xl bg-bip-elevated py-2 text-bip-sand transition cursor-pointer'
+          : 'align-btn flex items-center justify-center rounded-xl py-2 text-bip-muted hover:text-bip-sand transition cursor-pointer';
+      });
+      renderActiveChat();
+    }
+
+    /* =====================================================================
+      UTILITÁRIO DE SEGURANÇA CONTRA XSS NA RENDERIZAÇÃO DE TEXTO
+       ===================================================================== */
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    function renderAllPc() {
+      document.getElementById('activeSessionLabel').innerHTML =
+        `Conectado como <span class="text-bip-sand font-medium">${escapeHtml(state.currentUser.name)}</span>`;
+      document.getElementById('currentUserAvatarBox').innerHTML = buildAvatarSvg(state.currentUser);
+      renderUsersAndChats();
+      renderActiveChat();
+    }
+
+    // Inicializa: restaura sessão se houver token, senão exibe tela de login
+    (async function init() {
+      const restored = await restoreSession();
+      if (restored) {
+        enterPcApp();
+      } else {
+        openAuthScreen('login');
+      }
+    })();
+  </script>
+</body>
+</html>
