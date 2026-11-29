@@ -1020,6 +1020,8 @@
 
             <div id="groupPageMemberList" class="space-y-2 mb-6"></div>
 
+            <div id="groupPageChannelList" class="space-y-2 mb-6"></div>
+
             <div class="border-t border-bip-border pt-4">
               <h4 class="text-[11px] font-bold uppercase tracking-wider text-bip-muted mb-3">Adicionar membro</h4>
               <div class="relative">
@@ -1718,6 +1720,37 @@
         });
       },
 
+      /* ----- Canais de Texto ----- */
+      listChannels(groupId) {
+        return this.request(`/groups/${encodeURIComponent(groupId)}/channels`, { method: 'GET' });
+      },
+
+      createChannel(groupId, data) {
+        return this.request(`/groups/${encodeURIComponent(groupId)}/channels`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+      },
+
+      getChannel(channelId) {
+        return this.request(`/channels/${encodeURIComponent(channelId)}`, { method: 'GET' });
+      },
+
+      updateChannel(channelId, data) {
+        return this.request(`/channels/${encodeURIComponent(channelId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data)
+        });
+      },
+
+      deleteChannel(channelId) {
+        return this.request(`/channels/${encodeURIComponent(channelId)}`, {
+          method: 'DELETE'
+        });
+      },
+
       /* ----- Convites de grupo ----- */
       sendGroupInvitation(groupId, inviteeId) {
         return this.request(`/groups/${encodeURIComponent(groupId)}/invitations`, {
@@ -1959,10 +1992,12 @@
       realUsers: [],
       activeConversationId: null,
       activeGroupId: null,
+      activeChannelId: null,
       // Estado da página de grupos
       groupPageSection: 'list',
       groupPageSelectedGroup: null,
       groupPageLoading: false,
+      groupPageChannels: [],
       messages: [],
       conversationWs: null,
       conversationWsConversationId: null,
@@ -3314,6 +3349,9 @@
           </div>
         `;
       }).join('');
+
+      // Carregar e renderizar canais do grupo
+      loadGroupChannels();
     }
 
     async function openCreateGroupDialog() {
@@ -3392,6 +3430,9 @@
         await BipApiService.leaveGroup(group.id);
         state.realGroups = state.realGroups.filter(g => g.id !== group.id);
         state.groupPageSelectedGroup = null;
+        state.activeChannelId = null;
+        state.activeConversationId = null;
+        state.activeGroupId = null;
         renderGroupPageList();
         renderGroupPageDetail();
         showToast('Você saiu do grupo.', 'success');
@@ -3421,6 +3462,166 @@
         showToast('Grupo atualizado.', 'success');
       } catch (err) {
         showToast(err.message || 'Erro ao atualizar grupo.');
+      }
+    }
+
+    /* =====================================================================
+       CANAIS DE TEXTO — Gerenciamento dentro da página de grupos
+       ===================================================================== */
+
+    async function loadGroupChannels() {
+      const group = state.groupPageSelectedGroup;
+      if (!group) return;
+      try {
+        const channels = await BipApiService.listChannels(group.id);
+        state.groupPageChannels = Array.isArray(channels) ? channels : [];
+      } catch (_) {
+        state.groupPageChannels = [];
+      }
+      renderGroupChannels();
+    }
+
+    function renderGroupChannels() {
+      const container = document.getElementById('groupPageChannelList');
+      const group = state.groupPageSelectedGroup;
+      const isOwner = group && group.owner_id === state.currentUser.id;
+
+      if (!container) return;
+
+      if (!group || state.groupPageChannels.length === 0) {
+        container.innerHTML = '';
+        return;
+      }
+
+      container.innerHTML = `
+        <div class="mb-3">
+          <h3 class="text-xs font-bold text-bip-muted uppercase tracking-wider">Canais</h3>
+        </div>
+        <div class="space-y-1">
+          ${state.groupPageChannels.map(ch => {
+            const isSelected = state.activeChannelId === ch.id;
+            const isDefault = ch.is_default;
+            return `
+              <div
+                onclick="event.stopPropagation(); openChannel('${ch.id}', '${escapeHtml(ch.name)}', ${ch.conversation_id})"
+                class="flex items-center justify-between gap-2 rounded-lg p-2 border border-bip-border transition cursor-pointer ${isSelected ? 'bg-bip-clay/20 border-bip-clay/50' : 'bg-transparent hover:bg-bip-card/50 border-transparent'}"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="h-2.5 w-2.5 rounded-full bg-bip-moss ${isDefault ? 'opacity-100' : 'opacity-60'}"></span>
+                  <span class="truncate text-xs font-medium text-bip-sand ${isSelected ? 'font-bold' : ''}"># ${escapeHtml(ch.name)}${isDefault ? ' (geral)' : ''}</span>
+                </div>
+                ${isOwner && !isDefault ? `
+                  <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                    <button
+                      type="button"
+                      onclick="event.stopPropagation(); renameChannel('${ch.id}')"
+                      class="rounded-md border border-bip-border bg-bip-card px-2 py-0.5 text-[10px] font-semibold text-bip-muted hover:bg-bip-card/50 transition"
+                      title="Renomear"
+                    >
+                      ✏️
+                    </button>
+                    <button
+                      type="button"
+                      onclick="event.stopPropagation(); deleteChannelConfirm('${ch.id}')"
+                      class="rounded-md border border-bip-amber/40 bg-bip-amber/5 px-2 py-0.5 text-[10px] font-semibold text-bip-amber hover:bg-bip-amber/15 transition"
+                      title="Excluir"
+                    >
+                      🗑️
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+        ${isOwner ? `
+          <div class="mt-2 pt-2 border-t border-bip-border/50">
+            <button
+              type="button"
+              onclick="event.stopPropagation(); createChannelDialog()"
+              class="w-full flex items-center justify-center gap-1.5 rounded-lg border border-bip-border border-dashed bg-bip-card/50 px-3 py-2 text-xs font-medium text-bip-muted hover:bg-bip-clay/10 hover:text-bip-sand transition cursor-pointer"
+            >
+              + Novo canal
+            </button>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    async function openChannel(channelId, channelName, conversationId) {
+      state.activeChannelId = channelId;
+      await openRealConversation(conversationId, channelName, true);
+      const group = state.groupPageSelectedGroup;
+      if (group) {
+        renderGroupPageDetail();
+        renderGroupChannels();
+      }
+    }
+
+    async function createChannelDialog() {
+      const group = state.groupPageSelectedGroup;
+      if (!group) return;
+      const name = prompt('Nome do canal:');
+      if (!name || !name.trim()) return;
+      const topic = prompt('Tópico (opcional):') || '';
+      try {
+        await BipApiService.createChannel(group.id, {
+          name: name.trim(),
+          topic: topic.trim() || undefined,
+          is_default: false,
+        });
+        await loadGroupChannels();
+        renderGroupPageDetail();
+        renderGroupChannels();
+        showToast('Canal criado.', 'success');
+      } catch (err) {
+        showToast(err.message || 'Erro ao criar canal.');
+      }
+    }
+
+    async function renameChannel(channelId) {
+      const ch = state.groupPageChannels.find(c => c.id === channelId);
+      if (!ch) return;
+      if (ch.is_default) {
+        showToast('O canal geral não pode ser renomeado.');
+        return;
+      }
+      const name = prompt('Novo nome do canal:', ch.name);
+      if (!name || !name.trim()) return;
+      try {
+        await BipApiService.updateChannel(channelId, { name: name.trim() });
+        await loadGroupChannels();
+        renderGroupChannels();
+        if (state.activeChannelId === channelId) {
+          const headerName = document.getElementById('activeChatNameBtn');
+          if (headerName) headerName.textContent = name.trim();
+        }
+        showToast('Canal renomeado.', 'success');
+      } catch (err) {
+        showToast(err.message || 'Erro ao renomear canal.');
+      }
+    }
+
+    async function deleteChannelConfirm(channelId) {
+      const ch = state.groupPageChannels.find(c => c.id === channelId);
+      if (!ch) return;
+      if (ch.is_default) {
+        showToast('O canal geral não pode ser excluído.');
+        return;
+      }
+      if (!confirm(`Tem certeza que deseja excluir o canal "# ${ch.name}"?`)) return;
+      try {
+        await BipApiService.deleteChannel(channelId);
+        await loadGroupChannels();
+        renderGroupChannels();
+        if (state.activeChannelId === channelId) {
+          state.activeChannelId = null;
+          state.activeConversationId = null;
+          state.activeGroupId = null;
+        }
+        showToast('Canal excluído.', 'success');
+      } catch (err) {
+        showToast(err.message || 'Erro ao excluir canal.');
       }
     }
 
@@ -3978,17 +4179,24 @@
       const subtitleEl = document.getElementById('activeChatSubtitle');
       const presenceBadge = document.getElementById('activeChatPresenceBadge');
 
+      const isChannel = isGroup && state.activeChannelId;
+      const channelName = isChannel ? `# ${escapeHtml(displayName)}` : escapeHtml(displayName);
+
       if (avatarBtn) {
         avatarBtn.innerHTML = isGroup
           ? `<div class="h-full w-full bg-bip-bark flex items-center justify-center text-bip-clay font-extrabold text-[14px]">${escapeHtml(displayName.charAt(0))}</div>`
           : `<div class="h-full w-full rounded-full overflow-hidden border border-bip-border">${renderUserAvatarMarkup({ id: conversationId, name: displayName, skin: '#C29E73', hair: '#3A2A24', outfit: '#4F8A59' }, 'h-full w-full object-cover')}</div>`;
       }
       if (nameBtn) {
-        nameBtn.textContent = displayName;
-        nameBtn.title = `Abrir perfil de ${displayName}`;
+        nameBtn.textContent = channelName;
+        nameBtn.title = isChannel ? `Canal: ${displayName}` : `Abrir perfil de ${displayName}`;
       }
       if (subtitleEl) {
-        subtitleEl.textContent = isGroup ? 'Conversa coletiva' : 'Conversa privada';
+        if (isChannel) {
+          subtitleEl.textContent = 'Canal de texto';
+        } else {
+          subtitleEl.textContent = isGroup ? 'Conversa coletiva' : 'Conversa privada';
+        }
       }
       if (presenceBadge) {
         presenceBadge.className = 'inline-flex items-center gap-1 rounded-full bg-bip-moss/15 px-2 py-0.5 text-[11px] font-semibold text-bip-moss';

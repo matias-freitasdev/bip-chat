@@ -20,6 +20,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.database.database import get_session
 from app.main import app
+from app.models.channel import Channel
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.friendship import Friendship
@@ -158,15 +159,25 @@ async def client(test_session):
 
 @pytest.fixture(scope="session")
 def ws_server_port():
-    """Inicia o servidor uvicorn uma vez para toda a suíte de testes.
+    """Inicia o servidor uvicorn para testes WebSocket.
 
     Fornece a porta do servidor para todos os testes WebSocket.
-    O servidor é parado ao final de toda a suíte.
+    Verifica se o servidor já está ativo antes de iniciar um novo,
+    evitando conflitos quando múltiplos arquivos de teste são executados
+    na mesma suíte pytest.
     """
     global _ws_server, _ws_server_thread, _ws_server_port, _ws_server_engine
 
-    if _ws_server_port is not None:
-        return _ws_server_port
+    # Se já temos uma porta cacheada, verificar se o servidor ainda responde
+    if _ws_server_port is not None and _ws_server is not None:
+        if _ws_server.started:
+            yield _ws_server_port
+            return
+
+    # Servidor não está ativo ou não há porta cacheada: iniciar um novo
+    _ws_server_port = None
+    _ws_server = None
+    _ws_server_thread = None
 
     engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
     _ws_server_engine = engine
@@ -197,14 +208,11 @@ def ws_server_port():
     _ws_server_port = port
     yield port
 
-    # Teardown: parar servidor e liberar recursos
-    if _ws_server_engine is not None:
-        try:
-            import asyncio as _asyncio
-            _asyncio.run(_ws_server_engine.dispose())
-        except Exception:
-            pass
-        _ws_server_engine = None
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionfinish(session, exitstatus):
+    """Parar o servidor WebSocket ao final de toda a suíte pytest."""
+    global _ws_server, _ws_server_thread, _ws_server_engine
     if _ws_server:
         try:
             _ws_server.should_exit = True
@@ -213,8 +221,16 @@ def ws_server_port():
                 _ws_server_thread.join(timeout=10)
         except RuntimeError:
             pass
-        time.sleep(0.5)
-    app.dependency_overrides.clear()
+        _ws_server = None
+        _ws_server_thread = None
+    if _ws_server_engine is not None:
+        try:
+            import asyncio as _asyncio
+
+            _asyncio.run(_ws_server_engine.dispose())
+        except Exception:
+            pass
+        _ws_server_engine = None
 
 
 def unique_email(base: str) -> str:

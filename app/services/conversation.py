@@ -279,21 +279,42 @@ class ConversationService:
                 detail="Usuário não é participante desta conversa",
             )
 
-        # Validar amizade: apenas amigos podem enviar mensagens privadas
-        participants = await self.repository.get_participants(conversation_id)
-        other_user_id = None
-        for p in participants:
-            if p.user_id != current_user.id:
-                other_user_id = p.user_id
-                break
+        # Verificar se é uma conversa de grupo (tem group_id) ou privada
+        conversation = await self.repository.get_conversation(conversation_id)
+        is_group_conversation = conversation is not None and conversation.group_id is not None
 
-        if other_user_id is not None:
-            are_friends = await self.friendship_repo.are_friends(current_user.id, other_user_id)
-            if not are_friends:
+        # Bloquear acesso a conversas órfãs de grupo (sem Channel vinculado)
+        if is_group_conversation:
+            from app.models.channel import Channel
+
+            channel_statement = select(Channel).where(
+                Channel.conversation_id == conversation_id
+            )
+            channel_result = await self.repository.session.exec(channel_statement)
+            channel = channel_result.first()
+            if channel is None:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Apenas amigos podem enviar mensagens privadas",
+                    detail="Esta conversa não está mais disponível.",
                 )
+
+        # Validar amizade: apenas amigos podem enviar mensagens privadas (DMs)
+        # Conversas de grupo não exigem amizade entre os membros
+        if not is_group_conversation:
+            participants = await self.repository.get_participants(conversation_id)
+            other_user_id = None
+            for p in participants:
+                if p.user_id != current_user.id:
+                    other_user_id = p.user_id
+                    break
+
+            if other_user_id is not None:
+                are_friends = await self.friendship_repo.are_friends(current_user.id, other_user_id)
+                if not are_friends:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Apenas amigos podem enviar mensagens privadas",
+                    )
 
         message = Message(
             sender_id=current_user.id,
@@ -328,6 +349,22 @@ class ConversationService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Usuário não é participante desta conversa",
             )
+
+        # Bloquear acesso a conversas órfãs de grupo (sem Channel vinculado)
+        conversation = await self.repository.get_conversation(conversation_id)
+        if conversation is not None and conversation.group_id is not None:
+            from app.models.channel import Channel
+
+            channel_statement = select(Channel).where(
+                Channel.conversation_id == conversation_id
+            )
+            channel_result = await self.repository.session.exec(channel_statement)
+            channel = channel_result.first()
+            if channel is None:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Esta conversa não está mais disponível.",
+                )
 
         statement = (
             select(Message)

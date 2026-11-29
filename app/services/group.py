@@ -3,6 +3,7 @@ from sqlmodel import select, and_, delete
 import uuid
 
 from app.models.group import Group, GroupMember
+from app.models.channel import Channel
 from app.models.user import User
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
@@ -11,6 +12,7 @@ from app.repository.group import GroupRepository, GroupMemberRepository
 from app.repository.user import UserRepository
 from app.repository.friendship import FriendshipRepository
 from app.repository.conversation import ConversationRepository
+from app.websocket.connection_manager import manager
 from app.schemas.group import (
     GroupCreate,
     GroupUpdate,
@@ -144,6 +146,17 @@ class GroupService:
             )
             self.session.add(participant)
 
+            # Criar o canal geral do grupo
+            channel = Channel(
+                group_id=group.id,
+                conversation_id=conversation.id,
+                name="geral",
+                topic=None,
+                created_by=current_user.id,
+                is_default=True,
+            )
+            self.session.add(channel)
+
             await self.session.commit()
             await self.session.refresh(group)
             await self.session.refresh(member)
@@ -201,17 +214,22 @@ class GroupService:
             group = await self._get_group_or_404(group_id)
             await self._require_owner(group_id, current_user.id)
 
-            # Buscar a conversa coletiva associada a este grupo (apenas conversas com este group_id)
+            # Buscar TODAS as conversas coletivas associadas a este grupo
+            # (um grupo pode ter múltiplos canais, cada um com sua própria Conversation)
             # Condição IS NOT NULL garante que conversas privadas (group_id = NULL) nunca sejam afetadas
             statement = select(Conversation).where(
                 Conversation.group_id == group_id,
                 Conversation.group_id.is_not(None),
             )
             result = await self.session.exec(statement)
-            conversation = result.first()
+            conversations = result.all()
 
-            if conversation:
+            for conversation in conversations:
                 conv_id = conversation.id
+                # Remover o Canal associado à conversa (se existir)
+                await self.session.execute(
+                    delete(Channel).where(Channel.conversation_id == conv_id)
+                )
                 # Remover mensagens associadas à conversa coletiva (respeita FK message -> conversation)
                 await self.session.execute(
                     delete(Message).where(Message.conversation_id == conv_id)
@@ -307,17 +325,26 @@ class GroupService:
             role="MEMBER",
         )
 
-        # Adicionar como participante da conversa do grupo
+        # Adicionar como participante de TODAS as conversas (canais) do grupo
         statement = select(Conversation).where(Conversation.group_id == group_id)
         result = await self.session.exec(statement)
-        conversation = result.first()
-        if conversation:
-            participant = ConversationParticipant(
-                user_id=target_id,
-                conversation_id=conversation.id,
+        conversations = result.all()
+        for conversation in conversations:
+            existing = await self.session.exec(
+                select(ConversationParticipant).where(
+                    and_(
+                        ConversationParticipant.conversation_id == conversation.id,
+                        ConversationParticipant.user_id == target_id,
+                    )
+                )
             )
-            self.session.add(participant)
-            await self.session.commit()
+            if existing.first() is None:
+                participant = ConversationParticipant(
+                    user_id=target_id,
+                    conversation_id=conversation.id,
+                )
+                self.session.add(participant)
+        await self.session.commit()
 
         return GroupMemberRead(
             id=member.id,
@@ -353,11 +380,11 @@ class GroupService:
                 detail="Apenas o proprietário pode remover administradores",
             )
 
-        # Remover da conversa associada
+        # Remover de TODAS as conversas associadas ao grupo (todos os canais)
         statement = select(Conversation).where(Conversation.group_id == group_id)
         result = await self.session.exec(statement)
-        conversation = result.first()
-        if conversation:
+        conversations = result.all()
+        for conversation in conversations:
             stmt2 = select(ConversationParticipant).where(
                 and_(
                     ConversationParticipant.conversation_id == conversation.id,
@@ -368,7 +395,10 @@ class GroupService:
             participant = result2.first()
             if participant:
                 await self.session.delete(participant)
+            # Invalidar conexões WebSocket abertas para este usuário nesta conversa
+            manager.kick_user(conversation.id, target_user_id)
 
+        await self.session.commit()
         await self.member_repo.remove_member(target_member)
 
     async def leave_group(self, group_id, current_user: User) -> None:
@@ -382,11 +412,11 @@ class GroupService:
                 detail="O proprietário não pode sair do grupo. Transfira a propriedade ou exclua o grupo.",
             )
 
-        # Remover da conversa associada
+        # Remover de TODAS as conversas associadas ao grupo (todos os canais)
         statement = select(Conversation).where(Conversation.group_id == group_id)
         result = await self.session.exec(statement)
-        conversation = result.first()
-        if conversation:
+        conversations = result.all()
+        for conversation in conversations:
             stmt2 = select(ConversationParticipant).where(
                 and_(
                     ConversationParticipant.conversation_id == conversation.id,
@@ -397,7 +427,10 @@ class GroupService:
             participant = result2.first()
             if participant:
                 await self.session.delete(participant)
+            # Invalidar conexões WebSocket abertas para este usuário nesta conversa
+            manager.kick_user(conversation.id, current_user.id)
 
+        await self.session.commit()
         await self.member_repo.remove_member(member)
 
     async def change_member_role(self, group_id, current_user: User, target_user_id: int, data: GroupRoleChange) -> GroupMemberRead:
