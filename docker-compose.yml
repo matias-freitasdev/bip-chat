@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: bip-chat-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-bipchat}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bipchat}
+      POSTGRES_DB: ${POSTGRES_DB:-bip_chat_dev}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - bip-chat-postgres-data:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bipchat} -d ${POSTGRES_DB:-bip_chat_dev}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  bip-chat-postgres-data:
+    name: bip-chat-postgres-data

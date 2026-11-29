@@ -1,0 +1,76 @@
+Date : 2026-11-28 02:07:29
+Directory : /home/matias/Projetos/bip-chat
+Total : 34 files,  3908 codes, 265 comments, 667 blanks, all 4840 lines
+
+Languages
++------------------+------------+------------+------------+------------+------------+
+| language         | files      | code       | comment    | blank      | total      |
++------------------+------------+------------+------------+------------+------------+
+| HTML             |          2 |      1,973 |         89 |        200 |      2,262 |
+| Python           |         29 |      1,789 |        176 |        438 |      2,403 |
+| Ini              |          2 |        126 |          0 |         28 |        154 |
+| pip requirements |          1 |         20 |          0 |          1 |         21 |
++------------------+------------+------------+------------+------------+------------+
+
+Directories
++--------------------------------------------------------------------------------------------+------------+------------+------------+------------+------------+
+| path                                                                                       | files      | code       | comment    | blank      | total      |
++--------------------------------------------------------------------------------------------+------------+------------+------------+------------+------------+
+| .                                                                                          |         34 |      3,908 |        265 |        667 |      4,840 |
+| . (Files)                                                                                  |          5 |      2,119 |         89 |        229 |      2,437 |
+| alembic                                                                                    |          3 |        124 |         51 |         39 |        214 |
+| alembic (Files)                                                                            |          1 |         42 |         29 |         19 |         90 |
+| alembic/versions                                                                           |          2 |         82 |         22 |         20 |        124 |
+| app                                                                                        |         23 |      1,082 |         79 |        276 |      1,437 |
+| app (Files)                                                                                |          1 |         54 |          0 |         18 |         72 |
+| app/core                                                                                   |          3 |         78 |          0 |         29 |        107 |
+| app/database                                                                               |          2 |         40 |          0 |         16 |         56 |
+| app/models                                                                                 |          4 |         44 |          0 |         15 |         59 |
+| app/repository                                                                             |          2 |        137 |         27 |         36 |        200 |
+| app/routers                                                                                |          4 |        320 |         25 |         61 |        406 |
+| app/schemas                                                                                |          3 |         51 |          1 |         29 |         81 |
+| app/services                                                                               |          2 |        311 |         11 |         55 |        377 |
+| app/websocket                                                                              |          2 |         47 |         15 |         17 |         79 |
+| tests                                                                                      |          3 |        583 |         46 |        123 |        752 |
++--------------------------------------------------------------------------------------------+------------+------------+------------+------------+------------+
+
+Files
++--------------------------------------------------------------------------------------------+------------------+------------+------------+------------+------------+
+| filename                                                                                   | language         | code       | comment    | blank      | total      |
++--------------------------------------------------------------------------------------------+------------------+------------+------------+------------+------------+
+| /home/matias/Projetos/bip-chat/alembic.ini                                                 | Ini              |        123 |          0 |         27 |        150 |
+| /home/matias/Projetos/bip-chat/alembic/env.py                                              | Python           |         42 |         29 |         19 |         90 |
+| /home/matias/Projetos/bip-chat/alembic/versions/109e8cd27e79_create_conversation_tables.py | Python           |         67 |         10 |         11 |         88 |
+| /home/matias/Projetos/bip-chat/alembic/versions/2a3b4c5d6e7f_add_unique_constraints.py     | Python           |         15 |         12 |          9 |         36 |
+| /home/matias/Projetos/bip-chat/app/core/config.py                                          | Python           |          0 |          0 |          1 |          1 |
+| /home/matias/Projetos/bip-chat/app/core/exceptions.py                                      | Python           |          6 |          0 |          5 |         11 |
+| /home/matias/Projetos/bip-chat/app/core/security.py                                        | Python           |         72 |          0 |         23 |         95 |
+| /home/matias/Projetos/bip-chat/app/database/database.py                                    | Python           |         20 |          0 |          8 |         28 |
+| /home/matias/Projetos/bip-chat/app/database/test_db.py                                     | Python           |         20 |          0 |          8 |         28 |
+| /home/matias/Projetos/bip-chat/app/main.py                                                 | Python           |         54 |          0 |         18 |         72 |
+| /home/matias/Projetos/bip-chat/app/models/conversation.py                                  | Python           |          6 |          0 |          3 |          9 |
+| /home/matias/Projetos/bip-chat/app/models/conversation_participant.py                      | Python           |         12 |          0 |          5 |         17 |
+| /home/matias/Projetos/bip-chat/app/models/message.py                                       | Python           |         16 |          0 |          3 |         19 |
+| /home/matias/Projetos/bip-chat/app/models/user.py                                          | Python           |         10 |          0 |          4 |         14 |
+| /home/matias/Projetos/bip-chat/app/repository/conversation.py                              | Python           |        102 |         26 |         24 |        152 |
+| /home/matias/Projetos/bip-chat/app/repository/user.py                                      | Python           |         35 |          1 |         12 |         48 |
+| /home/matias/Projetos/bip-chat/app/routers/conversation.py                                 | Python           |         68 |          4 |         13 |         85 |
+| /home/matias/Projetos/bip-chat/app/routers/message.py                                      | Python           |         46 |          3 |         10 |         59 |
+| /home/matias/Projetos/bip-chat/app/routers/user.py                                         | Python           |         40 |          2 |         15 |         57 |
+| /home/matias/Projetos/bip-chat/app/routers/websocket.py                                    | Python           |        166 |         16 |         23 |        205 |
+| /home/matias/Projetos/bip-chat/app/schemas/conversation.py                                 | Python           |         20 |          0 |         11 |         31 |
+| /home/matias/Projetos/bip-chat/app/schemas/message.py                                      | Python           |         10 |          0 |          5 |         15 |
+| /home/matias/Projetos/bip-chat/app/schemas/user.py                                         | Python           |         21 |          1 |         13 |         35 |
+| /home/matias/Projetos/bip-chat/app/services/conversation.py                                | Python           |        258 |          7 |         37 |        302 |
+| /home/matias/Projetos/bip-chat/app/services/user.py                                        | Python           |         53 |          4 |         18 |         75 |
+| /home/matias/Projetos/bip-chat/app/websocket/__init__.py                                   | Python           |          0 |          0 |          1 |          1 |
+| /home/matias/Projetos/bip-chat/app/websocket/connection_manager.py                         | Python           |         47 |         15 |         16 |         78 |
+| /home/matias/Projetos/bip-chat/index.html                                                  | HTML             |        679 |         11 |         74 |        764 |
+| /home/matias/Projetos/bip-chat/pytest.ini                                                  | Ini              |          3 |          0 |          1 |          4 |
+| /home/matias/Projetos/bip-chat/requirements.txt                                            | pip requirements |         20 |          0 |          1 |         21 |
+| /home/matias/Projetos/bip-chat/template.html                                               | HTML             |      1,294 |         78 |        126 |      1,498 |
+| /home/matias/Projetos/bip-chat/tests/conftest.py                                           | Python           |         44 |          2 |         18 |         64 |
+| /home/matias/Projetos/bip-chat/tests/test_auth.py                                          | Python           |        292 |         24 |         53 |        369 |
+| /home/matias/Projetos/bip-chat/tests/test_websocket.py                                     | Python           |        247 |         20 |         52 |        319 |
+| Total                                                                                      |                  |      3,908 |        265 |        667 |      4,840 |
++--------------------------------------------------------------------------------------------+------------------+------------+------------+------------+------------+

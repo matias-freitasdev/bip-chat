@@ -1,0 +1,351 @@
+from fastapi import HTTPException, status
+from sqlmodel import select
+
+from app.models.message import Message
+from app.models.conversation import Conversation
+from app.models.conversation_participant import ConversationParticipant
+from app.models.user import User
+from app.repository.conversation import ConversationRepository
+from app.repository.user import UserRepository
+from app.repository.friendship import FriendshipRepository
+from app.schemas.conversation import (
+    ConversationCreate,
+    ConversationRead,
+    ConversationDetailRead,
+    ConversationParticipantRead,
+)
+from app.schemas.message import MessageRead
+
+
+class ConversationService:
+    def __init__(self, session, friendship_repo: FriendshipRepository | None = None) -> None:
+        self.repository = ConversationRepository(session)
+        self.friendship_repo = friendship_repo or FriendshipRepository(session)
+
+    async def _get_other_username(
+        self,
+        current_user_id: int,
+        conversation_id: int,
+    ) -> str | None:
+        """Obter o username do outro participante de uma conversa."""
+        participants = await self.repository.get_participants(conversation_id)
+        user_repo = UserRepository(self.repository.session)
+        for p in participants:
+            if p.user_id != current_user_id:
+                user = await user_repo.get_by_id(p.user_id)
+                if user:
+                    return user.username
+        return None
+
+    async def create_private_conversation(
+        self,
+        current_user: User,
+        recipient_id: int | None = None,
+        recipient_username: str | None = None,
+    ) -> ConversationRead:
+        """Criar uma conversa privada entre o usuário atual e o destinatário."""
+        if recipient_id is not None and recipient_username is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Informe apenas recipient_id ou recipient_username, não ambos",
+            )
+        if recipient_id is None and not recipient_username:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Informe recipient_id ou recipient_username",
+            )
+
+        target_id = recipient_id
+
+        if target_id is None and recipient_username:
+            user_repo = UserRepository(self.repository.session)
+            target_user = await user_repo.get_by_username(recipient_username.strip())
+            if not target_user:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Usuário destinatário não encontrado",
+                )
+            target_id = target_user.id
+
+        if target_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Informe recipient_id ou recipient_username",
+            )
+
+        # Verificar se o usuário destinatário existe (quando recipient_id é fornecido diretamente)
+        if recipient_id is not None:
+            target_user = await self.repository.session.get(User, target_id)
+            if not target_user:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Usuário destinatário não encontrado",
+                )
+
+        if current_user.id == target_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Não é possível criar conversa consigo mesmo",
+            )
+
+        # Validar amizade: apenas amigos podem iniciar conversas privadas
+        are_friends = await self.friendship_repo.are_friends(current_user.id, target_id)
+        if not are_friends:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Apenas amigos podem iniciar conversas privadas",
+            )
+
+        conversation = await self.repository.create_conversation(
+            current_user.id, target_id
+        )
+
+        if not conversation:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Usuário destinatário não encontrado ou erro ao criar conversa",
+            )
+
+        participants = await self.repository.get_participants(conversation.id)
+
+        participant_reads = []
+        for p in participants:
+            participant_reads.append(
+                ConversationParticipantRead(
+                    user_id=p.user_id,
+                    joined_at=str(p.joined_at) if p.joined_at else "",
+                )
+            )
+
+        other_username = await self._get_other_username(
+            current_user.id, conversation.id
+        )
+
+        return ConversationRead(
+            id=conversation.id,
+            created_at=str(conversation.created_at) if conversation.created_at else "",
+            participants=participant_reads,
+            other_username=other_username,
+        )
+
+    async def list_user_conversations(
+        self,
+        current_user: User,
+    ) -> list[ConversationRead]:
+        """Listar conversas do usuário autenticado, ordenadas por última atividade."""
+        conversations_data = await self.repository.get_user_conversations_with_last_message(
+            current_user.id
+        )
+
+        result = []
+        for conv_data in conversations_data:
+            conversation = conv_data["conversation"]
+            participants = await self.repository.get_participants(conversation.id)
+            participant_reads = []
+            other_user_id = None
+            other_username = None
+            for p in participants:
+                participant_reads.append(
+                    ConversationParticipantRead(
+                        user_id=p.user_id,
+                        joined_at=str(p.joined_at) if p.joined_at else "",
+                    )
+                )
+                if p.user_id != current_user.id:
+                    other_user_id = p.user_id
+                    user = await self.repository.session.get(User, p.user_id)
+                    if user:
+                        other_username = user.username
+
+            last_message_created_at = conv_data["last_message_created_at"]
+            last_message_content = conv_data["last_message_content"]
+            last_message_sender_id = conv_data["last_message_sender_id"]
+
+            result.append(
+                ConversationRead(
+                    id=conversation.id,
+                    created_at=str(conversation.created_at) if conversation.created_at else "",
+                    participants=participant_reads,
+                    other_username=other_username,
+                    other_user_id=other_user_id,
+                    group_id=str(conversation.group_id) if conversation.group_id else None,
+                    last_message_content=last_message_content,
+                    last_message_created_at=str(last_message_created_at) if last_message_created_at else "",
+                    last_message_sender_id=last_message_sender_id,
+                )
+            )
+
+        return result
+
+    async def get_conversation_details(
+        self,
+        conversation_id: int,
+        current_user: User,
+    ) -> ConversationDetailRead:
+        """Obter detalhes de uma conversa."""
+        conversation = await self.repository.get_conversation(conversation_id)
+        if not conversation:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversa não encontrada",
+            )
+
+        is_participant = await self.repository.check_participation(
+            conversation_id, current_user.id
+        )
+        if not is_participant:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Usuário não é participante desta conversa",
+            )
+
+        participants = await self.repository.get_participants(conversation.id)
+        participant_reads = []
+        for p in participants:
+            participant_reads.append(
+                ConversationParticipantRead(
+                    user_id=p.user_id,
+                    joined_at=str(p.joined_at) if p.joined_at else "",
+                )
+            )
+
+        return ConversationDetailRead(
+            id=conversation.id,
+            created_at=str(conversation.created_at) if conversation.created_at else "",
+            participants=participant_reads,
+            other_username=await self._get_other_username(
+                current_user.id, conversation.id
+            ),
+        )
+
+    async def get_existing_conversation(
+        self,
+        current_user: User,
+        other_user_id: int,
+    ) -> ConversationDetailRead | None:
+        """Buscar conversa existente entre o usuário atual e outro usuário."""
+        conversation = await self.repository.get_existing_conversation_between(
+            current_user.id, other_user_id
+        )
+        if not conversation:
+            return None
+
+        is_participant = await self.repository.check_participation(
+            conversation.id, current_user.id
+        )
+        if not is_participant:
+            return None
+
+        participants = await self.repository.get_participants(conversation.id)
+        participant_reads = []
+        for p in participants:
+            participant_reads.append(
+                ConversationParticipantRead(
+                    user_id=p.user_id,
+                    joined_at=str(p.joined_at) if p.joined_at else "",
+                )
+            )
+
+        return ConversationDetailRead(
+            id=conversation.id,
+            created_at=str(conversation.created_at) if conversation.created_at else "",
+            participants=participant_reads,
+            other_username=await self._get_other_username(
+                current_user.id, conversation.id
+            ),
+        )
+
+    async def send_message(
+        self,
+        current_user: User,
+        conversation_id: int,
+        content: str,
+    ) -> MessageRead:
+        """Enviar uma mensagem em uma conversa."""
+        if not content or not content.strip():
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Message content cannot be empty or whitespace-only",
+            )
+
+        content = content.strip()
+
+        is_participant = await self.repository.check_participation(
+            conversation_id, current_user.id
+        )
+        if not is_participant:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Usuário não é participante desta conversa",
+            )
+
+        # Validar amizade: apenas amigos podem enviar mensagens privadas
+        participants = await self.repository.get_participants(conversation_id)
+        other_user_id = None
+        for p in participants:
+            if p.user_id != current_user.id:
+                other_user_id = p.user_id
+                break
+
+        if other_user_id is not None:
+            are_friends = await self.friendship_repo.are_friends(current_user.id, other_user_id)
+            if not are_friends:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Apenas amigos podem enviar mensagens privadas",
+                )
+
+        message = Message(
+            sender_id=current_user.id,
+            conversation_id=conversation_id,
+            content=content,
+        )
+        self.repository.session.add(message)
+        await self.repository.session.commit()
+        await self.repository.session.refresh(message)
+
+        return MessageRead(
+            id=message.id,
+            sender_id=message.sender_id,
+            conversation_id=message.conversation_id,
+            content=message.content,
+            created_at=str(message.created_at) if message.created_at else "",
+        )
+
+    async def list_messages(
+        self,
+        conversation_id: int,
+        current_user: User,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> list[MessageRead]:
+        """Listar mensagens de uma conversa com paginação."""
+        is_participant = await self.repository.check_participation(
+            conversation_id, current_user.id
+        )
+        if not is_participant:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Usuário não é participante desta conversa",
+            )
+
+        statement = (
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+        result = await self.repository.session.exec(statement)
+        messages = result.all()
+
+        return [
+            MessageRead(
+                id=m.id,
+                sender_id=m.sender_id,
+                conversation_id=m.conversation_id,
+                content=m.content,
+                created_at=str(m.created_at) if m.created_at else "",
+            )
+            for m in messages
+        ]

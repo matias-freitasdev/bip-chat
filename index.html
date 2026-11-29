@@ -1,0 +1,1603 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bip Chat</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #161615;
+      --surface-primary: #21201E;
+      --surface-elevated: #282624;
+      --surface-secondary: #2E2C29;
+      --surface-tertiary: #363330;
+      --border-subtle: #3E3B37;
+      --text-primary: #EAE5DE;
+      --text-secondary: #A8A29A;
+      --text-muted: #757069;
+      --sage-deep: #4F8A59;
+      --brown-coffee: #7A574A;
+      --brown-dark: #3A2A24;
+      --sand-accent: #C29E73;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(circle at 14% 16%, rgba(122, 87, 74, 0.14) 0%, transparent 42%),
+        radial-gradient(circle at 86% 84%, rgba(79, 138, 89, 0.09) 0%, transparent 48%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    h1, h2, h3, .brand-font {
+      font-family: 'Nunito', sans-serif;
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .dark-scroll::-webkit-scrollbar { width: 5px; }
+    .dark-scroll::-webkit-scrollbar-track { background: transparent; }
+    .dark-scroll::-webkit-scrollbar-thumb { background: #3E3B37; border-radius: 999px; }
+
+    @keyframes popIn {
+      0% { opacity: 0; transform: translateY(8px) scale(0.96); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .msg-pop { animation: popIn 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+    @keyframes wavePulse {
+      0%, 100% { transform: scaleY(0.45); }
+      50% { transform: scaleY(1); }
+    }
+    .wave-playing .wave-bar { animation: wavePulse 0.7s infinite ease-in-out; }
+    .wave-playing .wave-bar:nth-child(2n) { animation-delay: 0.15s; }
+    .wave-playing .wave-bar:nth-child(3n) { animation-delay: 0.3s; }
+    .wave-playing .wave-bar:nth-child(4n) { animation-delay: 0.45s; }
+  </style>
+</head>
+<body class="antialiased selection:bg-[#4F8A59] selection:text-[#EAE5DE]">
+
+  <!-- ===== AUTH VIEW (login / register) ===== -->
+  <div id="authView" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-[#21201E] rounded-[34px] p-8 sm:p-10 shadow-[0_30px_70px_rgba(0,0,0,0.6)] border border-[#3E3B37]">
+      <div class="text-center mb-8">
+        <div class="w-12 h-12 rounded-2xl bg-[#4F8A59] flex items-center justify-center mx-auto mb-4">
+          <svg class="w-6 h-6 text-[#EAE5DE]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </div>
+        <h1 class="brand-font font-black text-2xl text-[#EAE5DE]">Bip Chat</h1>
+        <p id="authSubtitle" class="text-[#A8A29A] text-sm mt-2">Bem-vindo de volta</p>
+      </div>
+
+      <form id="authForm" class="space-y-4">
+        <input type="hidden" id="authMode" value="login" />
+        <div id="authFieldUsername" class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors hidden">
+          <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Usuário</label>
+          <input id="authUsername" type="text" placeholder="seuusuario" class="w-full" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">E-mail</label>
+          <input id="authEmail" type="email" required placeholder="seu@email.com"
+            class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Senha</label>
+          <input id="authPassword" type="password" required placeholder="••••••••"
+            class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors" />
+        </div>
+        <div id="authFieldConfirm" class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors hidden">
+          <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Confirme a senha</label>
+          <input id="authConfirmPassword" type="password" placeholder="••••••••" class="w-full" />
+        </div>
+        <div class="flex items-center justify-between">
+          <label class="flex items-center gap-2 text-xs text-[#A8A29A] cursor-pointer">
+            <input type="checkbox" class="rounded text-[#4F8A59] focus:ring-[#4F8A59]"> Lembrar-me
+          </label>
+          <button type="button" id="toggleAuthMode" class="text-xs font-bold text-[#C29E73] hover:text-[#E8B78A]">Criar conta</button>
+        </div>
+        <button type="submit" id="authSubmitBtn" class="w-full bg-[#4F8A59] hover:bg-[#43784C] text-[#EAE5DE] font-bold py-3.5 rounded-xl transition-colors shadow-lg flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+          </svg>
+          <span id="authBtnText">Entrar</span>
+        </button>
+        <p id="authError" class="text-[11px] text-[#E8838A] hidden text-center mt-2"></p>
+      </form>
+
+      <div class="mt-6 pt-6 border-t border-[#3E3B37] text-center">
+        <p class="text-xs text-[#757069]">Bip Chat &bull; Paleta escura neutra</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== MAIN CHAT APP ===== -->
+  <div id="appView" class="hidden h-screen flex flex-col overflow-hidden">
+    <!-- Top App Bar -->
+    <header class="h-16 px-4 sm:px-6 bg-[#1C1B19] border-b border-[#3E3B37]/80 flex items-center justify-between shrink-0 z-20">
+      <div class="flex items-center gap-3 min-w-0">
+        <button id="backToListBtn" class="hidden md:hidden w-9 h-9 rounded-full bg-[#282624] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center hover:bg-[#2E2C29] transition-colors">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <div class="w-9 h-9 rounded-2xl bg-[#4F8A59]/20 border border-[#4F8A59]/40 flex items-center justify-center text-[#72B87E] shrink-0">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h2 id="appHeaderTitle" class="brand-font font-black text-base sm:text-lg text-[#EAE5DE] truncate">Conversas</h2>
+          <p id="appHeaderSubtitle" class="text-[11px] font-medium text-[#A8A29A] truncate">Selecione uma conversa</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="notificationsBtn" class="relative w-9 h-9 rounded-full bg-[#282624] hover:bg-[#2E2C29] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Notificações">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18c0-7-3-9-3-9Z"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="notificationsBadge" class="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#E8838A] text-[10px] font-bold text-[#EAE5DE] flex items-center justify-center border border-[#21201E] hidden">0</span>
+        </button>
+        <button id="profileBtn" class="w-9 h-9 rounded-full bg-[#282624] hover:bg-[#2E2C29] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Meu perfil">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><path d="M7 5.312a10 10 0 0 1 10 10c0 2.76-1.294 5.243-3.254 7.168"/></svg>
+        </button>
+        <button id="logoutBtn" class="w-9 h-9 rounded-full bg-[#282624] hover:bg-[#2E2C29] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Sair">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Notification Panel (slide-out from right) -->
+    <div id="notificationsPanel" class="fixed inset-0 z-50 hidden">
+      <div class="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" id="notificationsBackdrop"></div>
+      <div class="absolute right-0 top-0 h-full w-full md:w-[420px] bg-[#21201E] border-l border-[#3E3B37] shadow-2xl transform translate-x-full transition-transform duration-300 ease-in-out" id="notificationsDrawer">
+        <div class="h-full flex flex-col">
+          <!-- Panel Header -->
+          <div class="px-5 pt-5 pb-4 border-b border-[#3E3B37]/40 flex items-center justify-between">
+            <div>
+              <h3 class="brand-font font-black text-lg text-[#EAE5DE]">Notificações</h3>
+              <p id="notificationsPanelSubtitle" class="text-[11px] font-medium text-[#A8A29A]">Central de notificações</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button id="notificationsMarkAllReadBtn" class="text-[11px] font-bold text-[#C29E73] hover:text-[#E8B78A]" title="Marcar tudo como lido">Marcar tudo como lido</button>
+              <button id="notificationsCloseBtn" class="w-8 h-8 rounded-full bg-[#282624] hover:bg-[#2E2C29] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Fechar">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Unread count -->
+          <div class="px-5 py-3 border-b border-[#3E3B37]/40">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold text-[#A8A29A] uppercase tracking-wider">Não lidas</span>
+              <span id="notificationsUnreadCount" class="px-2 py-0.5 rounded-full bg-[#E8838A]/20 text-[11px] font-bold text-[#E8838A] border border-[#E8838A]/40">0</span>
+            </div>
+          </div>
+
+          <!-- Notifications list -->
+          <div id="notificationsList" class="flex-1 overflow-y-auto dark-scroll px-4 pb-4 space-y-3">
+            <!-- Notifications rendered dynamically -->
+          </div>
+
+          <!-- Empty state -->
+          <div id="notificationsEmpty" class="hidden flex-1 flex flex-col items-center justify-center text-center p-8">
+            <div class="w-12 h-12 rounded-full bg-[#282624] flex items-center justify-center mb-4 border border-[#3E3B37]">
+              <svg class="w-6 h-6 text-[#757069]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+            </div>
+            <p class="text-[#A8A29A] text-sm">Sem notificações</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Profile Panel (slide-out from right) -->
+    <div id="profilePanel" class="fixed inset-0 z-50 hidden">
+      <div class="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" id="profileBackdrop"></div>
+      <div class="absolute right-0 top-0 h-full w-full md:w-[420px] bg-[#21201E] border-l border-[#3E3B37] shadow-2xl transform translate-x-full transition-transform duration-300 ease-in-out" id="profileDrawer">
+        <div class="h-full flex flex-col">
+          <!-- Profile Header -->
+          <div class="px-5 pt-6 pb-5 border-b border-[#3E3B37]/40 flex items-center justify-between">
+            <div>
+              <h3 class="brand-font font-black text-lg text-[#EAE5DE]">Meu Perfil</h3>
+              <p id="profilePanelSubtitle" class="text-[11px] font-medium text-[#A8A29A]">Personalize seu perfil</p>
+            </div>
+            <button id="profileCloseBtn" class="w-8 h-8 rounded-full bg-[#282624] hover:bg-[#2E2C29] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Fechar">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+
+          <!-- Profile content (scrollable) -->
+          <div id="profileContent" class="flex-1 overflow-y-auto px-5 pb-6 space-y-5">
+            <!-- Avatar & Banner preview -->
+            <div class="space-y-4">
+              <div id="profileBannerPreview" class="h-24 rounded-xl bg-[#282624] border border-[#3E3B37]/50 relative overflow-hidden">
+                <div class="absolute inset-0 flex items-center justify-center text-[#757069] text-xs">Banner</div>
+                <button id="profileUploadBannerBtn" class="absolute bottom-1 right-1 w-8 h-8 rounded-full bg-[#4F8A59] text-[#EAE5DE] flex items-center justify-center text-xs hover:bg-[#43784C] transition-colors opacity-0 group-hover:opacity-100 transition-opacity">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  <input id="profileBannerFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                </button>
+                <button id="profileRemoveBannerBtn" class="absolute top-1 right-1 w-6 h-6 rounded-full bg-[#E8838A]/20 text-[#E8838A] text-xs flex items-center justify-center hover:bg-[#E8838A]/40 transition-colors opacity-0 group-hover:opacity-100 transition-opacity" title="Remover banner">
+                  <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+
+              <div class="relative mt-[-10px]">
+                <div id="profileAvatarPreview" class="w-20 h-20 rounded-full bg-[#282624] border-4 border-[#21201E] flex items-center justify-center -mx-auto mt-[-10px] relative z-10 shadow-lg">
+                  <div class="w-10 h-10 rounded-full bg-[#4F8A59]/20 border border-[#4F8A59]/40 flex items-center justify-center text-[#72B87E]">
+                    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3"/><path d="M7 5.312a10 10 0 0 1 10 10c0 2.76-1.294 5.243-3.254 7.168"/></svg>
+                  </div>
+                  <button id="profileUploadAvatarBtn" class="absolute bottom-1 right-1 w-8 h-8 rounded-full bg-[#4F8A59] text-[#EAE5DE] flex items-center justify-center text-xs shadow-lg hover:bg-[#43784C] transition-colors">
+                    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <input id="profileAvatarFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" />
+                  </button>
+                  <button id="profileRemoveAvatarBtn" class="absolute top-1 right-1 w-5 h-5 rounded-full bg-[#E8838A]/20 text-[#E8838A] text-[10px] flex items-center justify-center hover:bg-[#E8838A]/40 transition-colors" title="Remover avatar">
+                    <svg class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Profile fields -->
+            <div class="space-y-4">
+              <div>
+                <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Nome de exibição</label>
+                <input id="profileDisplayName" type="text" placeholder="Seu nome" class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors" />
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Biografia</label>
+                <textarea id="profileBio" rows="3" placeholder="Conte um pouco sobre você..." class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors"></textarea>
+              </div>
+
+              <div>
+                <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Status personalizado</label>
+                <input id="profileCustomStatus" type="text" placeholder="Disponível..." class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors" />
+              </div>
+            </div>
+
+            <!-- Account info -->
+            <div class="pt-4 border-t border-[#3E3B37]/40 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold text-[#A8A29A] uppercase tracking-wider">Usuário</span>
+                <span id="profileUsername" class="text-xs font-medium text-[#EAE5DE] truncate">—</span>
+              </div>
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold text-[#A8A29A] uppercase tracking-wider">Membro desde</span>
+                <span id="profileCreatedAt" class="text-xs text-[#A8A29A]">—</span>
+              </div>
+            </div>
+
+            <!-- Change password section -->
+            <div class="pt-4 border-t border-[#3E3B37]/40 space-y-3">
+              <h4 class="text-[11px] font-bold text-[#A8A29A] uppercase tracking-wider">Alterar senha</h4>
+              <div class="space-y-2">
+                <input id="profileCurrentPassword" type="password" placeholder="Senha atual" class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors" />
+                <input id="profileNewPassword" type="password" placeholder="Nova senha" class="w-full bg-[#282624] border border-[#3E3B37] rounded-xl px-4 py-3 text-[#EAE5DE] placeholder-[#757069] focus:outline-none focus:border-[#C29E73] transition-colors" />
+                <button id="profileChangePasswordBtn" class="w-full bg-[#282624] hover:bg-[#2E2C29] border border-[#3E3B37] text-[#EAE5DE] text-xs font-bold py-2.5 rounded-xl transition-colors flex items-center justify-center gap-2">
+                  Alterar senha
+                </button>
+              </div>
+            </div>
+
+            <!-- Save profile button -->
+            <button id="profileSaveBtn" class="w-full bg-[#4F8A59] hover:bg-[#43784C] text-[#EAE5DE] font-bold py-3.5 rounded-xl transition-colors shadow-lg flex items-center justify-center gap-2">
+              <span>Salvar alterações</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex-1 flex min-h-0 overflow-hidden">
+      <!-- Conversations List -->
+      <aside id="conversationsSidebar" class="w-80 md:w-[360px] bg-[#1E1D1B] border-r border-[#3E3B37]/80 flex flex-col shrink-0">
+        <div class="px-5 pt-5 pb-3">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <h3 class="brand-font font-black text-lg text-[#EAE5DE]">Mensagens</h3>
+              <p id="sidebarSubtitle" class="text-[11px] font-medium text-[#A8A29A"]>Todas as conversas ativas</p>
+            </div>
+            <button onclick="openNewConversation()" class="w-9 h-9 rounded-full bg-[#282624] hover:bg-[#2E2C29] text-[#EAE5DE] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Nova conversa">
+              <svg class="w-4 h-4 text-[#C29E73]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+          </div>
+
+          <div class="relative mb-3">
+            <svg class="w-4 h-4 text-[#757069] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="searchConversations" placeholder="Buscar conversas..."
+              class="w-full bg-[#282624] rounded-full py-2 pl-10 pr-4 text-xs font-semibold text-[#EAE5DE] placeholder-[#757069] border border-[#3E3B37]/80 focus:outline-none focus:border-[#C29E73]/70 transition-colors" />
+          </div>
+
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            <button onclick="filterConversations('all')" data-cat="all" data-active="true" class="cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#C29E73] text-[#161615] transition-colors">Todos</button>
+            <button onclick="filterConversations('direct')" data-cat="direct" class="cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#282624] text-[#A8A29A] hover:text-[#EAE5DE] transition-colors">Privadas</button>
+          </div>
+
+          <!-- Seção BIP GROUPS -->
+          <div class="px-5 pt-6 pb-3 border-t border-[#3E3B37]/40">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="brand-font font-black text-lg text-[#EAE5DE]">BIP GROUPS</h3>
+              <span id="groupCountBadge" class="px-2 py-0.5 rounded-full bg-[#282624] text-[10px] font-bold text-[#A8A29A] border border-[#3E3B37]/50">0 grupos</span>
+            </div>
+            <div id="groupsList" class="space-y-1.5">
+              <!-- Grupos renderizados dinamicamente -->
+            </div>
+            <div class="pt-3">
+              <button onclick="promptCreateGroup()" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#282624] border border-[#3E3B37] text-[#C29E73] text-xs font-bold hover:bg-[#2E2C29] hover:border-[#C29E73]/50 transition-colors">
+                <span>+ Criar grupo</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Busca de usuários para nova conversa -->
+          <div class="px-5 pt-4 pb-2">
+            <label class="block text-[11px] font-bold text-[#A8A29A] mb-1 uppercase tracking-wider">Iniciar conversa com</label>
+            <div class="relative">
+              <svg class="w-4 h-4 text-[#757069] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="searchUser" placeholder="Buscar usuário por username..."
+                class="w-full bg-[#282624] rounded-full py-2 pl-10 pr-4 text-xs font-semibold text-[#EAE5DE] placeholder-[#757069] border border-[#3E3B37]/80 focus:outline-none focus:border-[#C29E73]/70 transition-colors" />
+            </div>
+            <div id="userSearchResults" class="absolute left-0 right-0 mt-1 bg-[#21201E] border border-[#3E3B37] rounded-xl shadow-lg z-30 max-h-48 overflow-y-auto hidden"></div>
+            <p id="userSearchEmpty" class="text-[11px] text-[#757069] mt-1 hidden">Nenhum usuário encontrado</p>
+          </div>
+        </div>
+
+        <div id="conversationsList" class="flex-1 overflow-y-auto dark-scroll px-3 pb-4 space-y-1.5"></div>
+
+        <div class="px-5 pb-4 text-center">
+          <p class="text-[10px] text-[#757069] font-bold uppercase tracking-wider">Bip Chat</p>
+        </div>
+      </aside>
+
+      <!-- Active Conversation -->
+      <section id="activeConversation" class="flex-1 flex flex-col min-w-0 relative bg-[#23211F]">
+        <!-- Empty State -->
+        <div id="emptyState" class="absolute inset-0 flex flex-col items-center justify-center text-center p-8 z-10">
+          <div class="w-16 h-16 rounded-full bg-[#282624] flex items-center justify-center mb-4 border border-[#3E3B37]">
+            <svg class="w-8 h-8 text-[#757069]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+          </div>
+          <h3 class="brand-font font-bold text-lg text-[#EAE5DE] mb-2">Selecione uma conversa</h3>
+          <p class="text-[#A8A29A] text-sm">Clique em uma conversa na lista ou inicie uma nova</p>
+        </div>
+
+        <!-- Chat Header -->
+        <div id="chatHeader" class="hidden h-[74px] px-5 sm:px-8 bg-[#21201E]/85 backdrop-blur-md border-b border-[#3E3B37]/80 flex items-center justify-between gap-4 relative z-10 shrink-0">
+          <div class="flex items-center gap-3.5 min-w-0 cursor-pointer" onclick="goBackToList()">
+            <div id="chatAvatar" class="w-11 h-11 rounded-full bg-[#282624] p-0.5 shadow-sm overflow-hidden border border-[#3E3B37] shrink-0"></div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h3 id="chatTitle" class="brand-font font-black text-base sm:text-lg text-[#EAE5DE] truncate">Conversa</h3>
+                <span class="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#4F8A59]/15 text-[#72B87E]">
+                  <span class="w-1.5 h-1.5 rounded-full bg-[#4F8A59]"></span> Ativo
+                </span>
+              </div>
+              <p id="chatSubtitle" class="text-xs font-medium text-[#A8A29A] truncate"></p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="typingIndicator" class="hidden w-9 h-9 rounded-full bg-[#282624] text-[#C29E73] border border-[#3E3B37] flex items-center justify-center transition-colors" title="Escrevendo...">
+              <svg class="w-4 h-4 animate-pulse" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="1"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Messages -->
+        <div id="messagesContainer" class="hidden flex-1 overflow-y-auto dark-scroll px-5 sm:px-10 py-6">
+          <div class="max-w-3xl mx-auto">
+            <div class="flex items-center justify-center mb-6">
+              <span class="px-3.5 py-1 rounded-full text-[11px] font-bold bg-[#282624]/90 text-[#A8A29A] border border-[#3E3B37]/80" id="dateDivider">Hoje</span>
+            </div>
+            <div id="messagesList" class="space-y-4"></div>
+          </div>
+        </div>
+
+        <!-- Composer -->
+        <div class="px-5 sm:px-8 pb-5 pt-2 shrink-0 border-t border-[#3E3B37]/30 bg-[#161615]/40 backdrop-blur">
+          <form id="messageForm" class="max-w-3xl mx-auto">
+            <div class="bg-[#282624] border border-[#3E3B37] rounded-full p-1.5 pl-4 flex items-center gap-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.35)]">
+              <input type="text" id="messageInput" placeholder="Escreva uma mensagem no Bip Chat..."
+                autocomplete="off" class="flex-1 bg-transparent text-sm font-semibold text-[#EAE5DE] placeholder-[#757069] focus:outline-none py-1.5" />
+              <button type="submit" class="px-4 sm:px-5 py-2.5 rounded-full bg-[#4F8A59] hover:bg-[#43784C] text-[#EAE5DE] text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-all active:scale-95 shrink-0">
+                <span>Enviar</span>
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+                </svg>
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 translate-y-4">
+    <div class="bg-[#282624] text-[#EAE5DE] px-5 py-2.5 rounded-full shadow-2xl text-xs font-bold flex items-center gap-2 border border-[#3E3B37]">
+      <span class="w-2 h-2 rounded-full bg-[#4F8A59] animate-pulse"></span>
+      <span id="toastText">Mensagem enviada</span>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONFIG
+    // =========================================================================
+    const API_BASE = window.location.origin;
+    const WS_BASE = API_BASE.replace(/^http/, 'ws');
+
+let token = null;
+let currentUser = null;
+let currentConversationId = null;
+let currentGroupId = null;
+let ws = null;
+let conversations = [];
+let groups = [];
+let messages = [];
+let notifications = [];
+let notificationsWs = null;
+let notificationsPanelOpen = false;
+let profilePanelOpen = false;
+let myProfile = null;
+
+    // =========================================================================
+    // AUTH
+    // =========================================================================
+    const authView = document.getElementById('authView');
+    const appView = document.getElementById('appView');
+    const authForm = document.getElementById('authForm');
+    const authModeInput = document.getElementById('authMode');
+    const authSubmitBtn = document.getElementById('authSubmitBtn');
+    const authBtnText = document.getElementById('authBtnText');
+    const authSubtitle = document.getElementById('authSubtitle');
+    const toggleAuthModeBtn = document.getElementById('toggleAuthMode');
+    const authError = document.getElementById('authError');
+
+    let isLoginMode = true;
+
+    toggleAuthModeBtn.addEventListener('click', () => {
+      isLoginMode = !isLoginMode;
+      authModeInput.value = isLoginMode ? 'login' : 'register';
+      authSubtitle.textContent = isLoginMode ? 'Bem-vindo de volta' : 'Crie sua conta';
+      authBtnText.textContent = isLoginMode ? 'Entrar' : 'Criar conta';
+      toggleAuthModeBtn.textContent = isLoginMode ? 'Criar conta' : 'Já tem uma conta?';
+      authError.classList.add('hidden');
+      authForm.reset();
+
+      const usernameField = document.getElementById('authFieldUsername');
+      const confirmField = document.getElementById('authFieldConfirm');
+      if (isLoginMode) {
+        usernameField.classList.add('hidden');
+        confirmField.classList.add('hidden');
+      } else {
+        usernameField.classList.remove('hidden');
+        confirmField.classList.remove('hidden');
+      }
+    });
+
+    authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      authError.classList.add('hidden');
+      const email = document.getElementById('authEmail').value;
+      const password = document.getElementById('authPassword').value;
+
+      const btn = authSubmitBtn;
+      const originalHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<svg class="w-5 h-5 text-[#EAE5DE] animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>';
+
+      try {
+        if (isLoginMode) {
+          const formData = new URLSearchParams();
+          formData.append('username', email);
+          formData.append('password', password);
+          const res = await fetch(`${API_BASE}/users/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formData
+          });
+          if (!res.ok) throw new Error('E-mail ou senha inválidos');
+          const data = await res.json();
+          token = data.access_token;
+          sessionStorage.setItem('bip_token', token);
+        } else {
+          const username = document.getElementById('authUsername').value.trim();
+          const confirmPassword = document.getElementById('authConfirmPassword').value;
+
+          if (!username) throw new Error('Informe um usuário');
+          if (password !== confirmPassword) throw new Error('As senhas não coincidem');
+
+          const res = await fetch(`${API_BASE}/users/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: username,
+              email: email,
+              password: password
+            })
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || 'Erro ao cadastrar');
+          }
+          // Switch to login mode after successful registration
+          isLoginMode = true;
+          authModeInput.value = 'login';
+          authSubtitle.textContent = 'Bem-vindo de volta';
+          authBtnText.textContent = 'Entrar';
+          toggleAuthModeBtn.textContent = 'Criar conta';
+          authForm.reset();
+          document.getElementById('authFieldUsername').classList.add('hidden');
+          document.getElementById('authFieldConfirm').classList.add('hidden');
+          showToast('Conta criada! Faça login para continuar.');
+          return; // Don't auto-login, let user enter credentials
+        }
+
+        await loadCurrentUser();
+        authView.classList.add('hidden');
+        appView.classList.remove('hidden');
+        loadConversations();
+        connectNotificationsWs();
+      } catch (err) {
+        authError.textContent = err.message;
+        authError.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    });
+
+    async function loadCurrentUser() {
+      const res = await fetch(`${API_BASE}/users/me-profile`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Não foi possível identificar o usuário');
+      currentUser = await res.json();
+      return currentUser;
+    }
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+      token = null;
+      currentUser = null;
+      currentConversationId = null;
+      currentGroupId = null;
+      ws?.close();
+      notificationsWs?.close();
+      ws = null;
+      notificationsWs = null;
+      sessionStorage.removeItem('bip_token');
+      appView.classList.add('hidden');
+      authView.classList.remove('hidden');
+      document.getElementById('conversationsList').innerHTML = '';
+      document.getElementById('messagesList').innerHTML = '';
+      document.getElementById('chatHeader').classList.add('hidden');
+      document.getElementById('messagesContainer').classList.add('hidden');
+      document.getElementById('emptyState').classList.remove('hidden');
+      closeNotificationsPanel();
+      closeProfilePanel();
+      myProfile = null;
+    });
+
+    // =========================================================================
+    // CONVERSATIONS
+    // =========================================================================
+    async function loadConversations() {
+      const res = await fetch(`${API_BASE}/conversations/`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      conversations = await res.json();
+      renderConversationsList();
+    }
+
+    // =========================================================================
+    // BIP GROUPS
+    // =========================================================================
+    async function loadGroups() {
+      const res = await fetch(`${API_BASE}/groups/`, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) return;
+      groups = await res.json();
+      renderGroups();
+      await loadNotifications();
+    }
+
+    async function createGroup(name, description = '') {
+      const res = await fetch(`${API_BASE}/groups/`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(err.detail || 'Erro ao criar grupo');
+        return null;
+      }
+      const g = await res.json();
+      await loadGroups();
+      showToast(`Grupo "${g.name}" criado com sucesso!`);
+      return g;
+    }
+
+    // =========================================================================
+    // NOTIFICAÇÕES (REST)
+    // =========================================================================
+
+    async function loadNotifications() {
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE}/notifications/`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return;
+        notifications = await res.json();
+        renderNotifications();
+        updateNotificationsBadge();
+      } catch (err) {
+        console.error('Erro ao carregar notificações:', err);
+      }
+    }
+
+    async function fetchUnreadCount() {
+      if (!token) return 0;
+      try {
+        const res = await fetch(`${API_BASE}/notifications/unread-count`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return 0;
+        const data = await res.json();
+        return data.count || 0;
+      } catch (err) {
+        return 0;
+      }
+    }
+
+    function renderNotifications() {
+      const listEl = document.getElementById('notificationsList');
+      const emptyEl = document.getElementById('notificationsEmpty');
+      const countEl = document.getElementById('notificationsUnreadCount');
+      if (!listEl || !emptyEl || !countEl) return;
+
+      const unread = notifications.filter(n => !n.read).length;
+      countEl.textContent = String(unread);
+
+      if (notifications.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      listEl.innerHTML = notifications.map(n => `
+        <div class="p-3 rounded-xl border ${!n.read ? 'border-[#C29E73]/50 bg-[#282624]/60' : 'border-transparent bg-transparent'} transition-all" id="notification-${n.id}">
+          <div class="flex items-start gap-3">
+            <div class="w-8 h-8 rounded-full shrink-0 ${!n.read ? 'bg-[#4F8A59]/20 border border-[#4F8A59]/40 flex items-center justify-center text-[#72B87E]' : 'bg-[#282624]/40 border border-[#3E3B37]/50 flex items-center justify-center text-[#A8A29A]'}">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18c0-7-3-9-3-9Z"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between mb-1">
+                <h4 class="text-[12px] font-bold text-[#EAE5DE] truncate">${escapeHtml(n.title)}</h4>
+                <span class="text-[10px] ${!n.read ? 'font-bold text-[#C29E73]' : 'text-[#757069]'}">${!n.read ? 'Novo' : 'Lido'}</span>
+              </div>
+              <p class="text-[11px] font-medium text-[#A8A29A] line-clamp-2 mb-2">${escapeHtml(n.content)}</p>
+              <div class="flex items-center gap-2">
+                <span class="text-[10px] font-semibold text-[#757069]">${n.created_at ? new Date(n.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}</span>
+                ${!n.read ? `
+                <button onclick="markNotificationRead(${n.id})" class="text-[10px] font-bold text-[#4F8A59] hover:text-[#72B87E] px-2 py-0.5 rounded bg-[#4F8A59]/10 border border-[#4F8A59]/30 hover:bg-[#4F8A59]/20 transition-colors">Marcar lida</button>
+                ` : ''}
+                <button onclick="deleteNotification(${n.id})" class="text-[10px] font-bold text-[#757069] hover:text-[#E8838A] px-2 py-0.5 rounded hover:bg-[#E8838A]/10 transition-colors">Excluir</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function updateNotificationsBadge() {
+      const badge = document.getElementById('notificationsBadge');
+      if (!badge) return;
+      const unread = notifications.filter(n => !n.read).length;
+      if (unread > 0) {
+        badge.textContent = String(unread);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    async function markNotificationRead(notificationId) {
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE}/notifications/${notificationId}/read`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          showToast('Não foi possível marcar como lida');
+          return;
+        }
+        const updated = await res.json();
+        const idx = notifications.findIndex(n => n.id === updated.id);
+        if (idx !== -1) {
+          notifications[idx] = updated;
+        }
+        renderNotifications();
+        updateNotificationsBadge();
+      } catch (err) {
+        showToast('Erro ao marcar notificação como lida');
+      }
+    }
+
+    async function markAllNotificationsRead() {
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE}/notifications/read-all`, {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          showToast('Não foi possível marcar todas como lidas');
+          return;
+        }
+        notifications = notifications.map(n => ({ ...n, read: true }));
+        renderNotifications();
+        updateNotificationsBadge();
+      } catch (err) {
+        showToast('Erro ao marcar todas como lidas');
+      }
+    }
+
+    async function deleteNotification(notificationId) {
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE}/notifications/${notificationId}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          showToast('Não foi possível excluir a notificação');
+          return;
+        }
+        notifications = notifications.filter(n => n.id !== notificationId);
+        renderNotifications();
+        updateNotificationsBadge();
+      } catch (err) {
+        showToast('Erro ao excluir notificação');
+      }
+    }
+
+
+    function renderGroups() {
+      const listEl = document.getElementById('groupsList');
+      const badge = document.getElementById('groupCountBadge');
+      if (!listEl || !badge) return;
+
+      badge.textContent = `${groups.length} grupos`;
+
+      if (groups.length === 0) {
+        listEl.innerHTML = '<div class="px-4 py-4 text-center"><p class="text-[#757069] text-[10px]">Nenhum grupo ainda</p></div>';
+        return;
+      }
+
+      listEl.innerHTML = groups.map(g => `
+        <div onclick="selectGroup('${g.id}')" class="cursor-pointer p-3 rounded-xl flex items-center gap-3 transition-all ${currentGroupId === g.id ? 'bg-[#282624] border border-[#3E3B37]' : 'hover:bg-[#282624]/60 border border-transparent'}">
+          <div class="w-10 h-10 rounded-xl shrink-0 overflow-hidden border border-[#3E3B37] bg-[#4B3931] flex items-center justify-center text-[#C29E73] font-extrabold text-[14px]">
+            ${g.name.charAt(0).toUpperCase()}
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between">
+              <h4 class="text-[13px] font-extrabold text-[#EAE5DE] truncate">${escapeHtml(g.name)}</h4>
+              <span class="text-[10px] font-semibold text-[#757069]">${g.created_at ? new Date(g.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
+            </div>
+            <p class="text-[11px] font-medium text-[#A8A29A] truncate mt-0.5">${g.members ? g.members.length : 0} membro${g.members && g.members.length !== 1 ? 's' : ''}</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function promptCreateGroup() {
+      const name = prompt('Nome do grupo:');
+      if (!name || !name.trim()) return;
+      const description = prompt('Descrição (opcional):') || '';
+      await createGroup(name.trim(), description.trim());
+    }
+
+    async function selectGroup(groupId) {
+      currentGroupId = groupId;
+      currentConversationId = null;
+      ws?.close();
+      ws = null;
+
+      const group = groups.find(g => g.id === groupId);
+      if (!group) return;
+
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('chatHeader').classList.remove('hidden');
+      document.getElementById('messagesContainer').classList.remove('hidden');
+
+      document.getElementById('chatTitle').textContent = group.name;
+      document.getElementById('chatSubtitle').textContent = 'Conversa coletiva';
+      document.getElementById('chatAvatar').innerHTML = `
+        <div class="w-full h-full rounded-xl bg-[#4B3931] flex items-center justify-center text-[#C29E73] font-extrabold text-[14px]">
+          ${group.name.charAt(0).toUpperCase()}
+        </div>
+      `;
+
+      renderConversationsList();
+      renderGroups();
+
+      // Buscar a conversa associada ao grupo
+      const res = await fetch(`${API_BASE}/conversations/`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) {
+        const convs = await res.json();
+        const groupConv = convs.find(c => c.group_id === groupId);
+        if (groupConv) {
+          currentConversationId = groupConv.id;
+          await loadMessages();
+          connectWebSocket();
+        }
+      }
+    }
+
+    function renderConversationsList() {
+      const listEl = document.getElementById('conversationsList');
+      const search = document.getElementById('searchConversations').value.toLowerCase();
+      const filter = document.querySelector('.cat-pill[data-active="true"]')?.dataset.cat || 'all';
+
+      const filtered = conversations.filter(c => {
+        const matchSearch = (c.other_username || c.name || '').toLowerCase().includes(search);
+        const matchFilter = filter === 'all' || c.category === filter;
+        return matchSearch && matchFilter;
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '<div class="px-4 py-8 text-center"><p class="text-[#757069] text-xs">Nenhuma conversa encontrada</p></div>';
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(c => `
+        <div onclick="selectConversation(${c.id}, '${c.other_username || 'Conversa'}')"
+             class="cursor-pointer p-3 rounded-2xl flex items-center gap-3 transition-all ${currentConversationId === c.id ? 'bg-[#282624] border border-[#3E3B37]' : 'hover:bg-[#282624]/60 border border-transparent'}">
+          <div class="w-11 h-11 rounded-full shrink-0 overflow-hidden border border-[#3E3B37]">
+            ${defaultAvatar()}
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between">
+              <h4 class="text-[13px] font-extrabold text-[#EAE5DE] truncate">${c.other_username || 'Conversa'}</h4>
+              <span class="text-[10px] font-semibold text-[#757069]">${c.created_at || '—'}</span>
+            </div>
+            <p class="text-[11px] font-medium text-[#A8A29A] truncate mt-0.5">Clique para abrir conversa</p>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function defaultAvatar() {
+      return `<svg class="w-full h-full text-[#C29E73]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+    }
+
+    document.getElementById('searchConversations').addEventListener('input', renderConversationsList);
+    document.querySelectorAll('.cat-pill').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        document.querySelectorAll('.cat-pill').forEach(b => {
+          b.className = 'cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#282624] text-[#A8A29A] hover:text-[#EAE5DE] transition-colors';
+          b.removeAttribute('data-active');
+        });
+        e.target.className = 'cat-pill px-3 py-1 rounded-full text-[11px] font-bold bg-[#C29E73] text-[#161615] transition-colors';
+        e.target.setAttribute('data-active', 'true');
+        renderConversationsList();
+      });
+    });
+
+    // =========================================================================
+    // NOTIFICAÇÕES — EVENT LISTENERS
+    // =========================================================================
+
+    document.getElementById('notificationsBtn')?.addEventListener('click', () => {
+      if (notificationsPanelOpen) {
+        closeNotificationsPanel();
+      } else {
+        openNotificationsPanel();
+      }
+    });
+
+    document.getElementById('notificationsCloseBtn')?.addEventListener('click', closeNotificationsPanel);
+
+    document.getElementById('notificationsBackdrop')?.addEventListener('click', closeNotificationsPanel);
+
+    document.getElementById('notificationsMarkAllReadBtn')?.addEventListener('click', markAllNotificationsRead);
+
+
+    // =========================================================================
+    // PERFIL — EVENT LISTENERS
+    // =========================================================================
+
+    document.getElementById('profileBtn')?.addEventListener('click', () => {
+      if (profilePanelOpen) {
+        closeProfilePanel();
+      } else {
+        openProfilePanel();
+      }
+    });
+
+    document.getElementById('profileCloseBtn')?.addEventListener('click', closeProfilePanel);
+
+    document.getElementById('profileBackdrop')?.addEventListener('click', closeProfilePanel);
+
+    document.getElementById('profileSaveBtn')?.addEventListener('click', saveMyProfile);
+
+    document.getElementById('profileAvatarFileInput')?.addEventListener('change', uploadProfileAvatar);
+    document.getElementById('profileBannerFileInput')?.addEventListener('change', uploadProfileBanner);
+
+    document.getElementById('profileRemoveAvatarBtn')?.addEventListener('click', removeProfileAvatar);
+    document.getElementById('profileRemoveBannerBtn')?.addEventListener('click', removeProfileBanner);
+
+    document.getElementById('profileChangePasswordBtn')?.addEventListener('click', changeProfilePassword);
+
+    let searchingUsers = false;
+
+    // =========================================================================
+    // NOVA CONVERSA (busca por username, substitui o prompt)
+    // =========================================================================
+    const userSearchInput = document.getElementById('searchUser');
+    const userSearchResults = document.getElementById('userSearchResults');
+    const userSearchEmpty = document.getElementById('userSearchEmpty');
+    let userSearchDebounce;
+
+    userSearchInput.addEventListener('input', (e) => {
+      const q = e.target.value.trim();
+      userSearchResults.classList.add('hidden');
+      userSearchEmpty.classList.add('hidden');
+      clearTimeout(userSearchDebounce);
+      if (!q) {
+        userSearchResults.innerHTML = '';
+        return;
+      }
+      userSearchDebounce = setTimeout(async () => {
+        try {
+          const res = await fetch(`${API_BASE}/users/search?q=${encodeURIComponent(q)}`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          if (!res.ok) {
+            userSearchResults.innerHTML = '';
+            userSearchEmpty.classList.remove('hidden');
+            userSearchEmpty.textContent = 'Erro ao buscar usuários';
+            return;
+          }
+          const users = await res.json();
+          userSearchResults.innerHTML = '';
+          if (users.length === 0) {
+            userSearchEmpty.classList.remove('hidden');
+            return;
+          }
+          userSearchEmpty.classList.add('hidden');
+          userSearchResults.classList.remove('hidden');
+          users.forEach(u => {
+            const el = document.createElement('div');
+            el.className = 'px-4 py-2.5 hover:bg-[#282624] cursor-pointer border-b border-[#3E3B37]/50 last:border-0 text-sm text-[#EAE5DE]';
+            el.textContent = u.username;
+            el.onclick = () => {
+              startConversationWithUser(u.id, u.username);
+              userSearchInput.value = '';
+              userSearchResults.innerHTML = '';
+              userSearchResults.classList.add('hidden');
+            };
+            userSearchResults.appendChild(el);
+          });
+        } catch (err) {
+          userSearchResults.innerHTML = '';
+          userSearchEmpty.classList.remove('hidden');
+          userSearchEmpty.textContent = 'Erro ao buscar usuários';
+        }
+      }, 300);
+    });
+
+    // Fechar resultados ao clicar fora
+    document.addEventListener('click', (e) => {
+      if (!userSearchInput.contains(e.target) && !userSearchResults.contains(e.target)) {
+        userSearchResults.classList.add('hidden');
+      }
+    });
+
+    async function startConversationWithUser(recipientId, recipientUsername) {
+      if (!recipientId) return;
+      try {
+        const res = await fetch(`${API_BASE}/conversations/`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ recipient_id: recipientId })
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.detail || 'Erro ao criar conversa');
+        }
+        const data = await res.json();
+        await loadConversations();
+        selectConversation(data.id, data.other_username || recipientUsername || 'Conversa');
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+
+    async function openNewConversation() {
+      userSearchInput.focus();
+      userSearchInput.value = '';
+      userSearchResults.innerHTML = '';
+      userSearchResults.classList.remove('hidden');
+      userSearchEmpty.classList.add('hidden');
+    }
+
+    // =========================================================================
+    // ACTIVE CONVERSATION
+    // =========================================================================
+    async function selectConversation(conversationId, otherUsername) {
+      currentConversationId = conversationId;
+      currentGroupId = null;
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('chatHeader').classList.remove('hidden');
+      document.getElementById('messagesContainer').classList.remove('hidden');
+
+      document.getElementById('chatTitle').textContent = otherUsername;
+      document.getElementById('chatSubtitle').textContent = 'Conversa privada';
+      document.getElementById('chatAvatar').innerHTML = defaultAvatar();
+
+      renderConversationsList();
+      renderGroups();
+      await loadMessages();
+      connectWebSocket();
+    }
+
+    async function loadMessages() {
+      if (!currentConversationId) return;
+      const res = await fetch(`${API_BASE}/conversations/${currentConversationId}/messages`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) return;
+      messages = await res.json();
+      renderMessages();
+    }
+
+    function renderMessages() {
+      const listEl = document.getElementById('messagesList');
+      listEl.innerHTML = messages.map(msg => {
+        const isMe = msg.sender_id === currentUser.id;
+        const padClass = 'py-3 px-4';
+        if (isMe) {
+          return `
+            <div class="msg-pop flex flex-col items-end">
+              <div class="max-w-[82%] bg-[#4B3931] text-[#EAE5DE] border border-[#634C42] rounded-[22px] rounded-br-md ${padClass} shadow-sm">
+                <p class="font-semibold leading-snug">${escapeHtml(msg.content)}</p>
+              </div>
+              <span class="text-[10px] font-semibold text-[#A8A29A] mt-1 mr-1">${formatTime(msg.created_at)} • Lido</span>
+            </div>
+          `;
+        } else {
+          const senderAvatar = defaultAvatar();
+          return `
+            <div class="msg-pop flex items-end gap-2.5">
+              <div class="w-7 h-7 rounded-full shrink-0 overflow-hidden border border-[#3E3B37]">${senderAvatar}</div>
+              <div class="max-w-[80%]">
+                <div class="bg-[#21201E]/90 backdrop-blur-sm text-[#EAE5DE] rounded-[22px] rounded-bl-md ${padClass} border border-[#3E3B37] shadow-sm">
+                  <p class="font-medium leading-snug">${escapeHtml(msg.content)}</p>
+                </div>
+                <span class="block text-[10px] font-medium text-[#757069] mt-1 ml-1">${formatTime(msg.created_at)}</span>
+              </div>
+            </div>
+          `;
+        }
+      }).join('');
+      scrollToBottom();
+    }
+
+    function scrollToBottom() {
+      const container = document.getElementById('messagesContainer');
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // =========================================================================
+    // SEND MESSAGE (WebSocket only — REST é usado somente para histórico)
+    // =========================================================================
+    document.getElementById('messageForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const input = document.getElementById('messageInput');
+      const content = input.value.trim();
+      if (!content || !currentConversationId) return;
+
+      input.disabled = true;
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'message', content }));
+        input.value = '';
+        input.disabled = false;
+        input.focus();
+      } else {
+        // Não limpar o campo: manter o texto para o usuário tentar novamente
+        showToast('WebSocket não conectado. Tentando reconectar...');
+        connectWebSocket();
+        input.disabled = false;
+        input.focus();
+      }
+    });
+
+    // =========================================================================
+    // WEBSOCKET
+    // =========================================================================
+    function connectWebSocket() {
+      if (!token) return;
+      if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+
+      // Se estamos em um grupo, buscar a conversa associada
+      let targetConversationId = currentConversationId;
+      if (!targetConversationId && currentGroupId) {
+        const group = groups.find(g => g.id === currentGroupId);
+        if (!group) return;
+        // Buscar conversa do grupo na lista de conversas carregadas
+        const groupConv = conversations.find(c => c.group_id === group.id);
+        if (!groupConv) return;
+        targetConversationId = groupConv.id;
+      }
+      if (!targetConversationId) return;
+
+      currentConversationId = targetConversationId;
+
+      const wsUrl = `${WS_BASE}/ws/conversations/${targetConversationId}?token=${encodeURIComponent(token)}`;
+      ws = new WebSocket(wsUrl);
+
+      ws.onopen = () => {
+        console.log('WebSocket conectado');
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+
+          // Erros do servidor
+          if (data.type === 'error') {
+            const code = data.data?.code || 'ERROR';
+            const message = data.data?.message || 'Erro desconhecido';
+            showToast(`[${code}] ${message}`);
+            return;
+          }
+
+          if (data.type === 'message' && data.data) {
+            const msg = data.data;
+
+            // Evitar duplicados: se já temos esta mensagem pelo id, ignora
+            if (messages.some(m => m.id === msg.id)) return;
+
+            messages.push({
+              id: msg.id,
+              sender_id: msg.sender_id,
+              content: msg.content,
+              created_at: msg.created_at,
+              conversation_id: msg.conversation_id,
+            });
+            renderMessages();
+          } else if (data.type === 'group.member_joined' || data.type === 'group.member_left' || data.type === 'group.member_removed' || data.type === 'group.updated') {
+            // Recarregar grupos quando houver mudança de membros ou info do grupo
+            loadGroups();
+          }
+        } catch (err) {
+          console.error('Erro ao processar mensagem WS:', err);
+          showToast('Erro ao processar mensagem recebida');
+        }
+      };
+
+      ws.onclose = () => {
+        console.log('WebSocket desconectado');
+        // Reconnect after 3 seconds
+        setTimeout(() => connectWebSocket(), 3000);
+      };
+
+      ws.onerror = (err) => {
+        console.error('WebSocket error:', err);
+        ws.close();
+      };
+    }
+
+    // =========================================================================
+    // WEBSOCKET NOTIFICAÇÕES (independente de conversas)
+    // =========================================================================
+
+    function connectNotificationsWs() {
+      if (!token) return;
+      if (notificationsWs && notificationsWs.readyState === WebSocket.OPEN) return;
+
+      const wsUrl = `${WS_BASE}/ws/notifications?token=${encodeURIComponent(token)}`;
+      notificationsWs = new WebSocket(wsUrl);
+
+      notificationsWs.onopen = () => {
+        console.log('WebSocket notificações conectado');
+      };
+
+      notificationsWs.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+
+          if (data.type === 'error') {
+            const code = data.data?.code || 'ERROR';
+            const message = data.data?.message || 'Erro desconhecido';
+            showToast(`[${code}] ${message}`);
+            return;
+          }
+
+          if (data.type === 'unread_count') {
+            // Atualizar contador (vindo do WS inicial ou mark_as_read/mark_all_as_read)
+            const count = data.data?.count ?? 0;
+            document.getElementById('notificationsUnreadCount').textContent = String(count);
+            updateNotificationsBadgeFromCount(count);
+            return;
+          }
+
+          if (data.type === 'notification' && data.data) {
+            // Nova notificação recebida via WebSocket
+            const n = data.data;
+            // Evitar duplicados
+            if (notifications.some(existing => existing.id === n.id)) return;
+            notifications.unshift(n);
+            renderNotifications();
+            updateNotificationsBadge();
+            showToast(`Nova notificação: ${n.title}`);
+          }
+        } catch (err) {
+          console.error('Erro ao processar notificação WS:', err);
+        }
+      };
+
+      notificationsWs.onclose = () => {
+        console.log('WebSocket notificações desconectado');
+        // Reconnect after 5 seconds
+        setTimeout(() => connectNotificationsWs(), 5000);
+      };
+
+      notificationsWs.onerror = (err) => {
+        console.error('WebSocket notificações error:', err);
+        notificationsWs.close();
+      };
+    }
+
+    function updateNotificationsBadgeFromCount(count) {
+      const badge = document.getElementById('notificationsBadge');
+      if (!badge) return;
+      if (count > 0) {
+        badge.textContent = String(count);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function openNotificationsPanel() {
+      const panel = document.getElementById('notificationsPanel');
+      const drawer = document.getElementById('notificationsDrawer');
+      const backdrop = document.getElementById('notificationsBackdrop');
+      if (!panel || !drawer || !backdrop) return;
+      panel.classList.remove('hidden');
+      // Small delay to allow display:block before transition
+      requestAnimationFrame(() => {
+        drawer.classList.remove('translate-x-full');
+        backdrop.classList.remove('opacity-0');
+        backdrop.classList.add('opacity-100');
+      });
+      notificationsPanelOpen = true;
+    }
+
+    function closeNotificationsPanel() {
+      const panel = document.getElementById('notificationsPanel');
+      const drawer = document.getElementById('notificationsDrawer');
+      const backdrop = document.getElementById('notificationsBackdrop');
+      if (!panel || !drawer || !backdrop) return;
+      drawer.classList.add('translate-x-full');
+      backdrop.classList.remove('opacity-100');
+      backdrop.classList.add('opacity-0');
+      setTimeout(() => {
+        panel.classList.add('hidden');
+      }, 300);
+      notificationsPanelOpen = false;
+    }
+
+    // =========================================================================
+    // PERFIL — FUNÇÕES
+    // =========================================================================
+
+    async function loadMyProfile() {
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE}/profile/me`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) return;
+        myProfile = await res.json();
+        renderMyProfile();
+      } catch (err) {
+        console.error('Erro ao carregar perfil:', err);
+      }
+    }
+
+    function renderMyProfile() {
+      if (!myProfile) return;
+
+      // Preencher campos do painel
+      const displayNameEl = document.getElementById('profileDisplayName');
+      const bioEl = document.getElementById('profileBio');
+      const customStatusEl = document.getElementById('profileCustomStatus');
+      const usernameEl = document.getElementById('profileUsername');
+      const createdAtEl = document.getElementById('profileCreatedAt');
+      const avatarPreview = document.getElementById('profileAvatarPreview');
+      const bannerPreview = document.getElementById('profileBannerPreview');
+
+      if (displayNameEl) displayNameEl.value = myProfile.display_name || '';
+      if (bioEl) bioEl.value = myProfile.bio || '';
+      if (customStatusEl) customStatusEl.value = myProfile.custom_status || '';
+      if (usernameEl) usernameEl.textContent = myProfile.username || '—';
+      if (createdAtEl) createdAtEl.textContent = myProfile.created_at ? new Date(myProfile.created_at).toLocaleDateString('pt-BR') : '—';
+
+      // Avatar preview
+      if (avatarPreview && myProfile.avatar_url) {
+        avatarPreview.innerHTML = `<img src="${myProfile.avatar_url}" class="w-full h-full object-cover rounded-full" alt="Avatar" />`;
+      }
+      if (bannerPreview && myProfile.banner_url) {
+        bannerPreview.innerHTML = `<img src="${myProfile.banner_url}" class="w-full h-full object-cover rounded-xl" alt="Banner" />`;
+      }
+    }
+
+    async function saveMyProfile() {
+      if (!token || !myProfile) return;
+      const displayName = document.getElementById('profileDisplayName')?.value;
+      const bio = document.getElementById('profileBio')?.value;
+      const customStatus = document.getElementById('profileCustomStatus')?.value;
+
+      try {
+        const res = await fetch(`${API_BASE}/profile/me`, {
+          method: 'PATCH',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            display_name: displayName || undefined,
+            bio: bio || undefined,
+            custom_status: customStatus || undefined
+          })
+        });
+        if (!res.ok) {
+          showToast('Não foi possível salvar o perfil');
+          return;
+        }
+        const updated = await res.json();
+        myProfile = updated;
+        renderMyProfile();
+        showToast('Perfil atualizado com sucesso!');
+      } catch (err) {
+        showToast('Erro ao salvar perfil');
+      }
+    }
+
+    async function uploadProfileAvatar(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const res = await fetch(`${API_BASE}/profile/me/avatar`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData
+        });
+        if (!res.ok) {
+          showToast('Não foi possível fazer upload do avatar');
+          return;
+        }
+        const data = await res.json();
+        if (myProfile) {
+          myProfile.avatar_url = data.avatar_url;
+        }
+        renderMyProfile();
+        showToast('Avatar atualizado!');
+      } catch (err) {
+        showToast('Erro ao fazer upload do avatar');
+      }
+    }
+
+    async function removeProfileAvatar() {
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE}/profile/me/avatar`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          showToast('Não foi possível remover o avatar');
+          return;
+        }
+        if (myProfile) {
+          myProfile.avatar_url = null;
+        }
+        renderMyProfile();
+        document.getElementById('profileAvatarFileInput')?.value = '';
+        showToast('Avatar removido!');
+      } catch (err) {
+        showToast('Erro ao remover avatar');
+      }
+    }
+
+    async function uploadProfileBanner(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const res = await fetch(`${API_BASE}/profile/me/banner`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: formData
+        });
+        if (!res.ok) {
+          showToast('Não foi possível fazer upload do banner');
+          return;
+        }
+        const data = await res.json();
+        if (myProfile) {
+          myProfile.banner_url = data.banner_url;
+        }
+        renderMyProfile();
+        showToast('Banner atualizado!');
+      } catch (err) {
+        showToast('Erro ao fazer upload do banner');
+      }
+    }
+
+    async function removeProfileBanner() {
+      if (!token) return;
+      try {
+        const res = await fetch(`${API_BASE}/profile/me/banner`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!res.ok) {
+          showToast('Não foi possível remover o banner');
+          return;
+        }
+        if (myProfile) {
+          myProfile.banner_url = null;
+        }
+        renderMyProfile();
+        document.getElementById('profileBannerFileInput')?.value = '';
+        showToast('Banner removido!');
+      } catch (err) {
+        showToast('Erro ao remover banner');
+      }
+    }
+
+    async function changeProfilePassword() {
+      const currentPassword = document.getElementById('profileCurrentPassword')?.value;
+      const newPassword = document.getElementById('profileNewPassword')?.value;
+
+      if (!currentPassword || !newPassword) {
+        showToast('Preencha ambos os campos de senha');
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/profile/me/password`, {
+          method: 'PATCH',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            current_password: currentPassword,
+            new_password: newPassword
+          })
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          showToast(errData.detail || 'Não foi possível alterar a senha');
+          return;
+        }
+        document.getElementById('profileCurrentPassword')?.value = '';
+        document.getElementById('profileNewPassword')?.value = '';
+        showToast('Senha alterada com sucesso!');
+      } catch (err) {
+        showToast('Erro ao alterar senha');
+      }
+    }
+
+    function openProfilePanel() {
+      const panel = document.getElementById('profilePanel');
+      const drawer = document.getElementById('profileDrawer');
+      const backdrop = document.getElementById('profileBackdrop');
+      if (!panel || !drawer || !backdrop) return;
+      loadMyProfile();
+      panel.classList.remove('hidden');
+      requestAnimationFrame(() => {
+        drawer.classList.remove('translate-x-full');
+        backdrop.classList.remove('opacity-0');
+        backdrop.classList.add('opacity-100');
+      });
+      profilePanelOpen = true;
+    }
+
+    function closeProfilePanel() {
+      const panel = document.getElementById('profilePanel');
+      const drawer = document.getElementById('profileDrawer');
+      const backdrop = document.getElementById('profileBackdrop');
+      if (!panel || !drawer || !backdrop) return;
+      drawer.classList.add('translate-x-full');
+      backdrop.classList.remove('opacity-100');
+      backdrop.classList.add('opacity-0');
+      setTimeout(() => {
+        panel.classList.add('hidden');
+      }, 300);
+      profilePanelOpen = false;
+    }
+
+    // =========================================================================
+    // UI helpers
+    // =========================================================================
+      currentConversationId = null;
+      currentGroupId = null;
+      ws?.close();
+      ws = null;
+      document.getElementById('emptyState').classList.remove('hidden');
+      document.getElementById('chatHeader').classList.add('hidden');
+      document.getElementById('messagesContainer').classList.add('hidden');
+      document.getElementById('messagesList').innerHTML = '';
+      renderGroups();
+    }
+
+    function filterConversations(cat) {
+      // Simple filter UI only; backend doesn't support category filter
+      showToast('Filtro de categoria não disponível no backend');
+    }
+
+    // =========================================================================
+    // UI HELPERS
+    // =========================================================================
+    let toastTimeout;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastText').textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-4');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-4');
+      }, 2400);
+    }
+
+    // Initialize
+    window.addEventListener('DOMContentLoaded', () => {
+      const storedToken = sessionStorage.getItem('bip_token');
+      if (storedToken) {
+        token = storedToken;
+        authView.classList.add('hidden');
+        appView.classList.remove('hidden');
+        loadCurrentUser().then(() => loadConversations().then(() => loadGroups())).then(() => {
+          connectNotificationsWs();
+          loadMyProfile();
+        }).catch(() => {
+          token = null;
+          sessionStorage.removeItem('bip_token');
+          authView.classList.remove('hidden');
+        });
+      }
+    });
+  </script>
+</body>
+</html>

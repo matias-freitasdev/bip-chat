@@ -1,4 +1,4 @@
-from app.core.exceptions import EmailAlreadyExistsError, InvalidCredentialsError
+from app.core.exceptions import EmailAlreadyExistsError, InvalidCredentialsError, UsernameAlreadyExistsError
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -22,6 +22,9 @@ class UserService:
         if await self.repository.get_by_email(email):
             raise EmailAlreadyExistsError("E-mail já cadastrado")
 
+        if await self.repository.get_by_username(user_in.username.strip()):
+            raise UsernameAlreadyExistsError("Usuário já existe")
+
         new_user = User(
             username=user_in.username.strip(),
             email=email,
@@ -30,13 +33,22 @@ class UserService:
         created_user = await self.repository.create(new_user)
         return UserRead.model_validate(created_user)
 
+    async def search_users(self, query: str, limit: int = 10):
+        """Buscar usuários por username ou e-mail."""
+        users = await self.repository.search_users(query, limit=limit)
+        return [UserRead.model_validate(u) for u in users]
+
     async def login(self, user_in: LoginUser) -> TokenResponse:
         user = await self._authenticate_user(user_in.email, user_in.password)
         subject = user.email
 
         return TokenResponse(
-            access_token=await create_access_token(subject),
-            refresh_token=await create_refresh_token(subject),
+            access_token=await create_access_token(
+                subject, password_version=user.password_version
+            ),
+            refresh_token=await create_refresh_token(
+                subject, password_version=user.password_version
+            ),
             token_type="bearer",
         )
 
