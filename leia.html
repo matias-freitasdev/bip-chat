@@ -3952,6 +3952,16 @@
             bannerDataUrl: remoteProfile.banner_url,
             skin: '#C29E73', hair: '#3A2A24', outfit: '#4F8A59'
           });
+        } else {
+          // Usuário já existe no diretório: atualizar com dados frescos do perfil público
+          existing.name = remoteProfile.display_name || remoteProfile.name || remoteProfile.username;
+          existing.handle = remoteProfile.username;
+          existing.bio = remoteProfile.bio || '';
+          existing.customStatus = remoteProfile.custom_status || '';
+          existing.friendshipStatus = remoteProfile.friendship_status;
+          existing.avatarDataUrl = remoteProfile.avatar_url;
+          existing.bannerDataUrl = remoteProfile.banner_url;
+          existing.online = true;
         }
         renderProfileModal();
       } catch (_) {}
@@ -4832,7 +4842,14 @@
       const bannerEl = document.getElementById('profileModalBanner');
       const activeBanner = (isOwn && state.profileModal.pendingBannerPreview) || user.bannerDataUrl;
       if (activeBanner) {
-        bannerEl.innerHTML = `<img src="${activeBanner}" alt="Banner de ${escapeHtml(user.name)}" class="h-full w-full object-cover" />`;
+        const isVideoBanner =
+          activeBanner.startsWith('data:video/') ||
+          activeBanner.match(/\.(mp4|webm)(\?|$)/i);
+        if (isVideoBanner) {
+          bannerEl.innerHTML = `<video src="${activeBanner}" alt="Banner de ${escapeHtml(user.name)}" class="h-full w-full object-cover" autoplay loop muted playsinline></video>`;
+        } else {
+          bannerEl.innerHTML = `<img src="${activeBanner}" alt="Banner de ${escapeHtml(user.name)}" class="h-full w-full object-cover" />`;
+        }
       } else {
         bannerEl.innerHTML = `
           <div class="h-full w-full bg-gradient-to-r from-[#2D2520] via-[#3A2E27] to-[#243227] relative overflow-hidden">
@@ -5060,7 +5077,14 @@
 
       const currentBannerSrc = state.profileModal.pendingBannerPreview || state.currentUser.bannerDataUrl;
       if (currentBannerSrc) {
-        bannerPreviewBox.innerHTML = `<img src="${currentBannerSrc}" alt="Prévia banner" class="h-full w-full object-cover" />`;
+        const isVideoBanner =
+          currentBannerSrc.startsWith('data:video/') ||
+          currentBannerSrc.match(/\.(mp4|webm)(\?|$)/i);
+        if (isVideoBanner) {
+          bannerPreviewBox.innerHTML = `<video src="${currentBannerSrc}" alt="Prévia banner" class="h-full w-full object-cover" autoplay loop muted playsinline></video>`;
+        } else {
+          bannerPreviewBox.innerHTML = `<img src="${currentBannerSrc}" alt="Prévia banner" class="h-full w-full object-cover" />`;
+        }
       } else {
         bannerPreviewBox.innerHTML = `
           <div class="h-full w-full bg-gradient-to-r from-[#2D2520] via-[#3A2E27] to-[#243227] flex items-center justify-center text-[11px] font-semibold text-bip-muted">
@@ -5167,8 +5191,11 @@
       if (!file) return;
       clearProfileFeedback();
 
-      if (!file.type.startsWith('image/')) {
-        showProfileFeedback('Selecione uma imagem válida para o banner.', 'error');
+      if (
+        !file.type.startsWith('image/') &&
+        !file.type.startsWith('video/')
+      ) {
+        showProfileFeedback('Selecione uma imagem ou vídeo válido para o banner.', 'error');
         event.target.value = '';
         return;
       }
