@@ -7,6 +7,7 @@ from app.database.database import get_session
 from app.models.user import User as UserDB
 from app.repository.conversation import ConversationRepository
 from app.repository.friendship import FriendshipRepository
+from app.repository.notification import NotificationRepository
 from app.repository.user import UserRepository
 from app.schemas.friendship import FriendshipCreate, FriendshipRead, FriendshipStatus
 from app.services.friendship import FriendshipService
@@ -19,6 +20,7 @@ def get_friendship_service(session: AsyncSession = Depends(get_session)) -> Frie
         friendship_repo=FriendshipRepository(session),
         conversation_repo=ConversationRepository(session),
         user_repo=UserRepository(session),
+        notification_repo=NotificationRepository(session),
     )
 
 

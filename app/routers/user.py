@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status, Header
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.core.security import get_current_user
+from app.core.security import get_current_user, refresh_token
 from app.database.database import get_session
 from app.models.user import User as UserDB
 from app.repository.user import UserRepository
@@ -30,6 +30,35 @@ async def login(
     # The service._authenticate_user will normalize and search properly
     user_in = LoginUser(email=form_data.username, password=form_data.password)
     return await service.login(user_in)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh_access_token(
+    authorization: str | None = Header(None, alias="Authorization"),
+    session: AsyncSession = Depends(get_session),
+):
+    """Renovar access token a partir de um refresh token válido."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token não fornecido",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    refresh_token_value = authorization[len("Bearer "):]
+
+    new_access_token = await refresh_token(refresh_token_value, session)
+    if new_access_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token inválido ou expirado",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return TokenResponse(
+        access_token=new_access_token,
+        refresh_token=refresh_token_value,
+        token_type="bearer",
+    )
 
 
 @router.get("", response_model=list[UserRead])

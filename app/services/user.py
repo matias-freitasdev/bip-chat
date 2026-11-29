@@ -43,8 +43,12 @@ class UserService:
         subject = user.email
 
         return TokenResponse(
-            access_token=await create_access_token(subject),
-            refresh_token=await create_refresh_token(subject),
+            access_token=await create_access_token(
+                subject, password_version=user.password_version
+            ),
+            refresh_token=await create_refresh_token(
+                subject, password_version=user.password_version
+            ),
             token_type="bearer",
         )
 

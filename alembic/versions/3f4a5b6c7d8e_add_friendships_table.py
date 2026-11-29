@@ -78,13 +78,12 @@ def upgrade() -> None:
         # Determinar quem é o requester (usar o user1_id como requester por convenção)
         connection.execute(sa.text("""
             INSERT INTO friendships (user_low_id, user_high_id, requester_id, addressee_id, status, created_at, updated_at)
-            VALUES (:low, :high, :requester, :addressee, 'accepted', :now, :now)
+            VALUES (:low, :high, :requester, :addressee, 'accepted', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         """), {
             "low": user_low,
             "high": user_high,
             "requester": user1_id,
             "addressee": user2_id,
-            "now": sa.text("datetime('now')"),
         })
 
 

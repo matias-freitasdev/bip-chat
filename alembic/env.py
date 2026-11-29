@@ -1,7 +1,10 @@
+import asyncio
+import os
 from logging.config import fileConfig
+from urllib.parse import quote_plus
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
+from sqlalchemy import engine_from_config, pool
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
 
@@ -19,11 +22,42 @@ if config.config_file_name is not None:
 from sqlmodel import SQLModel
 
 # Import all models to ensure they're registered with SQLModel.metadata
+from app.models.user import User  # noqa: F401
 from app.models.conversation import Conversation  # noqa: F401
 from app.models.conversation_participant import ConversationParticipant  # noqa: F401
 from app.models.message import Message  # noqa: F401
+from app.models.friendship import Friendship  # noqa: F401
+from app.models.group import Group  # noqa: F401
+from app.models.group import GroupMember  # noqa: F401
+from app.models.group_invitation import GroupInvitation  # noqa: F401
+from app.models.notification import Notification  # noqa: F401
 
 target_metadata = SQLModel.metadata
+
+
+def _encode_database_url(url: str) -> str:
+    """URL-encode a senha em uma DATABASE_URL se houver caracteres especiais.
+
+    Evita problemas com senhas contendo @, :, /, etc. que quebram a string de conexão.
+    """
+    if "://" not in url or "@" not in url:
+        return url
+    scheme, rest = url.split("://", 1)
+    auth, hostpart = rest.split("@", 1)
+    if ":" in auth:
+        user, password = auth.split(":", 1)
+        encoded_password = quote_plus(password)
+        return f"{scheme}://{user}:{encoded_password}@{hostpart}"
+    return url
+
+
+def _get_database_url() -> str:
+    """Obtém a DATABASE_URL da variável de ambiente, com fallback para o ini."""
+    env_url = os.getenv("DATABASE_URL")
+    if env_url:
+        return env_url
+    return config.get_main_option("sqlalchemy.url")
+
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
@@ -43,7 +77,8 @@ def run_migrations_offline() -> None:
     script output.
 
     """
-    url = config.get_main_option("sqlalchemy.url")
+    url = _get_database_url()
+    url = _encode_database_url(url)
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -55,6 +90,49 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def do_migrations(connection):
+    """Execute migrations within a sync context."""
+    context.configure(
+        connection=connection, target_metadata=target_metadata
+    )
+
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+async def run_migrations_online_async() -> None:
+    """Run migrations in 'online' mode with async engine.
+
+    Supports async SQLAlchemy URLs (e.g. sqlite+aiosqlite:///...).
+    """
+    url = _get_database_url()
+    # Suporte a substituição via -x dburl=... na linha de comando
+    db_url_override = context.get_x_argument(as_dictionary=True).get("dburl")
+    if db_url_override:
+        url = db_url_override
+    url = _encode_database_url(url)
+    is_async = "+aiosqlite" in url or "+asyncpg" in url or "+mysql+asyncmy" in url
+
+    if is_async:
+        connectable = create_async_engine(
+            url,
+            poolclass=pool.NullPool,
+        )
+        async with connectable.connect() as connection:
+            await connection.run_sync(do_migrations)
+        await connectable.dispose()
+    else:
+        configuration = config.get_section(config.config_ini_section, {})
+        connectable = engine_from_config(
+            configuration,
+            prefix="sqlalchemy.",
+            poolclass=pool.NullPool,
+        )
+
+        with connectable.connect() as connection:
+            do_migrations(connection)
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode.
 
@@ -62,25 +140,7 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    configuration = config.get_section(config.config_ini_section, {})
-    # Support -x dburl=... override for testing against a temp DB
-    db_url = context.get_x_argument(as_dictionary=True).get("dburl")
-    if db_url:
-        configuration["sqlalchemy.url"] = db_url
-
-    connectable = engine_from_config(
-        configuration,
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
-
-    with connectable.connect() as connection:
-        context.configure(
-            connection=connection, target_metadata=target_metadata
-        )
-
-        with context.begin_transaction():
-            context.run_migrations()
+    asyncio.run(run_migrations_online_async())
 
 
 if context.is_offline_mode():

@@ -13,6 +13,9 @@ from app.routers.message import router as message_router
 from app.routers.websocket import router as websocket_router
 from app.routers.friendship import router as friendship_router
 from app.routers.group import router as group_router
+from app.routers.notification import router as notification_router
+from app.routers.group_invitation import router as group_invitation_router
+from app.routers.profile import router as profile_router
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.friendship import Friendship
@@ -33,6 +36,12 @@ app.include_router(message_router)
 app.include_router(websocket_router)
 app.include_router(friendship_router)
 app.include_router(group_router)
+app.include_router(notification_router)
+app.include_router(group_invitation_router)
+app.include_router(profile_router)
+
+# Arquivos estáticos de upload (avatar e banner)
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 
 @app.exception_handler(InvalidCredentialsError)
@@ -75,4 +84,4 @@ async def api_ok():
 
 @app.get("/chat", response_class=FileResponse)
 async def chat_ui():
-    return FileResponse(os.path.join(os.path.dirname(__file__), "..", "index.html"))
+    return FileResponse(os.path.join(os.path.dirname(__file__), "..", "leia.html"))

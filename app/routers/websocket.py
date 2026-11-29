@@ -3,18 +3,17 @@ from fastapi import WebSocket, WebSocketDisconnect, Depends, status
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.core.security import verify_token
+from app.core.security import validate_token_password_version
 from app.database.database import get_session
-from app.models.user import User as UserDB
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.repository.conversation import ConversationRepository
 from app.repository.friendship import FriendshipRepository
-from app.repository.user import UserRepository
 from app.services.conversation import ConversationService
-from app.websocket.connection_manager import ConnectionManager
+from app.websocket.connection_manager import ConnectionManager, NotificationConnectionManager
 
 manager = ConnectionManager()
+notification_manager = NotificationConnectionManager()
 
 from fastapi import APIRouter
 
@@ -29,38 +28,30 @@ async def websocket_endpoint(
     session: "AsyncSession" = Depends(get_session),
 ):
     """WebSocket endpoint for real-time messaging."""
+    # Accept the connection first, then authenticate
+    await websocket.accept()
+
     # Step 1: Authenticate the connection via JWT token
-    if not token:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-    payload = await verify_token(token)
-    if payload is None:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-
-    # Step 2: Identify the authenticated user from JWT
-    email: str | None = payload.get("sub")
-    if email is None:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        return
-
-    # Step 3: Verify that the user exists
-    statement = select(UserDB).where(UserDB.email == email)
-    user_result = await session.exec(statement)
-    user = user_result.first()
+    user = await validate_token_password_version(token, session)
     if user is None:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        try:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        except WebSocketDisconnect:
+            pass
         return
 
-    # Step 4: Verify that the conversation exists
+    # Step 2: Verify that the conversation exists
     conv_statement = select(Conversation).where(Conversation.id == conversation_id)
     conv_result = await session.exec(conv_statement)
     conversation = conv_result.first()
     if conversation is None:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        try:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        except WebSocketDisconnect:
+            pass
         return
 
-    # Step 5: Verify that the authenticated user is a participant
+    # Step 3: Verify that the authenticated user is a participant
     participant_statement = select(ConversationParticipant).where(
         ConversationParticipant.conversation_id == conversation_id,
         ConversationParticipant.user_id == user.id,
@@ -68,11 +59,11 @@ async def websocket_endpoint(
     participant_result = await session.exec(participant_statement)
     is_participant = participant_result.first() is not None
     if not is_participant:
-        await websocket.close(code=status.WS_1003_BAD_DATA)
+        try:
+            await websocket.close(code=status.WS_1003_BAD_DATA)
+        except WebSocketDisconnect:
+            pass
         return
-
-    # Authentication and authorization successful - accept the connection
-    await websocket.accept()
 
     # Connect the user to the conversation room
     await manager.connect(conversation_id, user.id, websocket)
@@ -208,3 +199,129 @@ async def websocket_endpoint(
         manager.disconnect(conversation_id, user.id, websocket)
         if conversation_id in manager.connections and not manager.connections[conversation_id]:
             del manager.connections[conversation_id]
+
+
+@router.websocket("/notifications")
+async def notifications_websocket(
+    websocket: WebSocket,
+    token: str | None = None,
+    session: "AsyncSession" = Depends(get_session),
+):
+    """WebSocket endpoint for real-time notifications (independent from conversations)."""
+    # Accept the connection first, then authenticate
+    await websocket.accept()
+
+    # Step 1: Authenticate the connection via JWT token
+    user = await validate_token_password_version(token, session)
+    if user is None:
+        try:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        except WebSocketDisconnect:
+            pass
+        return
+
+    # Step 2: Connect the user to the notification stream
+    await notification_manager.connect(user.id, websocket)
+
+    # Send unread count immediately after connecting
+    from app.services.notification import NotificationService
+    from app.repository.notification import NotificationRepository
+    notification_service = NotificationService(
+        session,
+        notification_repo=NotificationRepository(session),
+    )
+    unread = await notification_service.get_unread_count(user.id)
+    try:
+        await websocket.send_json(
+            {
+                "type": "unread_count",
+                "data": {"count": unread.count},
+            }
+        )
+    except Exception:
+        pass
+
+    # Keep the connection alive and handle incoming messages (e.g., mark as read)
+    try:
+        while True:
+            raw_data = await websocket.receive_text()
+
+            try:
+                import json
+                data = json.loads(raw_data)
+            except json.JSONDecodeError:
+                error_event = {
+                    "type": "error",
+                    "data": {
+                        "code": "INVALID_JSON",
+                        "message": "Invalid JSON payload.",
+                    },
+                }
+                try:
+                    await websocket.send_json(error_event)
+                except Exception:
+                    break
+                continue
+
+            event_type: str | None = data.get("type")
+            notification_id = data.get("notification_id")
+
+            if event_type == "mark_as_read" and notification_id is not None:
+                from app.services.notification import NotificationService
+                notification_service = NotificationService(
+                    session,
+                    notification_repo=NotificationRepository(session),
+                )
+                updated = await notification_service.mark_as_read(
+                    notification_id=notification_id,
+                    recipient_id=user.id,
+                )
+                if updated:
+                    unread = await notification_service.get_unread_count(user.id)
+                    try:
+                        await websocket.send_json(
+                            {
+                                "type": "unread_count",
+                                "data": {"count": unread.count},
+                            }
+                        )
+                    except Exception:
+                        break
+            elif event_type == "mark_all_as_read":
+                from app.services.notification import NotificationService
+                notification_service = NotificationService(
+                    session,
+                    notification_repo=NotificationRepository(session),
+                )
+                await notification_service.mark_all_as_read(recipient_id=user.id)
+                unread = await notification_service.get_unread_count(user.id)
+                try:
+                    await websocket.send_json(
+                        {
+                            "type": "unread_count",
+                            "data": {"count": unread.count},
+                        }
+                    )
+                except Exception:
+                    break
+            else:
+                error_event = {
+                    "type": "error",
+                    "data": {
+                        "code": "UNKNOWN_EVENT",
+                        "message": "Unknown event type. Use mark_as_read or mark_all_as_read.",
+                    },
+                }
+                try:
+                    await websocket.send_json(error_event)
+                except Exception:
+                    break
+                continue
+
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).error(f"WebSocket notification error: {e}")
+    finally:
+        notification_manager.disconnect(user.id, websocket)

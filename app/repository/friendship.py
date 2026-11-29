@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from sqlmodel import select, and_, or_
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -22,7 +23,7 @@ class FriendshipRepository:
             status="pending",
         )
         self.session.add(friendship)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(friendship)
         return friendship
 
@@ -85,10 +86,9 @@ class FriendshipRepository:
 
     async def update_status(self, friendship: Friendship, status: str) -> Friendship:
         friendship.status = status
-        from datetime import UTC, datetime
         friendship.updated_at = datetime.now(UTC)
         self.session.add(friendship)
-        await self.session.commit()
+        await self.session.flush()
         await self.session.refresh(friendship)
         return friendship
 

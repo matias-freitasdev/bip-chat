@@ -5,9 +5,11 @@ from sqlmodel import and_
 from fastapi import HTTPException, status
 
 from app.models.friendship import Friendship
+from app.models.notification import Notification
 from app.repository.friendship import FriendshipRepository
 from app.repository.conversation import ConversationRepository
 from app.repository.user import UserRepository
+from app.repository.notification import NotificationRepository
 from app.schemas.friendship import FriendshipCreate, FriendshipRead, FriendshipStatus
 from app.routers.websocket import manager
 
@@ -18,10 +20,20 @@ class FriendshipError(Exception):
 
 class FriendshipService:
 
-    def __init__(self, friendship_repo: FriendshipRepository, conversation_repo: ConversationRepository, user_repo: UserRepository):
+    def __init__(
+        self,
+        friendship_repo: FriendshipRepository,
+        conversation_repo: ConversationRepository,
+        user_repo: UserRepository,
+        notification_repo: NotificationRepository | None = None,
+    ):
         self.friendship_repo = friendship_repo
         self.conversation_repo = conversation_repo
         self.user_repo = user_repo
+        self.session = friendship_repo.session
+        self.notification_repo = (
+            notification_repo or NotificationRepository(self.session)
+        )
 
     def _friendship_to_read(self, friendship: Friendship, current_user_id: int) -> FriendshipRead:
         return FriendshipRead(
@@ -105,12 +117,29 @@ class FriendshipService:
             if existing:
                 if existing.status == "pending" and existing.addressee_id == current_user_id:
                     accepted = await self.friendship_repo.update_status(existing, "accepted")
+                    await self._create_notification_after_accept(accepted, current_user_id)
+                    await self.session.commit()
+                    await self.session.refresh(accepted)
                     return self._friendship_to_read(accepted, current_user_id), False
+                await self.session.commit()
+                await self.session.refresh(existing)
                 return self._friendship_to_read(existing, current_user_id), False
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Não foi possível criar a solicitação de amizade",
             )
+
+        # Notificar o addressee sobre a nova solicitação de amizade (idempotente)
+        requester_username = requester.username if requester else str(current_user_id)
+        await self._create_friend_request_notification(
+            recipient_id=addressee_id,
+            actor_id=current_user_id,
+            friendship_id=friendship.id,
+            requester_username=requester_username,
+        )
+
+        await self.session.commit()
+        await self.session.refresh(friendship)
 
         return self._friendship_to_read(friendship, current_user_id), True
 
@@ -136,6 +165,20 @@ class FriendshipService:
             )
 
         accepted = await self.friendship_repo.update_status(friendship, "accepted")
+
+        # Notificar o requester que a solicitação foi aceita (idempotente)
+        addressee = await self.user_repo.get_by_id(current_user_id)
+        addressee_username = addressee.username if addressee else str(current_user_id)
+        await self._create_friend_request_accepted_notification(
+            recipient_id=friendship.requester_id,
+            actor_id=current_user_id,
+            friendship_id=friendship.id,
+            addressee_username=addressee_username,
+        )
+
+        await self.session.commit()
+        await self.session.refresh(accepted)
+
         return self._friendship_to_read(accepted, current_user_id)
 
     async def decline_request(self, friendship_id: int, current_user_id: int) -> None:
@@ -293,6 +336,77 @@ class FriendshipService:
         except Exception:
             await self.friendship_repo.session.rollback()
             raise
+
+    # ------------------------------------------------------------------
+    # Notificações automáticas de amizade
+    # ------------------------------------------------------------------
+
+    async def _create_friend_request_notification(
+        self,
+        recipient_id: int,
+        actor_id: int,
+        friendship_id: int,
+        requester_username: str,
+    ) -> None:
+        """Criar notificação de solicitação de amizade recebida (idempotente)."""
+        existing = await self.notification_repo.get_by_event_source(
+            event_source_type="friend_request",
+            event_source_id=str(friendship_id),
+        )
+        if existing:
+            return
+        notification = Notification(
+            recipient_id=recipient_id,
+            actor_id=actor_id,
+            type="friend_request_received",
+            title="Nova solicitação de amizade",
+            content=f"{requester_username} enviou uma solicitação de amizade",
+            event_source_id=str(friendship_id),
+            event_source_type="friend_request",
+        )
+        self.session.add(notification)
+        await self.session.flush()
+
+    async def _create_friend_request_accepted_notification(
+        self,
+        recipient_id: int,
+        actor_id: int,
+        friendship_id: int,
+        addressee_username: str,
+    ) -> None:
+        """Criar notificação de solicitação de amizade aceita (idempotente)."""
+        existing = await self.notification_repo.get_by_event_source(
+            event_source_type="friend_request_accepted",
+            event_source_id=str(friendship_id),
+        )
+        if existing:
+            return
+        notification = Notification(
+            recipient_id=recipient_id,
+            actor_id=actor_id,
+            type="friend_request_accepted",
+            title="Solicitação de amizade aceita",
+            content=f"{addressee_username} aceitou sua solicitação de amizade",
+            event_source_id=str(friendship_id),
+            event_source_type="friend_request_accepted",
+        )
+        self.session.add(notification)
+        await self.session.flush()
+
+    async def _create_notification_after_accept(
+        self,
+        friendship: Friendship,
+        current_user_id: int,
+    ) -> None:
+        """Criar notificação de aceitação quando a solicitação já existia (condição de corrida)."""
+        addressee = await self.user_repo.get_by_id(current_user_id)
+        addressee_username = addressee.username if addressee else str(current_user_id)
+        await self._create_friend_request_accepted_notification(
+            recipient_id=friendship.requester_id,
+            actor_id=current_user_id,
+            friendship_id=friendship.id,
+            addressee_username=addressee_username,
+        )
 
     async def get_status_between(self, current_user_id: int, other_user_id: int) -> FriendshipStatus:
         """Consultar estado da amizade entre dois usuários."""

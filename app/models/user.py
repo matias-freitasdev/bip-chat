@@ -11,3 +11,13 @@ class User(SQLModel, table=True):
     email: EmailStr | None = Field(default=None, min_length=5, max_length=80, unique=True, index=True)
     hash_password: str | None = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+    # Campos de perfil
+    display_name: str | None = Field(default=None, max_length=50)
+    bio: str | None = Field(default=None, max_length=500)
+    custom_status: str | None = Field(default=None, max_length=100)
+    avatar_url: str | None = Field(default=None, max_length=500)
+    banner_url: str | None = Field(default=None, max_length=500)
+
+    # Versionamento de senha para invalidação de JWTs
+    password_version: int = Field(default=0)

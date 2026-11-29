@@ -76,3 +76,47 @@ class ConnectionManager:
         if conversation_id not in self.connections:
             return {}
         return self.connections[conversation_id]
+
+
+class NotificationConnectionManager:
+    """Manages active WebSocket connections for real-time notifications.
+
+    Keyed by user_id (not conversation_id), since notifications are per-user.
+    """
+
+    def __init__(self) -> None:
+        # connections[user_id] = [list of WebSocket connections]
+        self.connections: dict[int, list[WebSocket]] = {}
+
+    async def connect(self, user_id: int, websocket: WebSocket) -> None:
+        """Connect a user to the notification stream."""
+        if user_id not in self.connections:
+            self.connections[user_id] = []
+        self.connections[user_id].append(websocket)
+
+    def disconnect(self, user_id: int, websocket: WebSocket) -> None:
+        """Disconnect a user from the notification stream."""
+        user_connections = self.connections.get(user_id)
+        if not user_connections:
+            return
+        if websocket in user_connections:
+            user_connections.remove(websocket)
+        if not user_connections:
+            del self.connections[user_id]
+
+    async def send_to_user(self, user_id: int, message: dict) -> None:
+        """Send a notification to all connected WebSocket clients of a user."""
+        user_connections = self.connections.get(user_id)
+        if not user_connections:
+            return
+
+        disconnected: list[WebSocket] = []
+        for websocket in user_connections:
+            try:
+                await websocket.send_json(message)
+            except Exception:
+                disconnected.append(websocket)
+
+        for websocket in disconnected:
+            if websocket in self.connections.get(user_id, []):
+                self.disconnect(user_id, websocket)

@@ -1,5 +1,5 @@
 from fastapi import HTTPException, status
-from sqlmodel import select, and_
+from sqlmodel import select, and_, delete
 import uuid
 
 from app.models.group import Group, GroupMember
@@ -211,31 +211,29 @@ class GroupService:
             conversation = result.first()
 
             if conversation:
+                conv_id = conversation.id
                 # Remover mensagens associadas à conversa coletiva (respeita FK message -> conversation)
-                stmt_msgs = select(Message).where(Message.conversation_id == conversation.id)
-                result_msgs = await self.session.exec(stmt_msgs)
-                for msg in result_msgs.all():
-                    await self.session.delete(msg)
-
-                # Remover participantes da conversa coletiva (respeita FK participant -> conversation)
-                stmt_parts = select(ConversationParticipant).where(
-                    ConversationParticipant.conversation_id == conversation.id
+                await self.session.execute(
+                    delete(Message).where(Message.conversation_id == conv_id)
                 )
-                result_parts = await self.session.exec(stmt_parts)
-                for part in result_parts.all():
-                    await self.session.delete(part)
-
+                # Remover participantes da conversa coletiva (respeita FK participant -> conversation)
+                await self.session.execute(
+                    delete(ConversationParticipant).where(
+                        ConversationParticipant.conversation_id == conv_id
+                    )
+                )
                 # Remover a conversa coletiva
-                await self.session.delete(conversation)
+                await self.session.execute(
+                    delete(Conversation).where(Conversation.id == conv_id)
+                )
 
             # Remover membros do grupo (respeita FK group_member -> group)
-            stmt_members = select(GroupMember).where(GroupMember.group_id == group_id)
-            result_members = await self.session.exec(stmt_members)
-            for m in result_members.all():
-                await self.session.delete(m)
+            await self.session.execute(
+                delete(GroupMember).where(GroupMember.group_id == group_id)
+            )
 
             # Remover o grupo
-            await self.session.delete(group)
+            await self.session.execute(delete(Group).where(Group.id == group_id))
 
             await self.session.commit()
 
