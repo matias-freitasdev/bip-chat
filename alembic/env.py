@@ -30,6 +30,7 @@ from app.models.friendship import Friendship  # noqa: F401
 from app.models.group import Group  # noqa: F401
 from app.models.group import GroupMember  # noqa: F401
 from app.models.group_invitation import GroupInvitation  # noqa: F401
+from app.models.channel import Channel  # noqa: F401
 from app.models.notification import Notification  # noqa: F401
 
 target_metadata = SQLModel.metadata

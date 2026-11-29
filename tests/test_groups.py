@@ -512,6 +512,72 @@ class TestGroupTransactionConsistency:
         resp = await client.get(f"/groups/{group_id}", headers=headers2)
         assert resp.status_code == 404
 
+    async def test_delete_group_with_multiple_channels(self, client):
+        """Exclusão de grupo com múltiplos canais remove todos os canais, conversations, participants e mensagens."""
+        headers1, user1_id, headers2, user2_id = await _make_friends(client, "gmult1", "gmult2")
+        resp = await client.post("/groups/", headers=headers1, json={"name": "Grupo Múltiplo"})
+        assert resp.status_code == 201
+        group_id = resp.json()["id"]
+
+        # Adicionar user2 como membro
+        resp = await client.post(f"/groups/{group_id}/members", headers=headers1, json={"user_id": user2_id})
+        assert resp.status_code == 201
+
+        # O grupo já tem o canal "geral" automático. Criar um canal adicional "dev".
+        resp = await client.post(
+            f"/groups/{group_id}/channels",
+            headers=headers1,
+            json={"name": "dev", "is_default": False},
+        )
+        assert resp.status_code == 201
+        dev_channel = resp.json()
+        dev_conv_id = dev_channel["conversation_id"]
+
+        # Obter o canal geral automático
+        resp = await client.get(f"/groups/{group_id}/channels", headers=headers1)
+        channels = resp.json()
+        assert len(channels) == 2  # geral + dev
+
+        # Encontrar conversation_id do canal geral
+        geral_conv_id = None
+        for c in channels:
+            if c["name"] == "geral":
+                geral_conv_id = c["conversation_id"]
+                break
+        assert geral_conv_id is not None
+
+        # Enviar mensagem em cada canal
+        await client.post(f"/conversations/{geral_conv_id}/messages", headers=headers1, json={"content": "Msg geral"})
+        await client.post(f"/conversations/{dev_conv_id}/messages", headers=headers2, json={"content": "Msg dev"})
+
+        # Verificar mensagens antes da exclusão
+        resp = await client.get(f"/conversations/{geral_conv_id}/messages", headers=headers1)
+        assert len(resp.json()) >= 1
+        resp = await client.get(f"/conversations/{dev_conv_id}/messages", headers=headers1)
+        assert len(resp.json()) >= 1
+
+        # Excluir grupo
+        resp = await client.delete(f"/groups/{group_id}", headers=headers1)
+        assert resp.status_code == 204
+
+        # Verificar que grupo não existe mais
+        resp = await client.get(f"/groups/{group_id}", headers=headers1)
+        assert resp.status_code == 404
+
+        # Verificar que nenhum canal do grupo aparece na listagem
+        resp = await client.get(f"/groups/{group_id}/channels", headers=headers1)
+        assert resp.status_code == 404
+
+        # Verificar que ambas as conversations foram removidas
+        resp = await client.get(f"/conversations/{geral_conv_id}", headers=headers1)
+        assert resp.status_code == 404
+        resp = await client.get(f"/conversations/{dev_conv_id}", headers=headers1)
+        assert resp.status_code == 404
+
+        # Verificar que conversas privadas continuam funcionando
+        resp = await client.post("/conversations/", headers=headers1, json={"recipient_id": user2_id})
+        assert resp.status_code == 201
+
     async def test_delete_group_respects_foreign_keys(self, client):
         """Integridade das foreign keys mantida após exclusão do grupo."""
         headers1, user1_id, headers2, user2_id, group_id, conv_id = await self._setup_group_with_messages(client)

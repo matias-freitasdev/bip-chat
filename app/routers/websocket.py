@@ -10,12 +10,8 @@ from app.models.conversation_participant import ConversationParticipant
 from app.repository.conversation import ConversationRepository
 from app.repository.friendship import FriendshipRepository
 from app.services.conversation import ConversationService
-from app.websocket.connection_manager import ConnectionManager, NotificationConnectionManager
-
-manager = ConnectionManager()
-notification_manager = NotificationConnectionManager()
-
 from fastapi import APIRouter
+from app.websocket.connection_manager import manager, notification_manager
 
 router = APIRouter(prefix="/ws", tags=["websocket"])
 
@@ -51,7 +47,23 @@ async def websocket_endpoint(
             pass
         return
 
-    # Step 3: Verify that the authenticated user is a participant
+    # Step 3: Block access to orphaned conversations (group conversations without a Channel)
+    if conversation.group_id is not None:
+        from app.models.channel import Channel
+
+        channel_statement = select(Channel).where(
+            Channel.conversation_id == conversation_id
+        )
+        channel_result = await session.exec(channel_statement)
+        channel = channel_result.first()
+        if channel is None:
+            try:
+                await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            except WebSocketDisconnect:
+                pass
+            return
+
+    # Step 4: Verify that the authenticated user is a participant
     participant_statement = select(ConversationParticipant).where(
         ConversationParticipant.conversation_id == conversation_id,
         ConversationParticipant.user_id == user.id,
@@ -65,13 +77,22 @@ async def websocket_endpoint(
             pass
         return
 
-    # Connect the user to the conversation room
-    await manager.connect(conversation_id, user.id, websocket)
+    # Step 5: Connect and capture session token for immediate revocation detection
+    session_token = await manager.connect(conversation_id, user.id, websocket)
 
     # Handle incoming messages
     try:
         while True:
             raw_data = await websocket.receive_text()
+
+            # Validate session token on every message: if user was kicked/removed,
+            # the token will differ and the connection is terminated immediately.
+            if not manager.is_session_valid(conversation_id, user.id, session_token):
+                try:
+                    await websocket.close(code=1008, reason="session_revoked")
+                except Exception:
+                    break
+                return
 
             # Try to parse JSON
             try:
