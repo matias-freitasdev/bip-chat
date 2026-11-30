@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import os
@@ -30,6 +31,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:8080"],
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
+)
 app.include_router(user_router)
 app.include_router(conversation_router)
 app.include_router(message_router)
@@ -85,4 +94,4 @@ async def api_ok():
 
 @app.get("/chat", response_class=FileResponse)
 async def chat_ui():
-    return FileResponse(os.path.join(os.path.dirname(__file__), "..", "leia.html"))
+    return FileResponse(os.path.join(os.path.dirname(__file__), "..", "veja.html"))

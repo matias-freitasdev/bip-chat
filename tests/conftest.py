@@ -82,6 +82,7 @@ _ws_server = None
 _ws_server_thread = None
 _ws_server_port = None
 _ws_server_engine = None
+_ws_previous_overrides = None
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -143,7 +144,13 @@ async def test_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
 
 @pytest.fixture
 async def client(test_session):
-    """Cliente HTTP que sobrescreve get_session com a sessão de teste."""
+    """Cliente HTTP que sobrescreve get_session com a sessão de teste.
+
+    Salva e restaura as dependency overrides existentes para não remover
+    overrides configuradas por outros fixtures (ex: ws_server_port),
+    evitando conflitos de estado compartilhado entre testes.
+    """
+    _previous_overrides = dict(app.dependency_overrides)
 
     async def override_get_session():
         yield test_session
@@ -155,6 +162,7 @@ async def client(test_session):
         yield ac
 
     app.dependency_overrides.clear()
+    app.dependency_overrides.update(_previous_overrides)
 
 
 @pytest.fixture(scope="session")
@@ -186,6 +194,8 @@ def ws_server_port():
         async with AsyncSession(engine, expire_on_commit=False) as session:
             yield session
 
+    # Salvar overrides existentes para restaurar no encerramento da sessão
+    _ws_previous_overrides = dict(app.dependency_overrides)
     app.dependency_overrides[get_session] = override_get_session
 
     port = _find_free_port()
@@ -212,7 +222,7 @@ def ws_server_port():
 @pytest.hookimpl(tryfirst=True)
 def pytest_sessionfinish(session, exitstatus):
     """Parar o servidor WebSocket ao final de toda a suíte pytest."""
-    global _ws_server, _ws_server_thread, _ws_server_engine
+    global _ws_server, _ws_server_thread, _ws_server_engine, _ws_previous_overrides
     if _ws_server:
         try:
             _ws_server.should_exit = True
@@ -231,6 +241,11 @@ def pytest_sessionfinish(session, exitstatus):
         except Exception:
             pass
         _ws_server_engine = None
+    # Restaurar dependency overrides anteriores para evitar vazamento de estado
+    if _ws_previous_overrides is not None:
+        app.dependency_overrides.clear()
+        app.dependency_overrides.update(_ws_previous_overrides)
+        _ws_previous_overrides = None
 
 
 def unique_email(base: str) -> str:

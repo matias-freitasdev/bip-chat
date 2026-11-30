@@ -1,0 +1,3710 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bip Chat — Conversas sem ruído</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234F46E5'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='20' text-anchor='middle' fill='white'%3EB%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            bip: {
+              bg: '#181715',
+              panel: '#1F1E1B',
+              elevated: '#262420',
+              hover: '#2E2B26',
+              border: '#33302B',
+              sand: '#D2B48C',
+              sandHover: '#DEC39E',
+              sandMuted: 'rgba(210, 180, 140, 0.14)',
+              text: '#F3EFEA',
+              muted: '#9E988E',
+              subtle: '#6E6960',
+              emerald: '#4ADE80',
+              danger: '#F87171',
+              warning: '#FBBF24'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background-color: #181715;
+      color: #F3EFEA;
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #33302B;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4A453E;
+    }
+    @keyframes fadeSlideUp {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .animate-msg {
+      animation: fadeSlideUp 0.18s ease-out forwards;
+    }
+    @keyframes pulseSoft {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .animate-pulse-soft {
+      animation: pulseSoft 2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="bg-bip-bg text-bip-text antialiased selection:bg-bip-sand selection:text-bip-bg">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+
+  <!-- Modal Container -->
+  <div id="modal-backdrop" class="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs hidden items-center justify-center p-4 transition-opacity">
+    <div id="modal-content" class="bg-bip-panel border border-bip-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transform transition-all"></div>
+  </div>
+
+  <!-- Context Menu Container -->
+  <div id="context-menu" class="fixed z-50 hidden bg-bip-elevated border border-bip-border rounded-xl shadow-xl py-1.5 min-w-[180px] text-sm"></div>
+
+  <!-- App Root -->
+  <div id="app" class="h-screen w-screen overflow-hidden flex flex-col"></div>
+
+  <script>
+    /**
+     * ============================================================================
+     * BIP CHAT — ARQUITETURA MODULAR FRONTEND
+     * ============================================================================
+     * Organização estruturada para fácil separação em módulos ES6 no projeto:
+     * 1. Icons & Mascot SVG (Assets)
+     * 2. Store (Estado reativo centralizado + Persistência sessionStorage)
+     * 3. ApiClient (Camada REST preparada para FastAPI /api/...)
+     * 4. WebSocketClient (Gerenciador de conexão /ws/conversations e /ws/notifications)
+     * 5. AuthService (Login, Cadastro, Sessão, Logout)
+     * 6. ToastManager & ModalManager (UI Feedback & Modais)
+     * 7. Views & Components (AuthView, GlobalSidebar, ContextSidebar, MainContent)
+     * ============================================================================
+     */
+
+    // ============================================================================
+    // 1. ASSETS & SVG ICONS (Mascote Jacaré & Ícones Consistentes)
+    // ============================================================================
+    const Assets = {
+      alligatorMascot(size = 'md') {
+        const dims = size === 'sm' ? 'w-8 h-8' : size === 'lg' ? 'w-32 h-20' : 'w-24 h-16';
+        return `
+          <svg viewBox="0 0 140 84" fill="none" xmlns="http://www.w3.org/2000/svg" class="${dims} select-none">
+            <!-- Cauda -->
+            <path d="M104 52C116 52 128 45 134 36C129 49 121 60 104 62V52Z" fill="#3B7A57" stroke="#181715" stroke-width="2.5" stroke-linejoin="round"/>
+            <!-- Cristas dorsais -->
+            <path d="M52 30L57 22L62 30M66 29L71 21L76 29M80 30L85 23L90 31M94 34L99 28L103 36" stroke="#2D5E43" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <!-- Corpo principal -->
+            <path d="M16 46C16 36 28 30 48 30H84C98 30 108 38 108 50C108 58 100 62 88 62H26C18 62 16 54 16 46Z" fill="#4E9A6E" stroke="#181715" stroke-width="2.5"/>
+            <!-- Barriga clara -->
+            <path d="M22 54H96C94 59 88 61 80 61H28C24 61 22 58 22 54Z" fill="#A3D9B5"/>
+            <!-- Focinho / Boca sorridente -->
+            <path d="M16 47H44C47 47 49 49 49 51" stroke="#181715" stroke-width="2.5" stroke-linecap="round"/>
+            <!-- Dentinhos -->
+            <path d="M23 47L25 51L27 47M33 47L35 51L37 47" stroke="#F3EFEA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <!-- Olho esquerdo (saliente) -->
+            <circle cx="34" cy="29" r="7" fill="#4E9A6E" stroke="#181715" stroke-width="2.5"/>
+            <circle cx="34" cy="29" r="4" fill="#F3EFEA"/>
+            <circle cx="33" cy="29" r="2" fill="#181715"/>
+            <!-- Olho direito -->
+            <circle cx="46" cy="30" r="6" fill="#4E9A6E" stroke="#181715" stroke-width="2.5"/>
+            <circle cx="46" cy="30" r="3.5" fill="#F3EFEA"/>
+            <circle cx="45" cy="30" r="1.8" fill="#181715"/>
+            <!-- Narina -->
+            <circle cx="21" cy="41" r="1.5" fill="#181715"/>
+            <!-- Patinhas -->
+            <path d="M36 60V67H31M36 67H40" stroke="#3B7A57" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M84 60V67H79M84 67H88" stroke="#3B7A57" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        `;
+      },
+      logoBadge() {
+        return `
+          <div class="w-10 h-10 rounded-xl bg-bip-elevated border border-bip-border flex items-center justify-center shadow-inner overflow-hidden shrink-0">
+            ${this.alligatorMascot('sm')}
+          </div>
+        `;
+      },
+      icon(name, cls = 'w-5 h-5') {
+        const icons = {
+          chat: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>`,
+          users: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>`,
+          groups: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>`,
+          bell: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>`,
+          settings: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>`,
+          plus: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>`,
+          search: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>`,
+          send: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"/></svg>`,
+          mic: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>`,
+          hash: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"/></svg>`,
+          check: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>`,
+          x: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>`,
+          trash: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>`,
+          eye: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>`,
+          eyeOff: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>`,
+          logout: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>`,
+          menu: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>`,
+          userPlus: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>`,
+          shield: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>`,
+          edit: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>`,
+          arrowLeft: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>`,
+          play: `<svg class="${cls}" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`
+        };
+        return icons[name] || '';
+      }
+    };
+
+    // ============================================================================
+    // 2. TOAST MANAGER (Feedback visual não-intrusivo)
+    // ============================================================================
+    class ToastManager {
+      static show(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+
+        const colors = {
+          success: 'border-bip-emerald/40 bg-bip-elevated text-bip-text',
+          error: 'border-bip-danger/40 bg-bip-elevated text-bip-text',
+          info: 'border-bip-sand/40 bg-bip-elevated text-bip-text'
+        };
+        const dotColors = {
+          success: 'bg-bip-emerald',
+          error: 'bg-bip-danger',
+          info: 'bg-bip-sand'
+        };
+
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-xl border shadow-xl text-sm font-medium transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.innerHTML = `
+          <span class="w-2 h-2 rounded-full shrink-0 ${dotColors[type] || dotColors.info}"></span>
+          <span class="flex-1">${this.escape(message)}</span>
+        `;
+
+        container.appendChild(toast);
+        requestAnimationFrame(() => {
+          toast.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 3200);
+      }
+
+      static escape(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+      }
+    }
+
+    // ============================================================================
+    // 3. STORE (Estado centralizado e reativo + Seed Data realista)
+    // ============================================================================
+    class Store {
+      constructor() {
+        this.listeners = [];
+        this.state = this.loadInitialState();
+      }
+
+      loadInitialState() {
+        const savedSession = sessionStorage.getItem('bip_chat_session');
+        const savedSettings = sessionStorage.getItem('bip_chat_settings');
+
+        return {
+          session: savedSession ? JSON.parse(savedSession) : null,
+          isLoading: false,
+          authMode: 'login',
+          activeNav: 'dms',
+          friendsTab: 'all',
+          selectedConversationId: null,
+          selectedGroupId: null,
+          selectedChannelId: null,
+          dmSearchQuery: '',
+          mobileDrawerOpen: false,
+          wsStatus: 'disconnected',
+
+          settings: savedSettings ? JSON.parse(savedSettings) : {
+            soundEnabled: true,
+            desktopNotifications: false,
+            compactMode: false,
+            enterToSend: true
+          },
+
+          directoryUsers: [],
+          friends: [],
+          friendRequests: {
+            incoming: [],
+            outgoing: []
+          },
+          conversations: [],
+          groups: [],
+          groupInvites: [],
+          notifications: [],
+          usersLookup: {},
+          searchQuery: '',
+          searchResults: [],
+          searchLoading: false,
+          profileView: null,
+          profileViewData: null,
+          pendingAvatar: null,
+          pendingAvatarFile: null,
+          pendingBanner: null
+        };
+      }
+
+      subscribe(fn) {
+        this.listeners.push(fn);
+        return () => {
+          this.listeners = this.listeners.filter(l => l !== fn);
+        };
+      }
+
+      setState(updater) {
+        const partial = typeof updater === 'function' ? updater(this.state) : updater;
+        this.state = { ...this.state, ...partial };
+        this.persist();
+        this.notify();
+      }
+
+      persist() {
+        if (this.state.session) {
+          sessionStorage.setItem('bip_chat_session', JSON.stringify(this.state.session));
+        } else {
+          sessionStorage.removeItem('bip_chat_session');
+        }
+        sessionStorage.setItem('bip_chat_settings', JSON.stringify(this.state.settings));
+      }
+
+      notify() {
+        this.listeners.forEach(fn => fn(this.state));
+      }
+    }
+
+    const store = new Store();
+
+    // ============================================================================
+    // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
+    // Transmite APENAS dados públicos (avatar_url, etc.) - NUNCA tokens, refresh tokens ou dados de sessão
+    // Cada aba mantém seu próprio sessionStorage isolado; apenas recebe avisos de atualização pública
+    // ============================================================================
+    const publicProfileChannel = new BroadcastChannel('bip_chat_public_profile');
+
+    publicProfileChannel.onmessage = (event) => {
+      const { type, userId, avatarUrl } = event.data || {};
+      if (!userId || !type) return;
+
+      if (type === 'avatar_updated' && avatarUrl !== undefined) {
+        // Atualizar usersLookup com a nova foto
+        const usersLookup = { ...store.state.usersLookup };
+        if (usersLookup[userId]) {
+          usersLookup[userId] = { ...usersLookup[userId], avatarUrl };
+        }
+        store.setState({ usersLookup });
+
+        // Atualizar session.user se for o próprio usuário desta aba
+        const currentUserId = store.state.session?.user?.id;
+        if (currentUserId === userId && store.state.session?.user) {
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: { ...store.state.session.user, avatarUrl }
+            }
+          });
+        }
+      }
+
+      if (type === 'avatar_removed') {
+        const usersLookup = { ...store.state.usersLookup };
+        if (usersLookup[userId]) {
+          usersLookup[userId] = { ...usersLookup[userId], avatarUrl: null };
+        }
+        store.setState({ usersLookup });
+
+        const currentUserId = store.state.session?.user?.id;
+        if (currentUserId === userId && store.state.session?.user) {
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: { ...store.state.session.user, avatarUrl: null }
+            }
+          });
+        }
+      }
+    };
+
+    // ============================================================================
+    // 4. API CLIENT & WEBSOCKET CLIENT (Prontos para endpoints reais FastAPI)
+    // ============================================================================
+    class ApiClient {
+      constructor(baseUrl = 'http://127.0.0.1:8000') {
+        this.baseUrl = baseUrl;
+      }
+
+      getHeaders() {
+        const token = store.state.session?.accessToken;
+        return {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        };
+      }
+
+      async request(endpoint, options = {}) {
+        const response = await fetch(`${this.baseUrl}${endpoint}`, {
+          ...options,
+          headers: { ...this.getHeaders(), ...options.headers }
+        });
+
+        if (response.status === 401) {
+          const refreshed = await AuthService.refreshSession();
+          if (!refreshed) {
+            throw new Error('Sessão expirada. Faça login novamente.');
+          }
+          return this.request(endpoint, options);
+        }
+
+        if (!response.ok) {
+          const err = await response.json().catch(() => ({ detail: 'Erro na requisição' }));
+          throw new Error(err.detail || 'Erro inesperado');
+        }
+
+        return await response.json();
+      }
+    }
+
+    class WebSocketClient {
+      constructor() {
+        this.conversationSocket = null;
+        this.notificationSocket = null;
+        this.reconnectAttempts = 0;
+        this.processedIds = new Set();
+      }
+
+      /**
+       * Conecta ao WebSocket real: /ws/conversations/{conversation_id}?token={jwt}
+       */
+      connectConversation(conversationId) {
+        this.disconnectConversation();
+        const token = store.state.session?.accessToken;
+        if (!token || !conversationId) return;
+
+        // Protocolo preparado para WebSocket real:
+        // const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        // const wsUrl = `${protocol}//${window.location.host}/ws/conversations/${conversationId}?token=${token}`;
+        // this.conversationSocket = new WebSocket(wsUrl);
+
+        store.setState({ wsStatus: 'connected' });
+      }
+
+      disconnectConversation() {
+        if (this.conversationSocket) {
+          this.conversationSocket.close();
+          this.conversationSocket = null;
+        }
+      }
+
+      /**
+       * Conecta ao WebSocket global de notificações: /ws/notifications?token={jwt}
+       */
+      connectNotifications() {
+        const token = store.state.session?.accessToken;
+        if (!token) return;
+        // const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        // this.notificationSocket = new WebSocket(`${protocol}//${window.location.host}/ws/notifications?token=${token}`);
+      }
+
+      handleIncomingMessage(conversationId, message) {
+        // Prevenção de mensagens duplicadas
+        if (this.processedIds.has(message.id)) return;
+        this.processedIds.add(message.id);
+
+        const conversations = store.state.conversations.map(conv => {
+          if (conv.id !== conversationId) return conv;
+          return {
+            ...conv,
+            lastActivity: message.timestamp,
+            unreadCount: store.state.selectedConversationId === conversationId ? 0 : conv.unreadCount + 1,
+            messages: [...conv.messages, message]
+          };
+        });
+
+        store.setState({ conversations });
+        if (store.state.settings.soundEnabled) {
+          SoundEffects.playBip();
+        }
+      }
+    }
+
+    const api = new ApiClient();
+    const wsClient = new WebSocketClient();
+
+    // ============================================================================
+    // 5. SOUND EFFECTS (Web Audio API sutil sem URLs externas)
+    // ============================================================================
+    class SoundEffects {
+      static playBip() {
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(520, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(680, ctx.currentTime + 0.09);
+          gain.gain.setValueAtTime(0.05, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.12);
+        } catch (e) {
+          // Ignora caso navegador bloqueie áudio antes de interação
+        }
+      }
+    }
+
+    // ============================================================================
+    // 6. AUTH SERVICE
+    // ============================================================================
+    class AuthService {
+      static refreshPromise = null;
+
+      static async login(email, password) {
+        if (!email || !password) throw new Error('Preencha e-mail e senha.');
+
+        store.setState({ isLoading: true });
+
+        try {
+          const formData = new URLSearchParams();
+          formData.append('username', email);
+          formData.append('password', password);
+
+          const response = await fetch(`${api.baseUrl}/users/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: formData
+          });
+
+          if (response.status === 401) {
+            throw new Error('Email ou senha incorretos.');
+          }
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao fazer login' }));
+            throw new Error(err.detail || 'Erro ao fazer login');
+          }
+
+          const data = await response.json();
+
+          store.setState({
+            session: {
+              accessToken: data.access_token,
+              refreshToken: data.refresh_token,
+              user: null
+            },
+            isLoading: true
+          });
+
+          await AuthService.loadProfile();
+          await AuthService.loadDashboardData();
+
+          store.setState({ isLoading: false });
+          wsClient.connectNotifications();
+          ToastManager.show(`Bem-vindo de volta, ${store.state.session.user.displayName}!`, 'success');
+          return store.state.session;
+        } catch (error) {
+          console.error('[AuthService.login]', error);
+          store.setState({ isLoading: false, session: null });
+          throw error;
+        }
+      }
+
+      static async register({ username, displayName, email, password, confirmPassword }) {
+        if (!username || !email || !password) throw new Error('Preencha todos os campos obrigatórios.');
+        if (password.length < 6) throw new Error('A senha deve ter pelo menos 6 caracteres.');
+        if (password !== confirmPassword) throw new Error('As senhas não coincidem.');
+
+        store.setState({ isLoading: true });
+
+        try {
+          const response = await fetch(`${api.baseUrl}/users/register`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, email, password })
+          });
+
+          if (response.status === 409) {
+            const err = await response.json().catch(() => ({ detail: 'Este email já está em uso.' }));
+            throw new Error(err.detail || 'Este email já está em uso.');
+          }
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao cadastrar' }));
+            throw new Error(err.detail || 'Erro ao cadastrar');
+          }
+
+          await response.json();
+          store.setState({ isLoading: false });
+          await this.login(email, password);
+          ToastManager.show('Conta criada com sucesso!', 'success');
+        } catch (error) {
+          console.error('[AuthService.register]', error);
+          store.setState({ isLoading: false });
+          throw error;
+        }
+      }
+
+      static async loadProfile() {
+        try {
+          const userData = await api.request('/users/me-profile', { method: 'GET' });
+
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: {
+                id: userData.id,
+                username: userData.username,
+                displayName: userData.display_name || userData.username,
+                email: userData.email,
+                status: 'online',
+                bio: userData.bio || '',
+                avatarColor: '#D2B48C',
+                avatarUrl: userData.avatar_url,
+                bannerUrl: userData.banner_url || null
+              }
+            }
+          });
+        } catch (error) {
+          console.error('[AuthService.loadProfile]', error);
+          store.setState({ session: null, isLoading: false });
+          throw error;
+        }
+      }
+
+      static async loadDashboardData() {
+        const currentUserId = store.state.session?.user?.id;
+        if (!currentUserId) return;
+
+        let usersLookup = {};
+        try {
+          const users = await api.request('/users', { method: 'GET' });
+          users.forEach(u => {
+            usersLookup[u.id] = {
+              id: u.id,
+              username: u.username,
+              displayName: u.display_name || u.username,
+              status: 'online',
+              bio: u.bio || '',
+              avatarColor: u.avatar_color || '#D2B48C',
+              avatarUrl: u.avatar_url
+            };
+          });
+          store.setState({ usersLookup });
+        } catch (e) {
+          console.error('[loadDashboardData] users', e);
+        }
+
+        const getUserInfo = (userId) => {
+          const u = usersLookup[userId];
+          if (u) {
+            return {
+              id: u.id,
+              username: u.username,
+              displayName: u.displayName,
+              status: u.status || 'online',
+              bio: u.bio || '',
+              avatarColor: u.avatarColor || '#D2B48C',
+              avatarUrl: u.avatarUrl
+            };
+          }
+          return {
+            id: userId,
+            username: 'desconhecido',
+            displayName: 'Usuário Desconhecido',
+            status: 'offline',
+            bio: '',
+            avatarColor: '#6E6960'
+          };
+        };
+
+        try {
+          const conversations = await api.request('/conversations/', { method: 'GET' });
+          const formatted = conversations.map(c => {
+            const otherUser = c.other_user_id ? getUserInfo(c.other_user_id) : null;
+            return {
+              id: c.id,
+              participant: otherUser || {
+                id: c.other_user_id || 'unknown',
+                username: c.other_username || 'desconhecido',
+                displayName: c.other_username || 'Desconhecido',
+                status: 'offline',
+                bio: '',
+                avatarColor: '#6E6960'
+              },
+              unreadCount: 0,
+              lastActivity: c.last_message_created_at || c.created_at,
+              messages: []
+            };
+          });
+          store.setState({ conversations: formatted });
+        } catch (e) {
+          console.error('[loadDashboardData] conversations', e);
+        }
+
+        try {
+          const friendships = await api.request('/friendships', { method: 'GET' });
+          const formattedFriends = friendships
+            .filter(f => f.status === 'accepted')
+            .map(f => {
+              const otherId = f.requester_id === currentUserId ? f.addressee_id : f.requester_id;
+              return getUserInfo(otherId);
+            });
+          store.setState({ friends: formattedFriends });
+        } catch (e) {
+          console.error('[loadDashboardData] friends', e);
+        }
+
+        try {
+          const received = await api.request('/friendships/requests/received', { method: 'GET' });
+          const formatted = received.map(f => {
+            const otherId = f.addressee_id === currentUserId ? f.requester_id : f.addressee_id;
+            return {
+              id: f.id,
+              user: getUserInfo(otherId),
+              createdAt: f.created_at
+            };
+          });
+          store.setState({ friendRequests: { ...store.state.friendRequests, incoming: formatted } });
+        } catch (e) {
+          console.error('[loadDashboardData] friend requests received', e);
+        }
+
+        try {
+          const sent = await api.request('/friendships/requests/sent', { method: 'GET' });
+          const formatted = sent.map(f => {
+            const otherId = f.requester_id === currentUserId ? f.addressee_id : f.requester_id;
+            return {
+              id: f.id,
+              user: getUserInfo(otherId),
+              createdAt: f.created_at
+            };
+          });
+          store.setState({ friendRequests: { ...store.state.friendRequests, outgoing: formatted } });
+        } catch (e) {
+          console.error('[loadDashboardData] friend requests sent', e);
+        }
+
+        try {
+          const groups = await api.request('/groups/', { method: 'GET' });
+          const formattedGroups = groups.map(g => {
+            const myMember = g.members.find(m => m.user_id === currentUserId);
+            const formattedMembers = g.members.map(m => {
+              const u = usersLookup[m.user_id];
+              return {
+                id: m.user_id,
+                displayName: u ? (u.displayName || u.username) : 'Usuário',
+                username: u ? u.username : 'desconhecido',
+                role: m.role,
+                status: 'online',
+                avatarColor: u ? u.avatarColor : '#D2B48C',
+                avatarUrl: u ? u.avatarUrl : null
+              };
+            });
+            return {
+              id: g.id,
+              name: g.name,
+              description: g.description || '',
+              memberCount: g.members.length,
+              myRole: myMember ? myMember.role : 'MEMBER',
+              channels: [],
+              members: formattedMembers
+            };
+          });
+          store.setState({ groups: formattedGroups });
+        } catch (e) {
+          console.error('[loadDashboardData] groups', e);
+        }
+
+        try {
+          const notifications = await api.request('/notifications/', { method: 'GET' });
+          const formatted = notifications.map(n => ({
+            id: n.id,
+            type: n.type,
+            title: n.title,
+            body: n.content,
+            timestamp: n.created_at,
+            read: n.read
+          }));
+          store.setState({ notifications: formatted });
+        } catch (e) {
+          console.error('[loadDashboardData] notifications', e);
+        }
+      }
+
+      static async searchUsers(query) {
+        if (!query || query.trim().length === 0) {
+          store.setState({ searchResults: [], searchLoading: false });
+          return [];
+        }
+
+        store.setState({ searchLoading: true });
+
+        try {
+          const cleanQuery = query.trim().replace(/^@/, '');
+          const users = await api.request(`/users/search?q=${encodeURIComponent(cleanQuery)}`, {
+            method: 'GET'
+          });
+
+          const results = users.map(u => ({
+            id: u.id,
+            username: u.username,
+            displayName: u.display_name || u.username,
+            status: 'online',
+            bio: u.bio || '',
+            avatarColor: '#D2B48C',
+            avatarUrl: u.avatar_url
+          }));
+
+          store.setState({ searchResults: results, searchLoading: false });
+          return results;
+        } catch (e) {
+          console.error('[AuthService.searchUsers]', e);
+          store.setState({ searchResults: [], searchLoading: false });
+          throw e;
+        }
+      }
+
+      static async getFriendshipStatus(otherUserId) {
+        try {
+          const status = await api.request(`/friendships/status/${otherUserId}`, {
+            method: 'GET'
+          });
+          return status;
+        } catch (e) {
+          console.error('[AuthService.getFriendshipStatus]', e);
+          return { status: 'none' };
+        }
+      }
+
+      static async loadUserProfile(userId) {
+        try {
+          const profile = await api.request(`/profile/${userId}`, { method: 'GET' });
+
+          return {
+            id: profile.id,
+            username: profile.username,
+            displayName: profile.display_name || profile.username,
+            bio: profile.bio || '',
+            customStatus: profile.custom_status || '',
+            avatarUrl: profile.avatar_url,
+            bannerUrl: profile.banner_url,
+            createdAt: profile.created_at,
+            isFriend: profile.is_friend || false,
+            friendshipStatus: profile.friendship_status || 'none'
+          };
+        } catch (e) {
+          console.error('[AuthService.loadUserProfile]', e);
+          throw e;
+        }
+      }
+
+      static async refreshSession() {
+        // Se já há um refresh em andamento, aguarda o mesmo resultado
+        if (this.refreshPromise) {
+          return await this.refreshPromise;
+        }
+
+        this.refreshPromise = (async () => {
+          try {
+            const refreshToken = store.state.session?.refreshToken;
+            if (!refreshToken) return false;
+
+            const response = await fetch(`${api.baseUrl}/users/refresh`, {
+              method: 'POST',
+              headers: { 'Authorization': `Bearer ${refreshToken}` }
+            });
+
+            if (!response.ok) {
+              this.logout();
+              return false;
+            }
+
+            const data = await response.json();
+            store.setState({
+              session: {
+                ...store.state.session,
+                accessToken: data.access_token,
+                refreshToken: data.refresh_token || refreshToken
+              }
+            });
+            return true;
+          } catch (e) {
+            return false;
+          } finally {
+            this.refreshPromise = null;
+          }
+        })();
+
+        return await this.refreshPromise;
+      }
+
+      static logout() {
+        wsClient.disconnectConversation();
+        store.setState({
+          session: null,
+          selectedConversationId: null,
+          activeNav: 'dms'
+        });
+        ToastManager.show('Sessão encerrada com segurança.', 'info');
+      }
+    }
+
+    // ============================================================================
+    // 7. MODAL MANAGER (Modais para Novo DM, Criar Grupo, Canais, Gerenciar Grupo)
+    // ============================================================================
+    class ModalManager {
+      static open(htmlContent) {
+        const backdrop = document.getElementById('modal-backdrop');
+        const content = document.getElementById('modal-content');
+        content.innerHTML = htmlContent;
+        backdrop.classList.remove('hidden');
+        backdrop.classList.add('flex');
+      }
+
+      static close() {
+        const backdrop = document.getElementById('modal-backdrop');
+        backdrop.classList.add('hidden');
+        backdrop.classList.remove('flex');
+      }
+
+      static openNewDmModal() {
+        const friends = store.state.friends;
+        this.open(`
+          <div class="p-5 border-b border-bip-border flex items-center justify-between">
+            <h3 class="text-base font-semibold text-bip-text">Iniciar conversa privada</h3>
+            <button onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+              ${Assets.icon('x', 'w-4 h-4')}
+            </button>
+          </div>
+          <div class="p-5 space-y-4">
+            <p class="text-xs text-bip-muted">Escolha um amigo da sua lista para abrir ou retomar uma conversa direta.</p>
+            <div class="space-y-2 max-h-64 overflow-y-auto pr-1">
+              ${friends.length === 0 ? `
+                <div class="text-center py-6 text-sm text-bip-muted">Você ainda não possui amigos adicionados.</div>
+              ` : friends.map(f => `
+                <button onclick="Actions.startDmWithUser('${f.id}')" class="w-full flex items-center justify-between p-3 rounded-xl bg-bip-elevated hover:bg-bip-hover border border-bip-border transition text-left">
+                  <div class="flex items-center gap-3">
+                    ${f.avatarUrl ? `<img src="${api.baseUrl}${f.avatarUrl}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" />` : Components.avatar(f.displayName, f.avatarColor, f.status, 'sm')}
+                    <div>
+                      <div class="text-sm font-medium text-bip-text">${f.displayName}</div>
+                      <div class="text-xs text-bip-muted">@${f.username}</div>
+                    </div>
+                  </div>
+                  <span class="text-xs font-medium text-bip-sand">Conversar →</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `);
+      }
+
+      static openCreateGroupModal() {
+        this.open(`
+          <form onsubmit="Actions.handleCreateGroup(event)">
+            <div class="p-5 border-b border-bip-border flex items-center justify-between">
+              <h3 class="text-base font-semibold text-bip-text">Criar novo grupo</h3>
+              <button type="button" onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                ${Assets.icon('x', 'w-4 h-4')}
+              </button>
+            </div>
+            <div class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome do grupo *</label>
+                <input id="new-group-name" type="text" required maxlength="40" placeholder="Ex: Clube de Leitura"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Descrição (opcional)</label>
+                <textarea id="new-group-desc" rows="3" maxlength="160" placeholder="Qual é o propósito deste espaço?"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition resize-none"></textarea>
+              </div>
+              <div class="p-3 rounded-xl bg-bip-bg border border-bip-border text-xs text-bip-muted flex items-center gap-2.5">
+                <span class="text-bip-sand font-semibold">#geral</span>
+                <span>será criado automaticamente como canal principal do grupo.</span>
+              </div>
+            </div>
+            <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
+              <button type="button" onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Cancelar
+              </button>
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                Criar grupo
+              </button>
+            </div>
+          </form>
+        `);
+      }
+
+      static openCreateChannelModal(groupId) {
+        this.open(`
+          <form onsubmit="Actions.handleCreateChannel(event, '${groupId}')">
+            <div class="p-5 border-b border-bip-border flex items-center justify-between">
+              <h3 class="text-base font-semibold text-bip-text">Criar canal de texto</h3>
+              <button type="button" onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                ${Assets.icon('x', 'w-4 h-4')}
+              </button>
+            </div>
+            <div class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome do canal *</label>
+                <div class="relative flex items-center">
+                  <span class="absolute left-3.5 text-bip-muted font-semibold">#</span>
+                  <input id="new-channel-name" type="text" required maxlength="28" placeholder="ex-recursos"
+                    class="w-full pl-8 pr-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+                </div>
+                <p class="text-[11px] text-bip-subtle mt-1.5">Espaços serão convertidos automaticamente em hífens.</p>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Tópico do canal</label>
+                <input id="new-channel-topic" type="text" maxlength="90" placeholder="Sobre o que vamos conversar aqui?"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+              </div>
+            </div>
+            <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
+              <button type="button" onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Cancelar
+              </button>
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                Criar canal
+              </button>
+            </div>
+          </form>
+        `);
+      }
+
+      static openManageGroupModal(groupId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (!group) return;
+        const canManage = group.myRole === 'OWNER' || group.myRole === 'ADMIN';
+        const isOwner = group.myRole === 'OWNER';
+
+        const availableFriends = store.state.friends.filter(
+          f => !group.members.some(m => m.id === f.id)
+        );
+
+        this.open(`
+          <div class="p-5 border-b border-bip-border flex items-center justify-between">
+            <div>
+              <h3 class="text-base font-semibold text-bip-text">${group.name}</h3>
+              <p class="text-xs text-bip-muted mt-0.5">Gerenciamento de membros e permissões (${group.myRole})</p>
+            </div>
+            <button onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+              ${Assets.icon('x', 'w-4 h-4')}
+            </button>
+          </div>
+          <div class="p-5 space-y-5 max-h-[72vh] overflow-y-auto">
+            <div>
+              <span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Descrição</span>
+              <p class="text-sm text-bip-text mt-1 bg-bip-bg p-3 rounded-xl border border-bip-border">${group.description || 'Sem descrição definida.'}</p>
+            </div>
+
+            ${canManage && availableFriends.length > 0 ? `
+              <div>
+                <span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Adicionar amigo ao grupo</span>
+                <div class="mt-2 flex gap-2">
+                  <select id="add-member-select" class="flex-1 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-xs text-bip-text focus:outline-none focus:border-bip-sand">
+                    ${availableFriends.map(f => `<option value="${f.id}">${f.displayName} (@${f.username})</option>`).join('')}
+                  </select>
+                  <button onclick="Actions.addMemberToGroup('${group.id}')" class="px-3.5 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                    Adicionar
+                  </button>
+                </div>
+              </div>
+            ` : ''}
+
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Membros (${group.members.length})</span>
+              </div>
+              <div class="space-y-2">
+                ${group.members.map(m => {
+                  const roleBadge = {
+                    OWNER: 'bg-bip-sand/20 text-bip-sand border-bip-sand/30',
+                    ADMIN: 'bg-bip-emerald/15 text-bip-emerald border-bip-emerald/30',
+                    MEMBER: 'bg-bip-bg text-bip-muted border-bip-border'
+                  }[m.role];
+
+                  const canEditThisMember = isOwner && m.id !== 'me';
+                  const canKickThisMember = (isOwner && m.id !== 'me') || (group.myRole === 'ADMIN' && m.role === 'MEMBER');
+
+                  return `
+                    <div class="flex items-center justify-between p-2.5 rounded-xl bg-bip-elevated border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile('${m.id}')">
+                      <div class="flex items-center gap-2.5 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
+                        ${m.avatarUrl ? `<img src="${api.baseUrl}${m.avatarUrl}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" />` : Components.avatar(m.displayName, m.avatarColor, m.status, 'sm')}
+                        <div class="truncate">
+                          <div class="text-xs font-semibold text-bip-text truncate">${m.displayName}</div>
+                          <div class="text-[11px] text-bip-muted truncate">@${m.username}</div>
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        ${canEditThisMember ? `
+                          <select onchange="event.stopPropagation(); Actions.changeMemberRole('${group.id}', '${m.id}', this.value)" class="px-2 py-1 rounded-lg bg-bip-bg border border-bip-border text-[11px] text-bip-text focus:outline-none">
+                            <option value="ADMIN" ${m.role === 'ADMIN' ? 'selected' : ''}>ADMIN</option>
+                            <option value="MEMBER" ${m.role === 'MEMBER' ? 'selected' : ''}>MEMBER</option>
+                          </select>
+                        ` : `
+                          <span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ${roleBadge}">${m.role}</span>
+                        `}
+                        ${canKickThisMember ? `
+                          <button onclick="event.stopPropagation(); Actions.removeMemberFromGroup('${group.id}', '${m.id}')" title="Remover membro" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-danger hover:bg-bip-bg transition">
+                            ${Assets.icon('trash', 'w-3.5 h-3.5')}
+                          </button>
+                        ` : ''}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex items-center justify-between">
+            ${!isOwner ? `
+              <button onclick="Actions.leaveGroup('${group.id}')" class="px-3.5 py-2 rounded-xl text-xs font-medium text-bip-danger hover:bg-bip-danger/10 transition">
+                Sair do grupo
+              </button>
+            ` : `<span class="text-[11px] text-bip-subtle">Você é o proprietário deste grupo</span>`}
+            <button onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-elevated border border-bip-border text-bip-text hover:bg-bip-hover transition">
+              Fechar
+            </button>
+          </div>
+        `);
+      }
+    }
+
+    // ============================================================================
+    // 8. ACTIONS (Controladores de eventos de negócio)
+    // ============================================================================
+    const Actions = {
+      setNav(nav) {
+        store.setState({ activeNav: nav, mobileDrawerOpen: false });
+      },
+
+      toggleMobileDrawer() {
+        store.setState(s => ({ mobileDrawerOpen: !s.mobileDrawerOpen }));
+      },
+
+      searchFriendUsers() {
+        const input = document.getElementById('friend-search-input');
+        const query = input ? input.value.trim() : '';
+        AuthService.searchUsers(query);
+      },
+
+      openProfile(userId) {
+        store.setState({ profileView: userId });
+      },
+
+      closeProfile() {
+        store.setState({ profileView: null, profileViewData: null });
+      },
+
+      async viewProfile(userId) {
+        const currentUserId = store.state.session?.user?.id;
+        if (userId === currentUserId) {
+          store.setState({ profileView: userId, profileViewData: null });
+          return;
+        }
+        store.setState({ profileView: userId, profileViewData: null });
+        try {
+          const [profile, friendship] = await Promise.all([
+            AuthService.loadUserProfile(userId),
+            AuthService.getFriendshipStatus(userId)
+          ]);
+          if (store.state.profileView === userId) {
+            store.setState({ profileViewData: {
+              id: profile.id,
+              username: profile.username,
+              displayName: profile.displayName || profile.username,
+              status: 'offline',
+              bio: profile.bio || '',
+              avatarColor: '#D2B48C',
+              avatarUrl: profile.avatarUrl || null,
+              customStatus: profile.customStatus || '',
+              friendshipId: friendship.friendship_id || null
+            } });
+            // Atualizar usersLookup para refletir os dados mais recentes do usuário
+            const usersLookup = { ...store.state.usersLookup };
+            usersLookup[userId] = {
+              id: userId,
+              username: profile.username || 'desconhecido',
+              displayName: profile.displayName || profile.username || 'Usuário Desconhecido',
+              status: 'offline',
+              bio: profile.bio || '',
+              avatarColor: '#D2B48C',
+              avatarUrl: profile.avatarUrl || null
+            };
+            store.setState({ usersLookup });
+          }
+        } catch (e) {
+          console.error('[viewProfile]', e);
+        }
+      },
+
+      async selectConversation(convId) {
+        const conversations = store.state.conversations.map(c =>
+          c.id === convId ? { ...c, unreadCount: 0 } : c
+        );
+        store.setState({
+          activeNav: 'dms',
+          selectedConversationId: convId,
+          conversations,
+          mobileDrawerOpen: false
+        });
+        wsClient.connectConversation(convId);
+        await this.loadMessages(convId);
+        setTimeout(() => this.scrollMessagesToBottom(), 30);
+      },
+
+      async loadMessages(convId) {
+        try {
+          const messages = await api.request(`/conversations/${convId}/messages`, { method: 'GET' });
+          const currentUserId = store.state.session?.user?.id;
+          const formatted = messages.map(m => {
+            const sender = store.state.usersLookup[m.sender_id];
+            return {
+              id: m.id,
+              senderId: m.sender_id,
+              senderName: m.sender_id === currentUserId ? 'Você' : (sender ? (sender.displayName || sender.username) : 'Usuário'),
+              senderAvatar: sender ? sender.avatarUrl : null,
+              content: m.content,
+              timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
+              type: 'text'
+            };
+          });
+          const conversations = store.state.conversations.map(c =>
+            c.id === convId ? { ...c, messages: formatted } : c
+          );
+          store.setState({ conversations });
+        } catch (e) {
+          console.error('[loadMessages]', e);
+        }
+      },
+
+      formatConversation(conv) {
+        const otherUserId = conv.other_user_id;
+        const otherUser = store.state.usersLookup[otherUserId] || {
+          id: otherUserId,
+          username: conv.other_username || 'desconhecido',
+          displayName: conv.other_username || 'Desconhecido',
+          status: 'offline',
+          bio: '',
+          avatarColor: '#6E6960'
+        };
+        return {
+          id: conv.id,
+          participant: {
+            id: otherUser.id,
+            username: otherUser.username || conv.other_username || 'desconhecido',
+            displayName: otherUser.displayName || conv.other_username || 'Desconhecido',
+            status: otherUser.status || 'offline',
+            bio: otherUser.bio || '',
+            avatarColor: otherUser.avatarColor || '#6E6960',
+            avatarUrl: otherUser.avatarUrl || null
+          },
+          unreadCount: 0,
+          lastActivity: conv.last_message_created_at || conv.created_at,
+          messages: []
+        };
+      },
+
+      async startDmWithUser(userId) {
+        ModalManager.close();
+
+        let friendshipStatus;
+        try {
+          friendshipStatus = await api.request(`/friendships/status/${userId}`, { method: 'GET' });
+        } catch (e) {
+          ToastManager.show('Não foi possível verificar a amizade.', 'error');
+          return;
+        }
+        if (friendshipStatus.status !== 'accepted') {
+          ToastManager.show('Você só pode iniciar conversas com amigos aceitos.', 'error');
+          return;
+        }
+
+        let conversation;
+        try {
+          conversation = await api.request(`/conversations/existing/${userId}`, { method: 'GET' });
+        } catch (e) {
+          conversation = null;
+        }
+
+        if (conversation) {
+          const formatted = this.formatConversation(conversation);
+          const conversations = [formatted, ...store.state.conversations.filter(c => c.id !== formatted.id)];
+          store.setState({
+            activeNav: 'dms',
+            conversations,
+            selectedConversationId: formatted.id,
+            mobileDrawerOpen: false
+          });
+          await this.selectConversation(formatted.id);
+          return;
+        }
+
+        try {
+          const created = await api.request('/conversations/', {
+            method: 'POST',
+            body: JSON.stringify({ recipient_id: userId })
+          });
+          const formatted = this.formatConversation(created);
+          const conversations = [formatted, ...store.state.conversations];
+          store.setState({
+            activeNav: 'dms',
+            conversations,
+            selectedConversationId: formatted.id,
+            mobileDrawerOpen: false
+          });
+          await this.selectConversation(formatted.id);
+        } catch (e) {
+          console.error('[startDmWithUser]', e);
+          ToastManager.show('Não foi possível iniciar a conversa.', 'error');
+        }
+      },
+
+      async sendDmMessage(event) {
+        event.preventDefault();
+        const input = document.getElementById('chat-message-input');
+        if (!input) return;
+        const text = input.value.trim();
+        if (!text) return;
+
+        const convId = store.state.selectedConversationId;
+        if (!convId) return;
+
+        try {
+          const created = await api.request(`/conversations/${convId}/messages`, {
+            method: 'POST',
+            body: JSON.stringify({ content: text })
+          });
+
+          const currentUserId = store.state.session?.user?.id;
+          const msg = {
+            id: created.id,
+            senderId: created.sender_id,
+            senderName: created.sender_id === currentUserId ? 'Você' : 'Usuário',
+            content: created.content,
+            timestamp: new Date(created.created_at).toTimeString().slice(0, 5),
+            type: 'text'
+          };
+
+          const conversations = store.state.conversations.map(c => {
+            if (c.id !== convId) return c;
+            return {
+              ...c,
+              lastActivity: msg.timestamp,
+              messages: [...c.messages, msg]
+            };
+          });
+
+          input.value = '';
+          store.setState({ conversations });
+          this.scrollMessagesToBottom();
+        } catch (e) {
+          console.error('[sendDmMessage]', e);
+          ToastManager.show('Não foi possível enviar a mensagem.', 'error');
+        }
+      },
+
+      sendVoiceBip() {
+        const convId = store.state.selectedConversationId;
+        if (!convId) return;
+        const timeStr = new Date().toTimeString().slice(0, 5);
+        const seconds = Math.floor(Math.random() * 14) + 4;
+        const duration = `0:${seconds < 10 ? '0' + seconds : seconds}`;
+
+        const msg = {
+          id: 'voice-' + Date.now(),
+          senderId: 'me',
+          senderName: store.state.session?.user?.displayName || 'Você',
+          content: `Bip de voz ${duration}`,
+          timestamp: timeStr,
+          type: 'voice',
+          duration
+        };
+
+        const conversations = store.state.conversations.map(c =>
+          c.id === convId ? { ...c, lastActivity: timeStr, messages: [...c.messages, msg] } : c
+        );
+
+        store.setState({ conversations });
+        if (store.state.settings.soundEnabled) SoundEffects.playBip();
+        ToastManager.show(`Nota de voz (${duration}) enviada`, 'success');
+        this.scrollMessagesToBottom();
+      },
+
+      selectGroup(groupId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (!group) return;
+        const defaultChannel = group.channels[0]?.id || null;
+        store.setState({
+          activeNav: 'groups',
+          selectedGroupId: groupId,
+          selectedChannelId: defaultChannel,
+          mobileDrawerOpen: false
+        });
+        setTimeout(() => this.scrollMessagesToBottom(), 30);
+      },
+
+      selectChannel(channelId) {
+        store.setState({
+          selectedChannelId: channelId,
+          mobileDrawerOpen: false
+        });
+        setTimeout(() => this.scrollMessagesToBottom(), 30);
+      },
+
+      sendChannelMessage(event) {
+        event.preventDefault();
+        const input = document.getElementById('channel-message-input');
+        if (!input) return;
+        const text = input.value.trim();
+        if (!text) return;
+
+        const { selectedGroupId, selectedChannelId, session } = store.state;
+        const timeStr = new Date().toTimeString().slice(0, 5);
+
+        const groups = store.state.groups.map(g => {
+          if (g.id !== selectedGroupId) return g;
+          return {
+            ...g,
+            channels: g.channels.map(ch => {
+              if (ch.id !== selectedChannelId) return ch;
+              return {
+                ...ch,
+                messages: [
+                  ...ch.messages,
+                  {
+                    id: 'gm-' + Date.now(),
+                    senderId: 'me',
+                    senderName: session?.user?.displayName || 'Você',
+                    role: g.myRole,
+                    content: text,
+                    timestamp: timeStr,
+                    type: 'text'
+                  }
+                ]
+              };
+            })
+          };
+        });
+
+        input.value = '';
+        store.setState({ groups });
+        this.scrollMessagesToBottom();
+      },
+
+      handleCreateGroup(event) {
+        event.preventDefault();
+        const name = document.getElementById('new-group-name')?.value.trim();
+        const description = document.getElementById('new-group-desc')?.value.trim();
+        if (!name) return;
+
+        const newGroupId = 'grp-' + Date.now();
+        const newChannelId = 'ch-' + Date.now();
+        const user = store.state.session?.user;
+
+        const newGroup = {
+          id: newGroupId,
+          name,
+          description,
+          memberCount: 1,
+          myRole: 'OWNER',
+          channels: [
+            {
+              id: newChannelId,
+              name: 'geral',
+              isDefault: true,
+              topic: `Bem-vindo ao grupo ${name}`,
+              messages: []
+            }
+          ],
+          members: [
+            {
+              id: 'me',
+              displayName: user?.displayName || 'Você',
+              username: user?.username || 'voce',
+              role: 'OWNER',
+              status: 'online',
+              avatarColor: '#D2B48C'
+            }
+          ]
+        };
+
+        store.setState({
+          groups: [...store.state.groups, newGroup],
+          selectedGroupId: newGroupId,
+          selectedChannelId: newChannelId,
+          activeNav: 'groups'
+        });
+
+        ModalManager.close();
+        ToastManager.show(`Grupo "${name}" criado com sucesso!`, 'success');
+      },
+
+      handleCreateChannel(event, groupId) {
+        event.preventDefault();
+        const rawName = document.getElementById('new-channel-name')?.value.trim();
+        const topic = document.getElementById('new-channel-topic')?.value.trim();
+        if (!rawName) return;
+
+        const cleanName = rawName.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-_]/g, '');
+        if (!cleanName) {
+          ToastManager.show('Nome de canal inválido.', 'error');
+          return;
+        }
+
+        const newChId = 'ch-' + Date.now();
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          if (g.channels.some(c => c.name === cleanName)) {
+            ToastManager.show('Já existe um canal com esse nome.', 'error');
+            return g;
+          }
+          return {
+            ...g,
+            channels: [
+              ...g.channels,
+              { id: newChId, name: cleanName, isDefault: false, topic, messages: [] }
+            ]
+          };
+        });
+
+        store.setState({ groups, selectedChannelId: newChId });
+        ModalManager.close();
+        ToastManager.show(`Canal #${cleanName} criado!`, 'success');
+      },
+
+      deleteChannel(groupId, channelId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        const channel = group?.channels.find(c => c.id === channelId);
+        if (!channel) return;
+        if (channel.isDefault || channel.name === 'geral') {
+          ToastManager.show('O canal #geral não pode ser excluído.', 'error');
+          return;
+        }
+
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          const remaining = g.channels.filter(c => c.id !== channelId);
+          return { ...g, channels: remaining };
+        });
+
+        const updatedGroup = groups.find(g => g.id === groupId);
+        store.setState({
+          groups,
+          selectedChannelId: updatedGroup?.channels[0]?.id || null
+        });
+        ToastManager.show(`Canal #${channel.name} removido.`, 'info');
+      },
+
+      addMemberToGroup(groupId) {
+        const select = document.getElementById('add-member-select');
+        const userId = select?.value;
+        if (!userId) return;
+
+        const friend = store.state.friends.find(f => f.id === userId);
+        if (!friend) return;
+
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          return {
+            ...g,
+            memberCount: g.memberCount + 1,
+            members: [
+              ...g.members,
+              {
+                id: friend.id,
+                displayName: friend.displayName,
+                username: friend.username,
+                role: 'MEMBER',
+                status: friend.status,
+                avatarColor: friend.avatarColor
+              }
+            ]
+          };
+        });
+
+        store.setState({ groups });
+        ModalManager.openManageGroupModal(groupId);
+        ToastManager.show(`${friend.displayName} adicionado ao grupo!`, 'success');
+      },
+
+      changeMemberRole(groupId, memberId, newRole) {
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          return {
+            ...g,
+            members: g.members.map(m => m.id === memberId ? { ...m, role: newRole } : m)
+          };
+        });
+        store.setState({ groups });
+        ToastManager.show(`Papel atualizado para ${newRole}.`, 'success');
+      },
+
+      removeMemberFromGroup(groupId, memberId) {
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          return {
+            ...g,
+            memberCount: Math.max(1, g.memberCount - 1),
+            members: g.members.filter(m => m.id !== memberId)
+          };
+        });
+        store.setState({ groups });
+        ModalManager.openManageGroupModal(groupId);
+        ToastManager.show('Membro removido do grupo.', 'info');
+      },
+
+      leaveGroup(groupId) {
+        const remaining = store.state.groups.filter(g => g.id !== groupId);
+        const nextGroup = remaining[0] || null;
+        store.setState({
+          groups: remaining,
+          selectedGroupId: nextGroup?.id || null,
+          selectedChannelId: nextGroup?.channels[0]?.id || null
+        });
+        ModalManager.close();
+        ToastManager.show('Você saiu do grupo.', 'info');
+      },
+
+      acceptGroupInvite(inviteId) {
+        const invite = store.state.groupInvites.find(i => i.id === inviteId);
+        if (!invite) return;
+
+        const user = store.state.session?.user;
+        const joinedGroup = {
+          id: invite.groupId,
+          name: invite.groupName,
+          description: invite.groupDescription,
+          memberCount: invite.memberCount + 1,
+          myRole: 'MEMBER',
+          channels: [
+            {
+              id: 'ch-' + Date.now(),
+              name: 'geral',
+              isDefault: true,
+              topic: `Canal geral de ${invite.groupName}`,
+              messages: [
+                {
+                  id: 'gm-welcome-' + Date.now(),
+                  senderId: 'sys',
+                  senderName: invite.invitedBy,
+                  role: 'OWNER',
+                  content: `Boas-vindas ao grupo ${invite.groupName}!`,
+                  timestamp: 'Agora',
+                  type: 'text'
+                }
+              ]
+            }
+          ],
+          members: [
+            { id: 'u-3', displayName: invite.invitedBy, username: 'lucas.dev', role: 'OWNER', status: 'online', avatarColor: '#8B6F47' },
+            { id: 'me', displayName: user?.displayName || 'Você', username: user?.username || 'voce', role: 'MEMBER', status: 'online', avatarColor: '#D2B48C' }
+          ]
+        };
+
+        store.setState({
+          groupInvites: store.state.groupInvites.filter(i => i.id !== inviteId),
+          groups: [...store.state.groups, joinedGroup],
+          selectedGroupId: joinedGroup.id,
+          selectedChannelId: joinedGroup.channels[0].id
+        });
+        ToastManager.show(`Você entrou em "${invite.groupName}"!`, 'success');
+      },
+
+      rejectGroupInvite(inviteId) {
+        store.setState({
+          groupInvites: store.state.groupInvites.filter(i => i.id !== inviteId)
+        });
+        ToastManager.show('Convite recusado.', 'info');
+      },
+
+      // Amizades
+      sendFriendRequest(userId) {
+        const alreadyFriend = store.state.friends.some(f => f.id === userId);
+        const alreadySent = store.state.friendRequests.outgoing.some(r => r.user.id === userId);
+        if (alreadyFriend || alreadySent) {
+          ToastManager.show('Solicitação já enviada ou usuário já é seu amigo.', 'error');
+          return;
+        }
+
+        store.setState({ isLoading: true });
+
+        fetch(`${api.baseUrl}/friendships/request`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+          },
+          body: JSON.stringify({ addressee_id: userId })
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false });
+
+            if (response.status === 409 || response.status === 400) {
+              const err = await response.json().catch(() => ({ detail: 'Solicitação já enviada ou usuário já é seu amigo.' }));
+              ToastManager.show(err.detail || 'Solicitação já enviada ou usuário já é seu amigo.', 'error');
+              return;
+            }
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao enviar solicitação' }));
+              ToastManager.show(err.detail || 'Erro ao enviar solicitação', 'error');
+              return;
+            }
+
+            const data = await response.json();
+            const target = store.state.searchResults.find(u => u.id === userId) ||
+                           store.state.usersLookup[userId] ||
+                           { id: userId, username: 'desconhecido', displayName: 'Usuário' };
+
+            store.setState({
+              friendRequests: {
+                ...store.state.friendRequests,
+                outgoing: [
+                  ...store.state.friendRequests.outgoing,
+                  {
+                    id: data.id,
+                    user: {
+                      id: target.id,
+                      username: target.username,
+                      displayName: target.displayName || target.username,
+                      status: 'online',
+                      bio: target.bio || '',
+                      avatarColor: target.avatarColor || '#D2B48C',
+                      avatarUrl: target.avatarUrl
+                    },
+                    createdAt: data.created_at
+                  }
+                ]
+              }
+            });
+            ToastManager.show(`Solicitação enviada para ${target.displayName}!`, 'success');
+          })
+          .catch((error) => {
+            console.error('[sendFriendRequest]', error);
+            store.setState({ isLoading: false });
+            ToastManager.show('Não foi possível enviar a solicitação. Tente novamente.', 'error');
+          });
+      },
+
+      async acceptFriendRequest(friendshipId) {
+        store.setState({ isLoading: true });
+
+        try {
+          const response = await fetch(`${api.baseUrl}/friendships/${friendshipId}/accept`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${store.state.session.accessToken}`
+            }
+          });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao aceitar solicitação' }));
+            throw new Error(err.detail || 'Erro ao aceitar solicitação');
+          }
+
+          const data = await response.json();
+
+          const currentUserId = store.state.session.user.id;
+          const friendId = data.addressee_id === currentUserId ? data.requester_id : data.addressee_id;
+          const incomingReq = store.state.friendRequests.incoming.find(r => r.id === friendshipId);
+          const friendInfo = incomingReq?.user || store.state.usersLookup[friendId] || {
+            username: 'desconhecido',
+            displayName: 'Usuário',
+            status: 'online',
+            bio: '',
+            avatarColor: '#D2B48C'
+          };
+
+          store.setState({
+            friends: [...store.state.friends, {
+              id: friendId,
+              username: friendInfo.username,
+              displayName: friendInfo.displayName,
+              status: friendInfo.status,
+              bio: friendInfo.bio || '',
+              avatarColor: friendInfo.avatarColor || '#D2B48C',
+              avatarUrl: friendInfo.avatarUrl || null
+            }],
+            friendRequests: {
+              ...store.state.friendRequests,
+              incoming: store.state.friendRequests.incoming.filter(r => r.id !== friendshipId)
+            },
+            isLoading: false
+          });
+
+          ToastManager.show(`${friendInfo.displayName} agora está na sua lista de amigos!`, 'success');
+        } catch (error) {
+          console.error('[acceptFriendRequest]', error);
+          store.setState({ isLoading: false });
+          ToastManager.show(error.message || 'Não foi possível aceitar a solicitação.', 'error');
+        }
+      },
+
+      async rejectFriendRequest(friendshipId) {
+        store.setState({ isLoading: true });
+
+        try {
+          const response = await fetch(`${api.baseUrl}/friendships/${friendshipId}/decline`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${store.state.session.accessToken}`
+            }
+          });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao recusar solicitação' }));
+            throw new Error(err.detail || 'Erro ao recusar solicitação');
+          }
+
+          await response.json();
+
+          store.setState({
+            friendRequests: {
+              ...store.state.friendRequests,
+              incoming: store.state.friendRequests.incoming.filter(r => r.id !== friendshipId)
+            },
+            isLoading: false
+          });
+
+          ToastManager.show('Solicitação recusada.', 'info');
+        } catch (error) {
+          console.error('[rejectFriendRequest]', error);
+          store.setState({ isLoading: false });
+          ToastManager.show(error.message || 'Não foi possível recusar a solicitação.', 'error');
+        }
+      },
+
+      async cancelOutgoingRequest(friendshipId) {
+        const req = store.state.friendRequests.outgoing.find(r => r.id === friendshipId);
+        if (!req) {
+          ToastManager.show('Solicitação não encontrada.', 'error');
+          return;
+        }
+
+        store.setState({ isLoading: true });
+
+        try {
+          const response = await fetch(`${api.baseUrl}/friendships/${friendshipId}/cancel`, {
+            method: 'DELETE',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${store.state.session.accessToken}`
+            }
+          });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao cancelar solicitação' }));
+            throw new Error(err.detail || 'Erro ao cancelar solicitação');
+          }
+
+          await response.json();
+
+          store.setState({
+            friendRequests: {
+              ...store.state.friendRequests,
+              outgoing: store.state.friendRequests.outgoing.filter(r => r.id !== friendshipId)
+            },
+            isLoading: false
+          });
+
+          ToastManager.show('Solicitação cancelada.', 'info');
+        } catch (error) {
+          console.error('[cancelOutgoingRequest]', error);
+          store.setState({ isLoading: false });
+          ToastManager.show(error.message || 'Não foi possível cancelar a solicitação.', 'error');
+        }
+      },
+
+      async removeFriend(userId) {
+        const friend = store.state.friends.find(f => f.id === userId);
+        if (!friend) {
+          ToastManager.show('Amigo não encontrado.', 'error');
+          return;
+        }
+
+        if (!confirm(`Tem certeza que deseja remover ${friend.displayName} da sua lista de amigos?`)) {
+          return;
+        }
+
+        const friendship = store.state.friendRequests.incoming
+          .concat(store.state.friendRequests.outgoing)
+          .find(r => r.user.id === userId);
+        const friendshipId = friendship?.id;
+
+        if (!friendshipId) {
+          // Tentar descobrir o ID da amizade via status
+          try {
+            const status = await api.request(`/friendships/status/${userId}`, {
+              method: 'GET'
+            });
+            if (status.status === 'accepted' && status.friendship_id) {
+              friendshipId = status.friendship_id;
+            }
+          } catch (e) {
+            console.error('[removeFriend] status lookup failed', e);
+          }
+        }
+
+        if (!friendshipId) {
+          ToastManager.show('Não foi identificar a amizade para remoção.', 'error');
+          return;
+        }
+
+        store.setState({ isLoading: true });
+
+        try {
+          const response = await fetch(`${api.baseUrl}/friendships/${friendshipId}/remove`, {
+            method: 'DELETE',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${store.state.session.accessToken}`
+            }
+          });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao remover amizade' }));
+            throw new Error(err.detail || 'Erro ao remover amizade');
+          }
+
+          await response.json();
+
+          store.setState({
+            friends: store.state.friends.filter(f => f.id !== userId),
+            isLoading: false
+          });
+
+          ToastManager.show('Amizade removida.', 'info');
+        } catch (error) {
+          console.error('[removeFriend]', error);
+          store.setState({ isLoading: false });
+          ToastManager.show(error.message || 'Não foi possível remover a amizade.', 'error');
+        }
+      },
+
+      // Notificações
+      markNotificationRead(id) {
+        store.setState({
+          notifications: store.state.notifications.map(n => n.id === id ? { ...n, read: true } : n)
+        });
+      },
+
+      markAllNotificationsRead() {
+        store.setState({
+          notifications: store.state.notifications.map(n => ({ ...n, read: true }))
+        });
+        ToastManager.show('Todas as notificações marcadas como lidas.', 'success');
+      },
+
+      deleteNotification(id) {
+        store.setState({
+          notifications: store.state.notifications.filter(n => n.id !== id)
+        });
+      },
+
+      // Configurações & Perfil
+      updateProfile(event) {
+        event.preventDefault();
+        const displayName = document.getElementById('profile-display-name')?.value.trim();
+        const bio = document.getElementById('profile-bio')?.value.trim();
+        const status = document.getElementById('profile-status')?.value;
+
+        if (!displayName) {
+          ToastManager.show('O nome de exibição não pode ficar vazio.', 'error');
+          return;
+        }
+
+        store.setState({
+          session: {
+            ...store.state.session,
+            user: {
+              ...store.state.session.user,
+              displayName,
+              bio,
+              status
+            }
+          }
+        });
+        ToastManager.show('Perfil atualizado com sucesso!', 'success');
+      },
+
+      removeBanner() {
+        store.setState({ isLoading: true });
+
+        fetch(`${api.baseUrl}/profile/me/banner`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          }
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false });
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao remover banner' }));
+              ToastManager.show(err.detail || 'Erro ao remover banner', 'error');
+              return;
+            }
+
+            store.setState({
+              session: {
+                ...store.state.session,
+                user: {
+                  ...store.state.session.user,
+                  bannerUrl: null
+                }
+              }
+            });
+            ToastManager.show('Banner removido com sucesso.', 'info');
+          })
+          .catch((error) => {
+            console.error('[removeBanner]', error);
+            store.setState({ isLoading: false });
+            ToastManager.show('Não foi possível remover o banner. Tente novamente.', 'error');
+          });
+
+      },
+      removeAvatar() {
+        store.setState({ isLoading: true });
+
+        fetch(`${api.baseUrl}/profile/me/avatar`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          }
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false });
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao remover avatar' }));
+              ToastManager.show(err.detail || 'Erro ao remover avatar', 'error');
+              return;
+            }
+
+            store.setState({
+              session: {
+                ...store.state.session,
+                user: {
+                  ...store.state.session.user,
+                  avatarUrl: null
+                }
+              }
+            });
+            const currentUserId = store.state.session.user.id;
+            const usersLookup = { ...store.state.usersLookup };
+            if (usersLookup[currentUserId]) {
+              usersLookup[currentUserId] = { ...usersLookup[currentUserId], avatarUrl: null };
+            }
+            store.setState({ usersLookup });
+            publicProfileChannel.postMessage({
+              type: 'avatar_removed',
+              userId: currentUserId,
+              avatarUrl: null
+            });
+            ToastManager.show('Avatar removido com sucesso.', 'info');
+          })
+          .catch((error) => {
+            console.error('[removeAvatar]', error);
+            store.setState({ isLoading: false });
+            ToastManager.show('Não foi possível remover o avatar. Tente novamente.', 'error');
+          });
+      },
+
+      selectAvatarFile(event) {
+        const input = event.target;
+        if (!input || !input.files || input.files.length === 0) return;
+
+        const file = input.files[0];
+        const ext = file.name.split('.').pop().toLowerCase();
+        if (!['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+          ToastManager.show('Tipo de arquivo não permitido. Use JPG, PNG ou WebP.', 'error');
+          input.value = '';
+          return;
+        }
+        if (file.size > 2 * 1024 * 1024) {
+          ToastManager.show('Arquivo muito grande. Limite: 2 MB.', 'error');
+          input.value = '';
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          store.setState({ pendingAvatar: e.target.result, pendingAvatarFile: file });
+        };
+        reader.readAsDataURL(file);
+      },
+
+      confirmAvatarUpload() {
+        if (!store.state.pendingAvatar) return;
+
+        store.setState({ isLoading: true });
+
+        const file = store.state.pendingAvatarFile;
+        if (!file) {
+          store.setState({ isLoading: false, pendingAvatar: null });
+          ToastManager.show('Arquivo não encontrado. Selecione novamente.', 'error');
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        fetch(`${api.baseUrl}/profile/me/avatar`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          },
+          body: formData
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false, pendingAvatar: null, pendingAvatarFile: null });
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao enviar avatar' }));
+              ToastManager.show(err.detail || 'Erro ao enviar avatar', 'error');
+              return;
+            }
+
+            const data = await response.json();
+            const currentUserId = store.state.session.user.id;
+            store.setState({
+              session: {
+                ...store.state.session,
+                user: {
+                  ...store.state.session.user,
+                  avatarUrl: data.avatar_url
+                }
+              }
+            });
+            // Atualizar usersLookup para refletir a nova foto em todos os componentes
+            const usersLookup = { ...store.state.usersLookup };
+            if (usersLookup[currentUserId]) {
+              usersLookup[currentUserId] = { ...usersLookup[currentUserId], avatarUrl: data.avatar_url };
+            }
+            store.setState({ usersLookup });
+            // Notificar outras abas sobre a atualização pública (apenas dados públicos, sem tokens)
+            publicProfileChannel.postMessage({
+              type: 'avatar_updated',
+              userId: currentUserId,
+              avatarUrl: data.avatar_url
+            });
+            const input1 = document.getElementById('profile-avatar-input');
+            const input2 = document.getElementById('settings-avatar-input');
+            if (input1) input1.value = '';
+            if (input2) input2.value = '';
+            ToastManager.show('Avatar atualizado com sucesso!', 'success');
+          })
+          .catch((error) => {
+            console.error('[confirmAvatarUpload]', error);
+            store.setState({ isLoading: false, pendingAvatar: null, pendingAvatarFile: null });
+            ToastManager.show('Não foi possível enviar o avatar. Tente novamente.', 'error');
+          });
+      },
+
+      cancelAvatarUpload() {
+        const input1 = document.getElementById('profile-avatar-input');
+        const input2 = document.getElementById('settings-avatar-input');
+        if (input1) input1.value = '';
+        if (input2) input2.value = '';
+        store.setState({ pendingAvatar: null, pendingAvatarFile: null });
+      },
+
+      selectBannerFile(event) {
+        const input = document.getElementById('profile-banner-input');
+        if (!input || !input.files || input.files.length === 0) return;
+
+        const file = input.files[0];
+        const ext = file.name.split('.').pop().toLowerCase();
+        if (!['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+          ToastManager.show('Tipo de arquivo não permitido. Use JPG, PNG ou WebP.', 'error');
+          input.value = '';
+          return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+          ToastManager.show('Arquivo muito grande. Limite: 5 MB.', 'error');
+          input.value = '';
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          store.setState({ pendingBanner: e.target.result });
+        };
+        reader.readAsDataURL(file);
+      },
+
+      confirmBannerUpload() {
+        if (!store.state.pendingBanner) return;
+
+        store.setState({ isLoading: true });
+
+        const input = document.getElementById('profile-banner-input');
+        const file = input ? input.files[0] : null;
+        if (!file) {
+          store.setState({ isLoading: false, pendingBanner: null });
+          ToastManager.show('Arquivo não encontrado. Selecione novamente.', 'error');
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', file);
+
+        fetch(`${api.baseUrl}/profile/me/banner`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          },
+          body: formData
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false, pendingBanner: null });
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao enviar banner' }));
+              ToastManager.show(err.detail || 'Erro ao enviar banner', 'error');
+              return;
+            }
+
+            const data = await response.json();
+            store.setState({
+              session: {
+                ...store.state.session,
+                user: {
+                  ...store.state.session.user,
+                  bannerUrl: data.banner_url
+                }
+              }
+            });
+            if (input) input.value = '';
+            ToastManager.show('Banner atualizado com sucesso!', 'success');
+          })
+          .catch((error) => {
+            console.error('[confirmBannerUpload]', error);
+            store.setState({ isLoading: false, pendingBanner: null });
+            ToastManager.show('Não foi possível enviar o banner. Tente novamente.', 'error');
+          });
+      },
+
+      cancelBannerUpload() {
+        const input = document.getElementById('profile-banner-input');
+        if (input) input.value = '';
+        store.setState({ pendingBanner: null });
+      },
+
+      toggleSetting(key) {
+        const nextVal = !store.state.settings[key];
+        if (key === 'desktopNotifications' && nextVal && 'Notification' in window) {
+          Notification.requestPermission();
+        }
+        store.setState({
+          settings: {
+            ...store.state.settings,
+            [key]: nextVal
+          }
+        });
+      },
+
+      scrollMessagesToBottom() {
+        const el = document.getElementById('messages-scroll-area');
+        if (el) {
+          el.scrollTop = el.scrollHeight;
+        }
+      },
+    };
+
+    // ============================================================================
+    // 9. UI COMPONENTS (Avatares, Badges, Estado Vazio com Mascote Jacaré)
+    // ============================================================================
+    const Components = {
+      avatar(name, bgColor = '#3B7A57', status = null, size = 'md') {
+        const initials = (name || '?')
+          .split(' ')
+          .map(p => p[0])
+          .slice(0, 2)
+          .join('')
+          .toUpperCase();
+
+        const sizeCls = size === 'sm' ? 'w-8 h-8 text-xs' : size === 'lg' ? 'w-14 h-14 text-lg' : 'w-10 h-10 text-sm';
+        const statusColors = {
+          online: 'bg-bip-emerald',
+          idle: 'bg-bip-warning',
+          offline: 'bg-bip-subtle'
+        };
+
+        return `
+          <div class="relative inline-flex items-center justify-center rounded-full font-semibold shrink-0 select-none ${sizeCls}"
+               style="background-color: ${bgColor}26; color: ${bgColor === '#D2B48C' ? '#D2B48C' : '#F3EFEA'}; border: 1px solid ${bgColor}55;">
+            <span>${initials}</span>
+            ${status ? `
+              <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-bip-panel ${statusColors[status] || statusColors.offline}"></span>
+            ` : ''}
+          </div>
+        `;
+      },
+
+      emptyConversationState() {
+        const firstConv = store.state.conversations[0];
+        return `
+          <div class="flex-1 flex flex-col items-center justify-center p-6 text-center select-none">
+            <div class="relative flex flex-col items-center max-w-sm">
+              <!-- Mascote Jacaré posicionado sobre o balão bege da landing page -->
+              <div class="-mb-3 z-10 drop-shadow-md">
+                ${Assets.alligatorMascot('lg')}
+              </div>
+              <div class="bg-bip-sand text-bip-bg px-7 py-5 rounded-2xl shadow-xl border border-bip-sandHover">
+                <h3 class="text-base font-bold tracking-tight">Suas conversas aparecerão aqui.</h3>
+                <p class="text-xs text-bip-bg/80 mt-1 leading-relaxed">
+                  Inicie uma conversa com um amigo ou aceite uma solicitação para começar a trocar mensagens!
+                </p>
+              </div>
+              ${firstConv ? `
+                <button onclick="Actions.selectConversation('${firstConv.id}')"
+                  class="mt-6 px-5 py-2.5 rounded-full bg-bip-elevated hover:bg-bip-hover border border-bip-border text-xs font-medium text-bip-sand transition flex items-center gap-2 shadow-md">
+                  <span>Abrir conversa com ${firstConv.participant.displayName}</span>
+                  <span>→</span>
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+      }
+    };
+
+    // ============================================================================
+    // 10. VIEWS (AuthView, GlobalSidebar, ContextSidebar, MainContent)
+    // ============================================================================
+    const Views = {
+      renderAuth(state) {
+        const isLogin = state.authMode === 'login';
+        return `
+          <div class="min-h-screen w-full bg-bip-bg flex flex-col justify-between p-4 sm:p-8 overflow-y-auto">
+            <!-- Header minimalista igual landing page -->
+            <header class="max-w-5xl w-full mx-auto flex items-center justify-between py-2">
+              <div class="flex items-center gap-3">
+                ${Assets.logoBadge()}
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-bold text-base tracking-tight text-bip-text">Bip Chat</span>
+                    <span class="px-2 py-0.5 text-[10px] font-semibold rounded-full bg-bip-elevated border border-bip-border text-bip-muted">V2.4</span>
+                  </div>
+                  <p class="text-[11px] text-bip-muted">Mensagens calmas &amp; estúdio</p>
+                </div>
+              </div>
+            </header>
+
+            <!-- Card Central de Autenticação -->
+            <main class="max-w-md w-full mx-auto my-8">
+              <div class="bg-bip-panel border border-bip-border rounded-3xl p-6 sm:p-8 shadow-2xl">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-bip-elevated border border-bip-border text-[11px] font-medium text-bip-muted mb-5">
+                  <span class="w-2 h-2 rounded-full bg-bip-emerald"></span>
+                  <span>Workspace Noturno &amp; BIP Groups</span>
+                </div>
+
+                <h1 class="text-2xl font-bold tracking-tight text-bip-text">
+                  ${isLogin ? 'Bem-vindo de volta' : 'Crie sua conta no Bip'}
+                </h1>
+                <p class="text-xs text-bip-muted mt-1.5 leading-relaxed">
+                  ${isLogin
+                    ? 'Entre com suas credenciais para acessar suas conversas e grupos.'
+                    : 'Configure seu perfil e comece a conversar sem ruído.'}
+                </p>
+
+                <div id="auth-error-box" class="hidden mt-4 p-3 rounded-xl bg-bip-danger/10 border border-bip-danger/30 text-xs text-bip-danger"></div>
+
+                <form onsubmit="Views.handleAuthSubmit(event)" class="mt-6 space-y-4">
+                  ${!isLogin ? `
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome de usuário *</label>
+                        <input id="auth-username" type="text" required placeholder="clara.v"
+                          class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+                      </div>
+                      <div>
+                        <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome de exibição</label>
+                        <input id="auth-displayname" type="text" placeholder="Clara V."
+                          class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+                      </div>
+                    </div>
+                  ` : ''}
+
+                  <div>
+                    <label class="block text-xs font-medium text-bip-muted mb-1.5">E-mail *</label>
+                    <input id="auth-email" type="email" required value="${isLogin ? 'voce@bipchat.app' : ''}" placeholder="voce@exemplo.com"
+                      class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+                  </div>
+
+                  <div>
+                    <label class="block text-xs font-medium text-bip-muted mb-1.5">Senha *</label>
+                    <div class="relative">
+                      <input id="auth-password" type="password" required value="${isLogin ? '123456' : ''}" placeholder="••••••••"
+                        class="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+                      <button type="button" onclick="Views.togglePasswordVisibility('auth-password')"
+                        class="absolute right-3 top-1/2 -translate-y-1/2 text-bip-muted hover:text-bip-text transition">
+                        ${Assets.icon('eye', 'w-4 h-4')}
+                      </button>
+                    </div>
+                  </div>
+
+                  ${!isLogin ? `
+                    <div>
+                      <label class="block text-xs font-medium text-bip-muted mb-1.5">Confirmar senha *</label>
+                      <input id="auth-confirm-password" type="password" required placeholder="••••••••"
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+                    </div>
+                  ` : ''}
+
+                  <button id="auth-submit-btn" type="submit"
+                    class="w-full py-3 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-sm transition shadow-lg flex items-center justify-center gap-2 mt-2">
+                    <span>${isLogin ? 'Entrar no Bip Chat' : 'Criar conta gratuita'}</span>
+                    <span>→</span>
+                  </button>
+                </form>
+
+                <div class="mt-6 pt-5 border-t border-bip-border flex items-center justify-between text-xs">
+                  <span class="text-bip-muted">${isLogin ? 'Ainda não tem conta?' : 'Já possui uma conta?'}</span>
+                  <button onclick="store.setState({ authMode: '${isLogin ? 'register' : 'login'}' })"
+                    class="font-semibold text-bip-sand hover:underline">
+                    ${isLogin ? 'Cadastrar agora' : 'Fazer login'}
+                  </button>
+                </div>
+              </div>
+            </main>
+
+            <footer class="max-w-5xl w-full mx-auto text-center text-[11px] text-bip-subtle">
+              Conforto visual pensado para longas sessões • Sem anúncios • Tempo real
+            </footer>
+          </div>
+        `;
+      },
+
+      togglePasswordVisibility(inputId) {
+        const el = document.getElementById(inputId);
+        if (!el) return;
+        el.type = el.type === 'password' ? 'text' : 'password';
+      },
+
+      async handleAuthSubmit(event) {
+        event.preventDefault();
+        const btn = document.getElementById('auth-submit-btn');
+        const errBox = document.getElementById('auth-error-box');
+        if (errBox) errBox.classList.add('hidden');
+        if (btn) {
+          btn.disabled = true;
+          btn.classList.add('opacity-70');
+        }
+
+        try {
+          if (store.state.authMode === 'login') {
+            const emailEl = document.getElementById('auth-email');
+            const passwordEl = document.getElementById('auth-password');
+            if (!emailEl || !passwordEl) throw new Error('Formulário de login inválido.');
+            const email = emailEl.value.trim();
+            const password = passwordEl.value;
+            await AuthService.login(email, password);
+          } else {
+            const usernameEl = document.getElementById('auth-username');
+            const displayNameEl = document.getElementById('auth-displayname');
+            const emailEl = document.getElementById('auth-email');
+            const passwordEl = document.getElementById('auth-password');
+            const confirmPasswordEl = document.getElementById('auth-confirm-password');
+            if (!usernameEl || !emailEl || !passwordEl || !confirmPasswordEl) {
+              throw new Error('Formulário de cadastro inválido.');
+            }
+            const username = usernameEl.value.trim();
+            const displayName = displayNameEl ? displayNameEl.value.trim() : '';
+            const email = emailEl.value.trim();
+            const password = passwordEl.value;
+            const confirmPassword = confirmPasswordEl.value;
+            await AuthService.register({ username, displayName, email, password, confirmPassword });
+          }
+        } catch (err) {
+          console.error('[handleAuthSubmit]', err);
+          if (errBox) {
+            errBox.textContent = err.message || 'Erro ao autenticar.';
+            errBox.classList.remove('hidden');
+          } else {
+            ToastManager.show(err.message || 'Erro ao autenticar.', 'error');
+          }
+        } finally {
+          if (btn) {
+            btn.disabled = false;
+            btn.classList.remove('opacity-70');
+          }
+        }
+      },
+
+      // ========================================================================
+      // 1. GLOBAL SIDEBAR (Barra vertical esquerda)
+      // ========================================================================
+      renderGlobalSidebar(state) {
+        if (!state.session || !state.session.user) {
+          return '';
+        }
+
+        const unreadDms = state.conversations.reduce((acc, c) => acc + c.unreadCount, 0);
+        const unreadNotifs = state.notifications.filter(n => !n.read).length;
+        const pendingFriends = state.friendRequests.incoming.length;
+        const pendingInvites = state.groupInvites.length;
+        const user = state.session.user;
+
+        const navItems = [
+          { id: 'dms', label: 'Mensagens Privadas', icon: 'chat', badge: unreadDms },
+          { id: 'friends', label: 'Amigos', icon: 'users', badge: pendingFriends },
+          { id: 'groups', label: 'Grupos', icon: 'groups', badge: pendingInvites },
+          { id: 'notifications', label: 'Notificações', icon: 'bell', badge: unreadNotifs },
+          { id: 'settings', label: 'Configurações', icon: 'settings', badge: 0 }
+        ];
+
+        return `
+          <aside class="w-[72px] bg-bip-bg border-r border-bip-border flex flex-col items-center py-4 justify-between shrink-0 z-30">
+            <div class="flex flex-col items-center gap-3 w-full">
+              <!-- Logo Bip Chat -->
+              <button onclick="Actions.setNav('dms')" title="Bip Chat — Início"
+                class="group relative flex items-center justify-center mb-1">
+                ${Assets.logoBadge()}
+              </button>
+
+              <div class="w-8 h-[1px] bg-bip-border my-0.5"></div>
+
+              <!-- Navegação Global -->
+              ${navItems.map(item => {
+                const active = state.activeNav === item.id;
+                return `
+                  <button onclick="Actions.setNav('${item.id}')" title="${item.label}"
+                    class="relative w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-150 ${
+                      active
+                        ? 'bg-bip-sand text-bip-bg shadow-md'
+                        : 'text-bip-muted hover:text-bip-text hover:bg-bip-elevated'
+                    }">
+                    ${Assets.icon(item.icon, 'w-5 h-5')}
+                    ${item.badge > 0 ? `
+                      <span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-bip-emerald text-bip-bg text-[10px] font-bold flex items-center justify-center border-2 border-bip-bg">
+                        ${item.badge}
+                      </span>
+                    ` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+
+            <!-- Perfil & Logout rápido no rodapé -->
+            <div class="flex flex-col items-center gap-3">
+              <button onclick="Actions.setNav('settings')" title="${user.displayName} (@${user.username})"
+                class="relative rounded-full p-0.5 border border-transparent hover:border-bip-sand transition">
+                ${user.avatarUrl ? `
+                  <img src="${api.baseUrl}${user.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border-2 border-bip-panel bg-bip-panel" />
+                ` : Components.avatar(user.displayName, user.avatarColor, user.status, 'md')}
+              </button>
+              <button onclick="AuthService.logout()" title="Sair da conta"
+                class="w-9 h-9 rounded-xl flex items-center justify-center text-bip-muted hover:text-bip-danger hover:bg-bip-elevated transition">
+                ${Assets.icon('logout', 'w-4 h-4')}
+              </button>
+            </div>
+          </aside>
+        `;
+      },
+
+      // ========================================================================
+      // 2. CONTEXT SIDEBAR (Muda dinamicamente conforme activeNav)
+      // ========================================================================
+      renderContextSidebar(state) {
+        const nav = state.activeNav;
+
+        if (nav === 'dms') {
+          const query = state.dmSearchQuery.toLowerCase();
+          const filtered = state.conversations.filter(c =>
+            c.participant.displayName.toLowerCase().includes(query) ||
+            c.participant.username.toLowerCase().includes(query)
+          );
+
+          return `
+            <div class="flex flex-col h-full">
+              <div class="p-4 border-b border-bip-border flex items-center justify-between">
+                <h2 class="font-bold text-sm tracking-tight text-bip-text">Mensagens</h2>
+                <button onclick="ModalManager.openNewDmModal()" title="Iniciar conversa"
+                  class="p-1.5 rounded-lg bg-bip-elevated hover:bg-bip-hover border border-bip-border text-bip-sand transition">
+                  ${Assets.icon('plus', 'w-4 h-4')}
+                </button>
+              </div>
+
+              <div class="p-3">
+                <div class="relative">
+                  <span class="absolute left-3 top-1/2 -translate-y-1/2 text-bip-muted">
+                    ${Assets.icon('search', 'w-4 h-4')}
+                  </span>
+                  <input type="text" value="${state.dmSearchQuery}"
+                    oninput="store.setState({ dmSearchQuery: this.value })"
+                    placeholder="Buscar pessoa..."
+                    class="w-full pl-9 pr-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-xs text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+                </div>
+              </div>
+
+              <div class="flex-1 overflow-y-auto px-2.5 space-y-1">
+                ${filtered.length === 0 ? `
+                  <div class="text-center py-8 px-3">
+                    <p class="text-xs text-bip-muted">Nenhuma conversa encontrada.</p>
+                  </div>
+                ` : filtered.map(conv => {
+                  const isSelected = state.selectedConversationId === conv.id;
+                  const lastMsg = conv.messages[conv.messages.length - 1];
+                  const preview = lastMsg ? lastMsg.content : 'Nova conversa';
+
+                  return `
+                    <button onclick="Actions.selectConversation(${conv.id})"
+                      class="w-full flex items-center gap-3 p-2.5 rounded-xl transition text-left ${
+                        isSelected
+                          ? 'bg-bip-elevated border border-bip-border shadow-xs'
+                          : 'hover:bg-bip-hover/60 border border-transparent'
+                      }">
+                      ${conv.participant.avatarUrl ? `<img src="${api.baseUrl}${conv.participant.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(conv.participant.displayName, conv.participant.avatarColor, conv.participant.status, 'md')}
+                      <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-1">
+                          <span class="text-xs font-semibold text-bip-text truncate">${conv.participant.displayName}</span>
+                          <span class="text-[10px] text-bip-subtle shrink-0">${conv.lastActivity}</span>
+                        </div>
+                        <div class="flex items-center justify-between gap-1 mt-0.5">
+                          <p class="text-[11px] text-bip-muted truncate">${preview}</p>
+                          ${conv.unreadCount > 0 ? `
+                            <span class="px-1.5 py-0.2 rounded-full bg-bip-sand text-bip-bg text-[10px] font-bold shrink-0">
+                              ${conv.unreadCount}
+                            </span>
+                          ` : ''}
+                        </div>
+                      </div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+
+              <!-- Card inferior do Mascote igual preview da landing page -->
+              <div class="p-3 border-t border-bip-border">
+                <button onclick="store.setState({ selectedConversationId: null })"
+                  class="w-full py-2 px-3 rounded-xl bg-bip-bg hover:bg-bip-elevated border border-bip-border text-[11px] font-medium text-bip-muted hover:text-bip-text transition flex items-center justify-center gap-2">
+                  <span>Ver mascote jacaré</span>
+                </button>
+              </div>
+            </div>
+          `;
+        }
+
+        if (nav === 'friends') {
+          const tabs = [
+            { id: 'all', label: 'Todos os amigos', count: state.friends.length },
+            { id: 'online', label: 'Online agora', count: state.friends.filter(f => f.status === 'online').length },
+            { id: 'pending', label: 'Solicitações', count: state.friendRequests.incoming.length + state.friendRequests.outgoing.length },
+            { id: 'add', label: 'Adicionar amigo', count: 0 }
+          ];
+
+          return `
+            <div class="flex flex-col h-full">
+              <div class="p-4 border-b border-bip-border">
+                <h2 class="font-bold text-sm tracking-tight text-bip-text">Amigos</h2>
+                <p class="text-[11px] text-bip-muted mt-0.5">Gerencie suas conexões</p>
+              </div>
+              <div class="p-2.5 space-y-1">
+                ${tabs.map(t => {
+                  const active = state.friendsTab === t.id;
+                  return `
+                    <button onclick="store.setState({ friendsTab: '${t.id}', mobileDrawerOpen: false })"
+                      class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition ${
+                        active
+                          ? 'bg-bip-sand text-bip-bg font-semibold'
+                          : 'text-bip-muted hover:text-bip-text hover:bg-bip-hover'
+                      }">
+                      <span>${t.label}</span>
+                      ${t.count > 0 ? `
+                        <span class="px-1.5 py-0.5 rounded-md text-[10px] ${active ? 'bg-bip-bg/20 text-bip-bg' : 'bg-bip-elevated text-bip-text'}">
+                          ${t.count}
+                        </span>
+                      ` : ''}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          `;
+        }
+
+        if (nav === 'groups') {
+          const activeGroup = state.groups.find(g => g.id === state.selectedGroupId);
+          const canCreateChannel = activeGroup && (activeGroup.myRole === 'OWNER' || activeGroup.myRole === 'ADMIN');
+
+          return `
+            <div class="flex flex-col h-full">
+              <div class="p-4 border-b border-bip-border flex items-center justify-between">
+                <h2 class="font-bold text-sm tracking-tight text-bip-text">Grupos</h2>
+                <button onclick="ModalManager.openCreateGroupModal()" title="Criar novo grupo"
+                  class="p-1.5 rounded-lg bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                  ${Assets.icon('plus', 'w-4 h-4')}
+                </button>
+              </div>
+
+              <!-- Lista de Grupos -->
+              <div class="p-2.5 space-y-1 border-b border-bip-border max-h-48 overflow-y-auto">
+                ${state.groups.map(g => {
+                  const selected = g.id === state.selectedGroupId;
+                  return `
+                    <button onclick="Actions.selectGroup('${g.id}')"
+                      class="w-full flex items-center justify-between p-2.5 rounded-xl text-left transition ${
+                        selected ? 'bg-bip-elevated border border-bip-border' : 'hover:bg-bip-hover/60 border border-transparent'
+                      }">
+                      <div class="min-w-0">
+                        <div class="text-xs font-semibold text-bip-text truncate">${g.name}</div>
+                        <div class="text-[10px] text-bip-muted">${g.memberCount} membros • ${g.myRole}</div>
+                      </div>
+                      ${selected ? `<span class="w-2 h-2 rounded-full bg-bip-sand shrink-0"></span>` : ''}
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+
+              <!-- Canais do Grupo Selecionado -->
+              ${activeGroup ? `
+                <div class="flex-1 overflow-y-auto p-3">
+                  <div class="flex items-center justify-between mb-2 px-1">
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-bip-muted">Canais de Texto</span>
+                    ${canCreateChannel ? `
+                      <button onclick="ModalManager.openCreateChannelModal('${activeGroup.id}')" title="Novo canal"
+                        class="text-bip-muted hover:text-bip-sand transition">
+                        ${Assets.icon('plus', 'w-3.5 h-3.5')}
+                      </button>
+                    ` : ''}
+                  </div>
+                  <div class="space-y-1">
+                    ${activeGroup.channels.map(ch => {
+                      const chSelected = ch.id === state.selectedChannelId;
+                      return `
+                        <div class="group flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
+                          chSelected ? 'bg-bip-sandMuted text-bip-sand font-semibold' : 'text-bip-muted hover:text-bip-text hover:bg-bip-hover/50'
+                        }">
+                          <button onclick="Actions.selectChannel('${ch.id}')" class="flex items-center gap-2 flex-1 min-w-0 text-left text-xs">
+                            <span class="opacity-75">#</span>
+                            <span class="truncate">${ch.name}</span>
+                          </button>
+                          ${canCreateChannel && !ch.isDefault ? `
+                            <button onclick="Actions.deleteChannel('${activeGroup.id}', '${ch.id}')" title="Excluir canal"
+                              class="opacity-0 group-hover:opacity-100 p-1 text-bip-muted hover:text-bip-danger transition">
+                              ${Assets.icon('trash', 'w-3 h-3')}
+                            </button>
+                          ` : ''}
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              ` : ''}
+
+              <!-- Convites Pendentes -->
+              ${state.groupInvites.length > 0 ? `
+                <div class="p-3 border-t border-bip-border bg-bip-bg/50">
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-bip-sand mb-2">
+                    Convites Pendentes (${state.groupInvites.length})
+                  </div>
+                  <div class="space-y-2">
+                    ${state.groupInvites.map(inv => `
+                      <div class="p-2.5 rounded-xl bg-bip-elevated border border-bip-border">
+                        <div class="text-xs font-semibold text-bip-text">${inv.groupName}</div>
+                        <div class="text-[10px] text-bip-muted mt-0.5">Por ${inv.invitedBy}</div>
+                        <div class="flex gap-1.5 mt-2">
+                          <button onclick="Actions.acceptGroupInvite('${inv.id}')"
+                            class="flex-1 py-1 rounded-lg bg-bip-sand text-bip-bg text-[11px] font-semibold hover:bg-bip-sandHover transition">
+                            Aceitar
+                          </button>
+                          <button onclick="Actions.rejectGroupInvite('${inv.id}')"
+                            class="px-2.5 py-1 rounded-lg bg-bip-bg text-bip-muted hover:text-bip-text text-[11px] transition">
+                            Recusar
+                          </button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        }
+
+        if (nav === 'notifications') {
+          const unread = state.notifications.filter(n => !n.read).length;
+          return `
+            <div class="flex flex-col h-full p-4">
+              <h2 class="font-bold text-sm tracking-tight text-bip-text">Notificações</h2>
+              <p class="text-xs text-bip-muted mt-1">Atualizações em tempo real de mensagens, amigos e grupos.</p>
+              <div class="mt-4 p-3.5 rounded-xl bg-bip-bg border border-bip-border">
+                <div class="text-xs text-bip-muted">Não lidas</div>
+                <div class="text-2xl font-bold text-bip-sand mt-0.5">${unread}</div>
+              </div>
+              ${unread > 0 ? `
+                <button onclick="Actions.markAllNotificationsRead()"
+                  class="mt-3 w-full py-2 px-3 rounded-xl bg-bip-elevated hover:bg-bip-hover border border-bip-border text-xs font-medium text-bip-text transition">
+                  Marcar todas como lidas
+                </button>
+              ` : ''}
+            </div>
+          `;
+        }
+
+        return `
+          <div class="flex flex-col h-full p-4">
+            <h2 class="font-bold text-sm tracking-tight text-bip-text">Preferências</h2>
+            <p class="text-xs text-bip-muted mt-1">Personalize sua conta e experiência no Bip Chat.</p>
+            <div class="mt-4 space-y-1 text-xs">
+              <div class="px-3 py-2.5 rounded-xl bg-bip-sandMuted text-bip-sand font-semibold">Perfil &amp; Conta</div>
+              <div class="px-3 py-2.5 rounded-xl text-bip-muted">Áudio &amp; Notificações</div>
+            </div>
+          </div>
+        `;
+      },
+
+      // ========================================================================
+      // 3. MAIN CONTENT (Painel principal dinâmico)
+      // ========================================================================
+      renderMainContent(state) {
+        const nav = state.activeNav;
+
+        // --- VIEW: CONVERSAS PRIVADAS (DMs) ---
+        if (nav === 'dms') {
+          const conv = state.conversations.find(c => c.id === state.selectedConversationId);
+          if (!conv) {
+            return Components.emptyConversationState();
+          }
+
+          return `
+            <div class="flex-1 flex flex-col h-full min-w-0">
+              <!-- Header da Conversa -->
+              <header class="h-16 px-4 sm:px-6 border-b border-bip-border flex items-center justify-between shrink-0 bg-bip-panel/60">
+                <div class="flex items-center gap-3 min-w-0">
+                  <button onclick="Actions.toggleMobileDrawer()" class="md:hidden p-2 -ml-2 rounded-lg text-bip-muted hover:text-bip-text">
+                    ${Assets.icon('menu', 'w-5 h-5')}
+                  </button>
+                  ${conv.participant.avatarUrl ? `<img src="${api.baseUrl}${conv.participant.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(conv.participant.displayName, conv.participant.avatarColor, conv.participant.status, 'md')}
+                  <div class="min-w-0">
+                    <h2 class="text-sm font-bold text-bip-text truncate" onclick="Actions.viewProfile('${conv.participant.id}')">${conv.participant.displayName}</h2>
+                    <p class="text-[11px] text-bip-muted flex items-center gap-1.5">
+                      <span class="w-1.5 h-1.5 rounded-full ${conv.participant.status === 'online' ? 'bg-bip-emerald' : 'bg-bip-subtle'}"></span>
+                      <span>${conv.participant.status === 'online' ? 'Online agora' : 'Ausente'} • @${conv.participant.username}</span>
+                    </p>
+                  </div>
+                </div>
+                <div class="hidden sm:flex items-center gap-2 text-[11px] text-bip-muted bg-bip-bg px-3 py-1.5 rounded-full border border-bip-border">
+                  <span class="w-1.5 h-1.5 rounded-full bg-bip-emerald animate-pulse-soft"></span>
+                  <span>WS Conectado</span>
+                </div>
+              </header>
+
+              <!-- Lista de Mensagens -->
+              <div id="messages-scroll-area" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+                ${conv.messages.length === 0 ? `
+                  <div class="h-full flex flex-col items-center justify-center text-center py-12">
+                    ${conv.participant.avatarUrl ? `<img src="${api.baseUrl}${conv.participant.avatarUrl}" alt="Avatar" class="w-20 h-20 rounded-full object-cover border border-bip-border" />` : Components.avatar(conv.participant.displayName, conv.participant.avatarColor, null, 'lg')}
+                    <h3 class="text-base font-bold text-bip-text mt-3">${conv.participant.displayName}</h3>
+                    <p class="text-xs text-bip-muted max-w-xs mt-1">Este é o início do seu histórico de mensagens diretas com @${conv.participant.username}.</p>
+                  </div>
+                ` : conv.messages.map(m => {
+                  const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
+                  return `
+                    <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg">
+                      <div class="flex items-baseline gap-2 mb-1 px-1">
+                        <span class="text-[11px] font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${m.senderName}</span>
+                        <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
+                      </div>
+                      ${m.type === 'voice' ? `
+                        <div class="flex items-center gap-3 px-4 py-2.5 rounded-2xl border ${
+                          isMe ? 'bg-bip-sand text-bip-bg border-bip-sandHover' : 'bg-bip-elevated text-bip-text border-bip-border'
+                        }">
+                          <button onclick="SoundEffects.playBip(); ToastManager.show('Reproduzindo ${m.content}', 'info')"
+                            class="w-7 h-7 rounded-full flex items-center justify-center ${isMe ? 'bg-bip-bg text-bip-sand' : 'bg-bip-sand text-bip-bg'}">
+                            ${Assets.icon('play', 'w-3.5 h-3.5')}
+                          </button>
+                          <div class="flex items-center gap-1">
+                            ${[6, 12, 9, 14, 8, 13, 7, 10, 5].map(h => `
+                              <span class="w-1 rounded-full ${isMe ? 'bg-bip-bg/70' : 'bg-bip-sand'}" style="height: ${h}px"></span>
+                            `).join('')}
+                          </div>
+                          <span class="text-xs font-semibold ml-1">${m.duration || '0:12'}</span>
+                        </div>
+                      ` : `
+                        <div class="max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
+                          isMe
+                            ? 'bg-bip-sand text-bip-bg font-medium rounded-br-sm'
+                            : 'bg-bip-elevated text-bip-text border border-bip-border rounded-bl-sm'
+                        }">
+                          ${ToastManager.escape(m.content)}
+                        </div>
+                      `}
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+
+              <!-- Input de Envio -->
+              <form onsubmit="Actions.sendDmMessage(event)" class="p-3 sm:p-4 border-t border-bip-border bg-bip-panel/40">
+                <div class="flex items-center gap-2 bg-bip-bg border border-bip-border focus-within:border-bip-sand rounded-2xl px-3 py-2 transition">
+                  <button type="button" onclick="Actions.sendVoiceBip()" title="Enviar Bip de voz"
+                    class="p-2 rounded-xl text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition shrink-0">
+                    ${Assets.icon('mic', 'w-5 h-5')}
+                  </button>
+                  <input id="chat-message-input" type="text" autocomplete="off"
+                    placeholder="Escreva uma mensagem para ${conv.participant.displayName}..."
+                    class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0" />
+                  <button type="submit"
+                    class="px-4 py-2 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-xs transition flex items-center gap-1.5 shrink-0">
+                    <span class="hidden sm:inline">Enviar</span>
+                    ${Assets.icon('send', 'w-4 h-4')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          `;
+        }
+
+        // --- VIEW: AMIGOS ---
+        if (nav === 'friends') {
+          const tab = state.friendsTab;
+
+          if (tab === 'add') {
+            const isFriend = (userId) => store.state.friends.some(f => f.id === userId);
+            const isSent = (userId) => store.state.friendRequests.outgoing.some(r => r.user.id === userId);
+            const isIncoming = (userId) => store.state.friendRequests.incoming.some(r => r.user.id === userId);
+
+            return `
+              <div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
+                <div class="max-w-2xl w-full mx-auto space-y-6">
+                  <div>
+                    <h2 class="text-lg font-bold text-bip-text">Adicionar amigo</h2>
+                    <p class="text-xs text-bip-muted mt-1">Pesquise pelo nome de usuário e envie uma solicitação de conexão.</p>
+                  </div>
+
+                  <div class="space-y-4">
+                    <div class="relative">
+                      <span class="absolute left-3 top-1/2 -translate-y-1/2 text-bip-muted">
+                        ${Assets.icon('search', 'w-4 h-4')}
+                      </span>
+                      <input type="text" id="friend-search-input"
+                        data-ref="search-input"
+                        placeholder="@nome_de_usuario"
+                        onkeydown="if (event.key === 'Enter') { Actions.searchFriendUsers() }"
+                        class="w-full pl-9 pr-3 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+                    </div>
+
+                    ${state.searchLoading ? `
+                      <div class="flex items-center justify-center py-8">
+                        <div class="w-6 h-6 rounded-full border-4 border-bip-sand border-t-transparent animate-spin"></div>
+                      </div>
+                    ` : state.searchResults.length === 0 && state.searchQuery.trim() !== '' ? `
+                      <div class="p-10 rounded-2xl bg-bip-elevated/50 border border-bip-border text-center">
+                        <p class="text-sm text-bip-muted">Nenhum usuário encontrado.</p>
+                      </div>
+                    ` : ''}
+
+                    ${state.searchResults.map(u => {
+                      const friend = isFriend(u.id);
+                      const sent = isSent(u.id);
+                      const incoming = isIncoming(u.id);
+
+                      return `
+                        <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border" onclick="Actions.viewProfile(${u.id})">
+                          <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
+                            ${u.avatarUrl ? `<img src="${api.baseUrl}${u.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(u.displayName, u.avatarColor, u.status, 'md')}
+                            <div class="min-w-0">
+                              <div class="text-sm font-semibold text-bip-text truncate">${u.displayName}</div>
+                              <div class="text-xs text-bip-muted truncate">@${u.username}</div>
+                            </div>
+                          </div>
+                          <div class="shrink-0 ml-3">
+                            ${friend ? `
+                              <span class="px-3 py-1.5 rounded-xl bg-bip-emerald/15 text-bip-emerald text-xs font-semibold">Amigo</span>
+                            ` : sent ? `
+                              <span class="px-3 py-1.5 rounded-xl bg-bip-bg text-bip-muted border border-bip-border text-xs">Solicitação enviada</span>
+                            ` : incoming ? `
+                              <span class="px-3 py-1.5 rounded-xl bg-bip-sandMuted text-bip-sand text-xs font-medium">Aguardando sua resposta</span>
+                            ` : `
+                              <button onclick="event.stopPropagation(); Actions.sendFriendRequest(${u.id})"
+                                class="px-4 py-2 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg text-xs font-semibold transition flex items-center gap-1.5">
+                                ${Assets.icon('userPlus', 'w-4 h-4')}
+                                <span>Adicionar</span>
+                              </button>
+                            `}
+                          </div>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              </div>
+            `;
+          }
+
+          if (tab === 'pending') {
+            const { incoming, outgoing } = state.friendRequests;
+            return `
+              <div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
+                <div class="max-w-2xl w-full mx-auto space-y-6">
+                  <div>
+                    <h2 class="text-lg font-bold text-bip-text">Solicitações Pendentes</h2>
+                    <p class="text-xs text-bip-muted mt-1">Gerencie convites recebidos e enviados.</p>
+                  </div>
+
+                  <div class="space-y-3">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-bip-muted">Recebidas (${incoming.length})</h3>
+                    ${incoming.length === 0 ? `
+                      <p class="text-xs text-bip-subtle py-4">Nenhuma solicitação recebida no momento.</p>
+                    ` : incoming.map(req => `
+                      <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border">
+                        <div class="flex items-center gap-3">
+                          ${req.user.avatarUrl ? `<img src="${api.baseUrl}${req.user.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(req.user.displayName, req.user.avatarColor, req.user.status, 'md')}
+                          <div>
+                            <div class="text-sm font-semibold text-bip-text">${req.user.displayName}</div>
+                            <div class="text-xs text-bip-muted">@${req.user.username} • ${req.createdAt}</div>
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                          <button onclick="Actions.acceptFriendRequest('${req.id}')"
+                            class="px-3.5 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                            Aceitar
+                          </button>
+                          <button onclick="Actions.rejectFriendRequest('${req.id}')"
+                            class="px-3.5 py-2 rounded-xl bg-bip-bg text-bip-muted hover:text-bip-danger border border-bip-border text-xs transition">
+                            Recusar
+                          </button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+
+                  <div class="space-y-3 pt-2">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-bip-muted">Enviadas (${outgoing.length})</h3>
+                    ${outgoing.length === 0 ? `
+                      <p class="text-xs text-bip-subtle py-4">Nenhuma solicitação enviada pendente.</p>
+                    ` : outgoing.map(req => `
+                      <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border">
+                        <div class="flex items-center gap-3">
+                          ${req.user.avatarUrl ? `<img src="${api.baseUrl}${req.user.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(req.user.displayName, req.user.avatarColor, req.user.status, 'md')}
+                          <div>
+                            <div class="text-sm font-semibold text-bip-text">${req.user.displayName}</div>
+                            <div class="text-xs text-bip-muted">@${req.user.username} • Enviada ${req.createdAt}</div>
+                          </div>
+                        </div>
+                        <button onclick="Actions.cancelOutgoingRequest('${req.id}')"
+                          class="px-3.5 py-2 rounded-xl bg-bip-bg text-bip-muted hover:text-bip-danger border border-bip-border text-xs transition">
+                          Cancelar
+                        </button>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            `;
+          }
+
+          const list = tab === 'online'
+            ? state.friends.filter(f => f.status === 'online')
+            : state.friends;
+
+          return `
+            <div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
+              <div class="max-w-2xl w-full mx-auto space-y-5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h2 class="text-lg font-bold text-bip-text">${tab === 'online' ? 'Amigos Online' : 'Todos os Amigos'}</h2>
+                    <p class="text-xs text-bip-muted mt-0.5">${list.length} contato(s) encontrado(s)</p>
+                  </div>
+                  <button onclick="store.setState({ friendsTab: 'add' })"
+                    class="px-4 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                    + Adicionar amigo
+                  </button>
+                </div>
+
+                ${list.length === 0 ? `
+                  <div class="p-10 rounded-2xl bg-bip-elevated/50 border border-bip-border text-center">
+                    <p class="text-sm text-bip-muted">Você ainda não tem amigos.</p>
+                  </div>
+                ` : `
+                  <div class="space-y-2.5">
+                    ${list.map(f => `
+                      <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border hover:border-bip-sand/40 transition" onclick="event.stopPropagation(); Actions.viewProfile('${f.id}')">
+                        <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
+                          ${f.avatarUrl ? `<img src="${api.baseUrl}${f.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(f.displayName, f.avatarColor, f.status, 'md')}
+                          <div class="min-w-0">
+                            <div class="text-sm font-semibold text-bip-text truncate">${f.displayName}</div>
+                            <div class="text-xs text-bip-muted truncate">@${f.username} • ${f.bio || ''}</div>
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0 ml-3">
+                          <button onclick="event.stopPropagation(); Actions.startDmWithUser('${f.id}')" title="Enviar mensagem"
+                            class="p-2.5 rounded-xl bg-bip-bg hover:bg-bip-sand hover:text-bip-bg text-bip-text border border-bip-border transition">
+                            ${Assets.icon('chat', 'w-4 h-4')}
+                          </button>
+                          <button onclick="event.stopPropagation(); Actions.removeFriend('${f.id}')" title="Remover amigo"
+                            class="p-2.5 rounded-xl bg-bip-bg hover:text-bip-danger text-bip-muted border border-bip-border transition">
+                            ${Assets.icon('trash', 'w-4 h-4')}
+                          </button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                `}
+              </div>
+            </div>
+          `;
+        }
+
+        // --- VIEW: GRUPOS E CANAIS DE TEXTO ---
+        if (nav === 'groups') {
+          const group = state.groups.find(g => g.id === state.selectedGroupId);
+          if (!group) {
+            const hasGroups = state.groups.length > 0;
+            return `
+              <div class="flex-1 flex flex-col items-center justify-center p-6 text-center">
+                ${Assets.alligatorMascot('lg')}
+                <h3 class="text-base font-bold text-bip-text mt-4">${hasGroups ? 'Nenhum grupo selecionado' : 'Você ainda não participa de nenhum grupo.'}</h3>
+                <p class="text-xs text-bip-muted max-w-xs mt-1">${hasGroups ? 'Selecione um existente na barra lateral.' : 'Crie um novo grupo para começar a participar de conversas em comunidade.'}</p>
+                <button onclick="ModalManager.openCreateGroupModal()"
+                  class="mt-4 px-5 py-2.5 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                  + ${hasGroups ? 'Criar grupo' : 'Criar primeiro grupo'}
+                </button>
+              </div>
+            `;
+          }
+
+          const channel = group.channels.find(c => c.id === state.selectedChannelId) || group.channels[0];
+
+          return `
+            <div class="flex-1 flex flex-col h-full min-w-0">
+              <!-- Header do Canal -->
+              <header class="h-16 px-4 sm:px-6 border-b border-bip-border flex items-center justify-between shrink-0 bg-bip-panel/60">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <button onclick="Actions.toggleMobileDrawer()" class="md:hidden p-2 -ml-2 rounded-lg text-bip-muted hover:text-bip-text">
+                    ${Assets.icon('menu', 'w-5 h-5')}
+                  </button>
+                  <span class="text-bip-sand font-bold text-lg">#</span>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <h2 class="text-sm font-bold text-bip-text truncate">${channel ? channel.name : 'geral'}</h2>
+                      <span class="text-[10px] px-2 py-0.5 rounded-full bg-bip-bg border border-bip-border text-bip-muted hidden sm:inline">
+                        ${group.name}
+                      </span>
+                    </div>
+                    <p class="text-[11px] text-bip-muted truncate">${channel?.topic || group.description || ''}</p>
+                  </div>
+                </div>
+
+                <button onclick="ModalManager.openManageGroupModal('${group.id}')"
+                  class="px-3.5 py-2 rounded-xl bg-bip-elevated hover:bg-bip-hover border border-bip-border text-xs font-medium text-bip-text transition flex items-center gap-2 shrink-0">
+                  ${Assets.icon('users', 'w-4 h-4 text-bip-sand')}
+                  <span class="hidden sm:inline">Membros (${group.members.length})</span>
+                </button>
+              </header>
+
+              <!-- Mensagens do Canal -->
+              <div id="messages-scroll-area" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+                ${!channel || channel.messages.length === 0 ? `
+                  <div class="py-12 text-center max-w-md mx-auto">
+                    <div class="w-12 h-12 rounded-2xl bg-bip-sandMuted text-bip-sand flex items-center justify-center mx-auto font-bold text-xl">#</div>
+                    <h3 class="text-base font-bold text-bip-text mt-3">Bem-vindo a #${channel?.name || 'geral'}!</h3>
+                    <p class="text-xs text-bip-muted mt-1">Este é o começo da conversa neste canal. Envie uma mensagem abaixo para iniciar.</p>
+                  </div>
+                ` : channel.messages.map(m => `
+                  <div class="flex items-start gap-3 animate-msg">
+                    ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" />` : Components.avatar(m.senderName, m.senderId === 'me' ? '#D2B48C' : '#3B7A57', null, 'sm')}
+                    <div class="flex-1 min-w-0">
+                      <div class="flex items-center gap-2">
+                        <span class="text-xs font-semibold text-bip-text">${m.senderName}</span>
+                        ${m.role ? `
+                          <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
+                        ` : ''}
+                        <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
+                      </div>
+                      <p class="text-sm text-bip-text/95 mt-0.5 leading-relaxed break-words">${ToastManager.escape(m.content)}</p>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+
+              <!-- Input do Canal -->
+              <form onsubmit="Actions.sendChannelMessage(event)" class="p-3 sm:p-4 border-t border-bip-border bg-bip-panel/40">
+                <div class="flex items-center gap-2 bg-bip-bg border border-bip-border focus-within:border-bip-sand rounded-2xl px-4 py-2.5 transition">
+                  <input id="channel-message-input" type="text" autocomplete="off"
+                    placeholder="Enviar mensagem em #${channel?.name || 'geral'}..."
+                    class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0" />
+                  <button type="submit"
+                    class="px-4 py-1.5 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-xs transition flex items-center gap-1.5 shrink-0">
+                    <span>Enviar</span>
+                    ${Assets.icon('send', 'w-3.5 h-3.5')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          `;
+        }
+
+        // --- VIEW: NOTIFICAÇÕES ---
+        if (nav === 'notifications') {
+          return `
+            <div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
+              <div class="max-w-2xl w-full mx-auto space-y-5">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h2 class="text-lg font-bold text-bip-text">Central de Notificações</h2>
+                    <p class="text-xs text-bip-muted mt-0.5">Conectada em tempo real via /ws/notifications</p>
+                  </div>
+                  ${state.notifications.some(n => !n.read) ? `
+                    <button onclick="Actions.markAllNotificationsRead()"
+                      class="px-3.5 py-2 rounded-xl bg-bip-elevated hover:bg-bip-hover border border-bip-border text-xs font-medium text-bip-sand transition">
+                      Marcar todas como lidas
+                    </button>
+                  ` : ''}
+                </div>
+
+                ${state.notifications.length === 0 ? `
+                  <div class="p-12 rounded-2xl bg-bip-elevated/40 border border-bip-border text-center">
+                    <p class="text-sm text-bip-muted">Você está em dia!</p>
+                  </div>
+                ` : `
+                  <div class="space-y-2.5">
+                    ${state.notifications.map(n => `
+                      <div class="flex items-start justify-between gap-4 p-4 rounded-2xl border transition ${
+                        n.read ? 'bg-bip-panel border-bip-border opacity-75' : 'bg-bip-elevated border-bip-sand/40'
+                      }">
+                        <div class="flex items-start gap-3">
+                          <span class="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${n.read ? 'bg-bip-subtle' : 'bg-bip-sand'}"></span>
+                          <div>
+                            <div class="text-xs font-bold text-bip-text">${n.title}</div>
+                            <p class="text-xs text-bip-muted mt-0.5">${n.body}</p>
+                            <span class="text-[10px] text-bip-subtle mt-1.5 inline-block">${n.timestamp}</span>
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          ${!n.read ? `
+                            <button onclick="Actions.markNotificationRead('${n.id}')" title="Marcar como lida"
+                              class="p-2 rounded-xl bg-bip-bg hover:text-bip-emerald text-bip-muted border border-bip-border transition">
+                              ${Assets.icon('check', 'w-3.5 h-3.5')}
+                            </button>
+                          ` : ''}
+                          <button onclick="Actions.deleteNotification('${n.id}')" title="Excluir"
+                            class="p-2 rounded-xl bg-bip-bg hover:text-bip-danger text-bip-muted border border-bip-border transition">
+                            ${Assets.icon('trash', 'w-3.5 h-3.5')}
+                          </button>
+                        </div>
+                      </div>
+                    `).join('')}
+                  </div>
+                `}
+              </div>
+            </div>
+          `;
+        }
+
+        // --- VIEW: CONFIGURAÇÕES & PERFIL ---
+        const user = state.session.user;
+        const { settings } = state;
+
+        return `
+          <div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
+            <div class="max-w-2xl w-full mx-auto space-y-6">
+              <div>
+                <h2 class="text-lg font-bold text-bip-text">Perfil &amp; Configurações</h2>
+                <p class="text-xs text-bip-muted mt-0.5">Gerencie sua identidade e preferências do aplicativo.</p>
+                </div>
+
+                <!-- Gerenciamento de Foto de Perfil -->
+                <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-4">
+                  <h3 class="text-sm font-bold text-bip-text">Foto de Perfil</h3>
+
+                  <div class="flex items-center gap-4">
+                    <div class="relative">
+                      ${user.avatarUrl ? `
+                        <img src="${api.baseUrl}${user.avatarUrl}" alt="Foto de perfil" class="w-20 h-20 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
+                      ` : `
+                        <div class="w-20 h-20 rounded-full bg-bip-elevated border border-bip-border flex items-center justify-center text-bip-muted text-xl font-semibold">
+                          ${(user.displayName || 'U').charAt(0).toUpperCase()}
+                        </div>
+                      `}
+                      <button onclick="document.getElementById('settings-avatar-input').click()"
+                        class="absolute bottom-0 right-0 ml-2 p-2 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-xs">
+                        ${Assets.icon('image', 'w-4 h-4')}
+                      </button>
+                    </div>
+                    <div>
+                      <div class="text-sm font-semibold text-bip-text">${user.displayName}</div>
+                      <div class="text-xs text-bip-muted">@${user.username}</div>
+                    </div>
+                  </div>
+
+                  ${store.state.pendingAvatar ? `
+                    <div class="p-4 rounded-2xl bg-bip-bg/30 border border-bip-border/50 space-y-3">
+                      <img src="${store.state.pendingAvatar}" alt="Pré-visualização" class="w-16 h-16 rounded-full object-cover border border-bip-border" />
+                      <div class="flex gap-2">
+                        <button onclick="Actions.confirmAvatarUpload()"
+                          class="flex-1 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                          Confirmar
+                        </button>
+                        <button onclick="Actions.cancelAvatarUpload()"
+                          class="flex-1 py-2 rounded-xl bg-bip-bg text-bip-muted text-xs font-semibold border border-bip-border hover:bg-bip-elevated transition">
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ` : user.avatarUrl ? `
+                    <div class="flex gap-2">
+                      <button onclick="document.getElementById('settings-avatar-input').click()"
+                        class="flex-1 py-2.5 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                        Alterar foto
+                      </button>
+                      <button onclick="Actions.removeAvatar()"
+                        class="flex-1 py-2.5 rounded-xl bg-bip-bg text-bip-danger text-xs font-semibold border border-bip-border hover:bg-bip-elevated transition">
+                        Remover foto
+                      </button>
+                    </div>
+                  ` : `
+                    <button onclick="document.getElementById('settings-avatar-input').click()"
+                      class="w-full py-2.5 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                      Adicionar foto
+                    </button>
+                  `}
+
+                  <div class="text-[10px] text-bip-muted text-center">
+                    Formatos aceitos: JPG, PNG, WebP • Limite: 2 MB
+                  </div>
+
+                  <input type="file" id="settings-avatar-input" accept="image/jpeg,image/png,image/webp" class="hidden"
+                    onchange="Actions.selectAvatarFile(event)" />
+                </div>
+
+                <!-- Formulário de Perfil -->
+              <form onsubmit="Actions.updateProfile(event)" class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-5">
+                <div class="flex items-center gap-4">
+                  ${user.avatarUrl ? `
+                    <img src="${api.baseUrl}${user.avatarUrl}" alt="Avatar" class="w-14 h-14 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
+                  ` : Components.avatar(user.displayName, user.avatarColor, user.status, 'lg')}
+                  <div>
+                    <h3 class="text-base font-bold text-bip-text">${user.displayName}</h3>
+                    <p class="text-xs text-bip-muted">@${user.username} • ${user.email}</p>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome de exibição</label>
+                    <input id="profile-display-name" type="text" value="${user.displayName}" required
+                      class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />
+                  </div>
+                  <div>
+                    <label class="block text-xs font-medium text-bip-muted mb-1.5">Status de presença</label>
+                    <select id="profile-status" class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand">
+                      <option value="online" ${user.status === 'online' ? 'selected' : ''}>🟢 Online</option>
+                      <option value="idle" ${user.status === 'idle' ? 'selected' : ''}>🟡 Ausente</option>
+                      <option value="offline" ${user.status === 'offline' ? 'selected' : ''}>⚪ Invisível</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label class="block text-xs font-medium text-bip-muted mb-1.5">Bio / Recado</label>
+                  <input id="profile-bio" type="text" value="${user.bio || ''}" maxlength="120"
+                    class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />
+                </div>
+
+                <div class="flex justify-end">
+                  <button type="submit" class="px-5 py-2.5 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg text-xs font-semibold transition">
+                    Salvar alterações
+                  </button>
+                </div>
+              </form>
+
+              <!-- Preferências do App -->
+              <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-4">
+                <h3 class="text-sm font-bold text-bip-text">Preferências de Comunicação</h3>
+
+                ${[
+                  { key: 'soundEnabled', title: 'Sons discretos de Bip', desc: 'Toca um efeito sonoro suave ao receber ou enviar bips.' },
+                  { key: 'desktopNotifications', title: 'Notificações do navegador', desc: 'Exibe alertas nativos quando a janela estiver em segundo plano.' },
+                  { key: 'compactMode', title: 'Modo compacto de mensagens', desc: 'Reduz o espaçamento vertical entre mensagens seguidas.' }
+                ].map(opt => `
+                  <div class="flex items-center justify-between py-2 border-b border-bip-border/60 last:border-none">
+                    <div>
+                      <div class="text-xs font-semibold text-bip-text">${opt.title}</div>
+                      <div class="text-[11px] text-bip-muted">${opt.desc}</div>
+                    </div>
+                    <button type="button" onclick="Actions.toggleSetting('${opt.key}')"
+                      class="w-11 h-6 rounded-full transition-colors p-0.5 ${settings[opt.key] ? 'bg-bip-sand' : 'bg-bip-bg border border-bip-border'}">
+                      <div class="w-5 h-5 rounded-full transition-transform ${settings[opt.key] ? 'translate-x-5 bg-bip-bg' : 'translate-x-0 bg-bip-muted'}"></div>
+                    </button>
+                  </div>
+                `).join('')}
+              </div>
+
+              <!-- Encerrar Sessão -->
+              <div class="p-5 rounded-2xl bg-bip-panel border border-bip-border flex items-center justify-between">
+                <div>
+                  <div class="text-xs font-semibold text-bip-text">Sessão ativa</div>
+                  <div class="text-[11px] text-bip-muted">Desconectar sua conta deste navegador</div>
+                </div>
+                <button onclick="AuthService.logout()"
+                  class="px-4 py-2 rounded-xl bg-bip-danger/15 hover:bg-bip-danger/25 text-bip-danger text-xs font-semibold transition">
+                  Sair da conta
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      },
+
+      renderProfileOverlay(state) {
+        if (!state.profileView) return '';
+
+        const currentUserId = state.session?.user?.id;
+        const isOwn = state.profileView === currentUserId;
+
+        const profileData = state.profileViewData;
+        const lookupUser = state.searchResults.find(u => u.id === state.profileView) ||
+                         state.friends.find(f => f.id === state.profileView) ||
+                         state.usersLookup[state.profileView] ||
+                         null;
+
+        const user = profileData || lookupUser || {
+          id: state.profileView,
+          username: 'desconhecido',
+          displayName: 'Usuário Desconhecido',
+          status: 'offline',
+          bio: '',
+          avatarColor: '#6E6960'
+        };
+
+        const displayName = user.displayName || user.display_name || user.username || 'Usuário Desconhecido';
+        const username = user.username || 'desconhecido';
+        const customStatus = user.customStatus || '';
+        const userStatus = user.status || 'offline';
+        const friendshipStatus = profileData?.friendshipStatus || (lookupUser?.friendshipStatus || 'none');
+        const friendshipId = profileData?.friendshipId || lookupUser?.friendshipId || null;
+
+        return `
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onclick="if (event.target.id === 'profile-backdrop') Actions.closeProfile()">
+            <div id="profile-backdrop" class="fixed inset-0"></div>
+            <div class="bg-bip-panel border border-bip-border rounded-3xl w-full max-w-md mx-4 shadow-2xl transform transition-all duration-200 animate-in fade-in zoom-in">
+              <div class="p-6 border-b border-bip-border flex items-center justify-between">
+                <h3 class="text-lg font-bold text-bip-text">${isOwn ? 'Seu Perfil' : 'Perfil do Usuário'}</h3>
+                <button onclick="Actions.closeProfile()" class="p-2 rounded-xl text-bip-muted hover:text-bip-text hover:bg-bip-elevated transition">
+                  ${Assets.icon('x', 'w-5 h-5')}
+                </button>
+              </div>
+
+              <div class="p-6 space-y-5">
+                ${user.bannerUrl ? `
+                  <div class="relative h-32 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50">
+                    <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-full object-cover" />
+                    ${isOwn ? `
+                      <div class="absolute top-2 right-2">
+                        <button onclick="event.stopPropagation(); Actions.uploadBanner(event)"
+                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
+                          ${Assets.icon('image', 'w-4 h-4')}
+                        </button>
+                        <button onclick="event.stopPropagation(); Actions.removeBanner()"
+                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
+                          ${Assets.icon('trash', 'w-4 h-4')}
+                        </button>
+                      </div>
+                    ` : ''}
+                  </div>
+                ` : isOwn ? `
+                  <div class="relative h-24 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50 flex items-center justify-center text-[11px] text-bip-muted">
+                    Sem banner
+                    <button onclick="event.stopPropagation(); Actions.uploadBanner(event)"
+                      class="absolute top-2 right-2 p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
+                      ${Assets.icon('image', 'w-4 h-4')}
+                    </button>
+                  </div>
+                ` : `
+                  <div class="h-24 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50"></div>
+                `}
+
+                <div class="relative -mt-12">
+                  <div class="flex justify-center">
+                    ${user.avatarUrl ? `
+                      <img src="${api.baseUrl}${user.avatarUrl}" alt="Avatar" class="w-20 h-20 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
+                    ` : Components.avatar(displayName, '#D2B48C', 'online', 'xl')}
+                  </div>
+                  ${isOwn ? `
+                    ${store.state.pendingAvatar ? `
+                      <div class="absolute bottom-0 right-0 ml-2 flex flex-col gap-1">
+                        <img src="${store.state.pendingAvatar}" alt="Prévia do avatar" class="w-10 h-10 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
+                        <div class="flex gap-1">
+                          <button onclick="event.stopPropagation(); Actions.confirmAvatarUpload()"
+                            class="p-1.5 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-[10px]">
+                            Salvar
+                          </button>
+                          <button onclick="event.stopPropagation(); Actions.cancelAvatarUpload()"
+                            class="p-1.5 rounded-full bg-bip-danger/15 text-bip-danger hover:bg-bip-danger hover:text-white transition shadow-lg text-[10px]">
+                            Cancelar
+                          </button>
+                        </div>
+                        <input type="file" id="profile-avatar-input" accept="image/*" class="hidden"
+                          onchange="Actions.selectAvatarFile(event)" />
+                      </div>
+                    ` : user.avatarUrl ? `
+                      <div class="absolute bottom-0 right-0 ml-2 flex flex-col gap-1">
+                        <button onclick="event.stopPropagation(); document.getElementById('profile-avatar-input').click()"
+                          class="p-2 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-xs">
+                          ${Assets.icon('image', 'w-4 h-4')}
+                        </button>
+                        <button onclick="event.stopPropagation(); Actions.removeAvatar()"
+                          class="p-2 rounded-full bg-bip-danger/15 text-bip-danger hover:bg-bip-danger hover:text-white transition shadow-lg text-xs">
+                          ${Assets.icon('trash', 'w-4 h-4')}
+                        </button>
+                        <input type="file" id="profile-avatar-input" accept="image/*" class="hidden"
+                          onchange="Actions.selectAvatarFile(event)" />
+                      </div>
+                    ` : ''}
+                  ` : ''}
+                </div>
+
+                <div class="mt-2 flex flex-col items-center gap-0.5">
+                  <div class="text-lg font-bold text-bip-text truncate max-w-xs mx-auto">${displayName}</div>
+                  <div class="text-sm text-bip-muted">@${username}</div>
+                  ${customStatus ? `<div class="text-xs text-bip-sand mt-1">${customStatus}</div>` : ''}
+                  <div class="flex items-center justify-center gap-2 mt-3">
+                    <span class="w-2 h-2 rounded-full ${userStatus === 'online' ? 'bg-bip-emerald' : 'bg-bip-muted'}"></span>
+                    <span class="text-xs text-bip-muted">${userStatus === 'online' ? 'Online' : userStatus === 'idle' ? 'Ausente' : 'Offline'}</span>
+                  </div>
+                </div>
+
+                ${!isOwn ? `
+                  <div class="space-y-2">
+                    ${friendshipStatus === 'none' ? `
+                      <button onclick="Actions.sendFriendRequest(${user.id}); Actions.closeProfile();"
+                        class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg">
+                        Adicionar como amigo
+                      </button>
+                    ` : friendshipStatus === 'pending_sent' ? `
+                      <button class="w-full py-3 rounded-xl bg-bip-bg text-bip-muted font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
+                        Solicitação enviada
+                      </button>
+                    ` : friendshipStatus === 'pending_received' ? `
+                      <div class="space-y-2">
+                        <button onclick="Actions.acceptFriendRequest(${friendshipId || ''}); Actions.closeProfile();"
+                          class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg">
+                          Aceitar solicitação
+                        </button>
+                        <button onclick="Actions.rejectFriendRequest(${friendshipId || ''}); Actions.closeProfile();"
+                          class="w-full py-3 rounded-xl bg-bip-bg text-bip-muted font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
+                          Recusar solicitação
+                        </button>
+                      </div>
+                    ` : friendshipStatus === 'accepted' ? `
+                      <button onclick="Actions.startDmWithUser(${user.id}); Actions.closeProfile();"
+                        class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg flex items-center justify-center gap-2">
+                        ${Assets.icon('chat', 'w-4 h-4')}
+                        Iniciar conversa
+                      </button>
+                      <button onclick="Actions.removeFriend(${user.id}); Actions.closeProfile();"
+                        class="w-full py-3 rounded-xl bg-bip-bg text-bip-danger font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
+                        Remover amizade
+                      </button>
+                    ` : ''}
+                  </div>
+                ` : ''}
+              </div>
+
+              ${isOwn ? `
+                <div class="p-4 rounded-xl bg-bip-bg/30 border border-bip-border/50 space-y-3">
+                  ${store.state.pendingBanner ? `
+                    <div class="relative group">
+                      <img src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-24 object-cover rounded-xl border border-bip-border" />
+                      <div class="flex gap-2 mt-2">
+                        <button onclick="event.stopPropagation(); Actions.confirmBannerUpload()"
+                          class="flex-1 py-2 rounded-xl bg-bip-sand text-bip-bg font-semibold text-xs hover:bg-bip-sandHover transition">
+                          Salvar banner
+                        </button>
+                        <button onclick="event.stopPropagation(); Actions.cancelBannerUpload()"
+                          class="flex-1 py-2 rounded-xl bg-bip-bg text-bip-muted border border-bip-border hover:bg-bip-elevated transition text-xs">
+                          Cancelar
+                        </button>
+                      </div>
+                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp" class="hidden"
+                        onchange="Actions.selectBannerFile(event)" />
+                    </div>
+                  ` : user.bannerUrl ? `
+                    <div class="relative group">
+                      <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-24 object-cover rounded-xl border border-bip-border/50" />
+                      <div class="absolute top-2 right-2 flex gap-1">
+                        <button onclick="event.stopPropagation(); document.getElementById('profile-banner-input').click()"
+                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
+                          ${Assets.icon('image', 'w-4 h-4')}
+                        </button>
+                        <button onclick="event.stopPropagation(); Actions.removeBanner()"
+                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
+                          ${Assets.icon('trash', 'w-4 h-4')}
+                        </button>
+                      </div>
+                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp" class="hidden"
+                        onchange="Actions.selectBannerFile(event)" />
+                    </div>
+                  ` : `
+                    <div class="relative h-24 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50 flex items-center justify-center text-[11px] text-bip-muted">
+                      Sem banner
+                      <div class="absolute top-2 right-2">
+                        <button onclick="event.stopPropagation(); document.getElementById('profile-banner-input').click()"
+                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
+                          ${Assets.icon('image', 'w-4 h-4')}
+                        </button>
+                      </div>
+                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp" class="hidden"
+                        onchange="Actions.selectBannerFile(event)" />
+                    </div>
+                  `}
+                </div>
+              ` : ''}
+            </div>
+          </div>
+        </div>
+        `;
+      }
+    };
+
+    // ============================================================================
+    // 11. RENDER LOOP PRINCIPAL
+    // ============================================================================
+    function renderApp(state) {
+      const app = document.getElementById('app');
+      if (!app) return;
+
+      // Estado de carregamento durante restauração de sessão
+      if (state.session && state.isLoading) {
+        app.innerHTML = `
+          <div class="min-h-screen w-full bg-bip-bg flex items-center justify-center">
+            <div class="text-center">
+              <div class="w-10 h-10 rounded-full border-4 border-bip-sand border-t-transparent animate-spin mx-auto mb-4"></div>
+              <p class="text-xs text-bip-muted">Carregando sua sessão...</p>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (!state.session) {
+        app.innerHTML = Views.renderAuth(state);
+        return;
+      }
+
+      // Não renderizar interface autenticada sem usuário válido
+      if (!state.session.user) {
+        app.innerHTML = Views.renderAuth(state);
+        return;
+      }
+
+      app.innerHTML = `
+        <div class="h-screen w-screen flex overflow-hidden bg-bip-bg relative">
+          <!-- Global Sidebar -->
+          ${Views.renderGlobalSidebar(state)}
+
+          <!-- Mobile Drawer Overlay -->
+          ${state.mobileDrawerOpen ? `
+            <div onclick="Actions.toggleMobileDrawer()" class="fixed inset-0 bg-black/60 z-20 md:hidden"></div>
+          ` : ''}
+
+          <!-- Context Sidebar (Fixa no desktop/tablet, drawer no mobile) -->
+          <aside class="${
+            state.mobileDrawerOpen ? 'translate-x-0 fixed inset-y-0 left-[72px] z-30' : '-translate-x-full md:translate-x-0 hidden md:flex'
+          } w-64 lg:w-72 bg-bip-panel border-r border-bip-border flex-col shrink-0 transition-transform duration-200">
+            ${Views.renderContextSidebar(state)}
+          </aside>
+
+          <!-- Main Content -->
+          <main class="flex-1 flex flex-col bg-bip-bg min-w-0 h-full overflow-hidden">
+            <!-- Barra mobile rápida quando a context sidebar estiver fechada -->
+            <div class="md:hidden flex items-center justify-between px-4 py-2.5 bg-bip-panel border-b border-bip-border shrink-0">
+              <button onclick="Actions.toggleMobileDrawer()" class="flex items-center gap-2 text-xs font-semibold text-bip-sand">
+                ${Assets.icon('menu', 'w-4 h-4')}
+                <span>Menu &amp; Conversas</span>
+              </button>
+              <span class="text-[11px] text-bip-muted">Bip Chat</span>
+            </div>
+
+            ${Views.renderMainContent(state)}
+          </main>
+        </div>
+        ${Views.renderProfileOverlay(state)}
+      `;
+    }
+
+    // Fechar modal ao clicar fora
+    document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-backdrop') {
+        ModalManager.close();
+      }
+    });
+
+    // Inicializar reatividade
+    store.subscribe(renderApp);
+    window.onload = async () => {
+      if (store.state.session) {
+        store.setState({ isLoading: true });
+        renderApp(store.state);
+        try {
+          await AuthService.loadProfile();
+          await AuthService.loadDashboardData();
+          store.setState({ isLoading: false });
+          wsClient.connectNotifications();
+        } catch (e) {
+          console.error('[window.onload session restore]', e);
+          // Limpar sessão completamente se a restauração falhar
+          store.setState({ session: null, isLoading: false });
+          renderApp(store.state);
+          ToastManager.show('Sessão expirada. Faça login novamente.', 'info');
+        }
+      } else {
+        renderApp(store.state);
+      }
+    };
+  </script>
+</body>
+</html>
