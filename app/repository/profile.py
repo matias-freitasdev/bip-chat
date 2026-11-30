@@ -54,6 +54,22 @@ class ProfileRepository:
         await self.session.refresh(user)
         return user
 
+    async def update_frame_id(self, user: UserDB, frame_id: str | None) -> UserDB:
+        user.frame_id = frame_id
+        self.session.add(user)
+        await self.session.flush()
+        await self.session.commit()
+        await self.session.refresh(user)
+        return user
+
+    async def update_profile_color(self, user: UserDB, profile_color: str | None) -> UserDB:
+        user.profile_color = profile_color
+        self.session.add(user)
+        await self.session.flush()
+        await self.session.commit()
+        await self.session.refresh(user)
+        return user
+
     async def update_password(self, user: UserDB, hash_password: str) -> UserDB:
         user.hash_password = hash_password
         self.session.add(user)

@@ -25,6 +25,8 @@ class UserRead(BaseModel):
     custom_status: Optional[str] = None
     avatar_url: Optional[str] = None
     banner_url: Optional[str] = None
+    frame_id: Optional[str] = None
+    profile_color: Optional[str] = None
     created_at: Optional[datetime] = None
 
 

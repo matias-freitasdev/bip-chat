@@ -8,8 +8,53 @@ from app.models.user import User as UserDB
 from app.repository.friendship import FriendshipRepository
 from app.repository.profile import ProfileRepository
 from app.repository.user import UserRepository
-from app.schemas.profile import ProfileRead, ProfileUpdate, PasswordChange
+from app.schemas.profile import (
+    ProfileRead,
+    ProfileUpdate,
+    PasswordChange,
+    ProfileColorRequest,
+    ProfileColorResponse,
+)
 from app.utils.upload import remove_file, save_avatar, save_banner
+
+
+# Catálogo de molduras permitidas. Identificadores válidos são validados
+# no backend para evitar que o cliente envie valores arbitrários.
+ALLOWED_FRAMES: dict[str, dict[str, str]] = {
+    "dinosaur": {
+        "name": "Dinossauro",
+        "description": "Moldura simpática com pontas verdes ao redor do avatar.",
+    },
+    None: {
+        "name": "Nenhuma",
+        "description": "Avatar sem moldura.",
+    },
+}
+
+# Catálogo de cores predefinidas para o perfil.
+ALLOWED_COLOR_PRESETS: dict[str, str] = {
+    "#3B7A57": "Verde Bip",
+    "#3498db": "Azul",
+    "#9b59b6": "Roxo",
+    "#e74c3c": "Vermelho",
+    "#f39c12": "Laranja",
+    "#2c3e50": "Cinza Escuro",
+}
+
+DEFAULT_PROFILE_COLOR = "#3B7A57"
+
+
+def is_valid_color(profile_color: str | None) -> bool:
+    """Retorna True se a cor é None (padrão) ou um código hexadecimal válido."""
+    if profile_color is None:
+        return True
+    import re
+    return bool(re.match(r"^#[0-9A-Fa-f]{6}$", profile_color))
+
+
+def is_valid_frame(frame_id: str | None) -> bool:
+    """Retorna True se o identificador da moldura pertence ao catálogo permitido."""
+    return frame_id is None or frame_id in ALLOWED_FRAMES
 
 
 class ProfileService:
@@ -66,6 +111,8 @@ class ProfileService:
             custom_status=user.custom_status,
             avatar_url=user.avatar_url,
             banner_url=user.banner_url,
+            frame_id=user.frame_id,
+            profile_color=user.profile_color,
             created_at=created_at_str,
             is_friend=False,
             friendship_status="none" if not is_own else "own",
@@ -195,6 +242,77 @@ class ProfileService:
             remove_file(user.banner_url)
 
         await self.profile_repo.update_banner_url(user, None)
+
+    # ------------------------------------------------------------------
+    # Molduras de perfil
+    # ------------------------------------------------------------------
+
+    async def apply_frame(
+        self,
+        current_user_id: int,
+        frame_id: str | None,
+    ) -> dict:
+        """Aplicar (ou remover) uma moldura de perfil do usuário autenticado.
+
+        O identificador da moldura é validado contra o catálogo permitido
+        antes de ser persistido. Valores arbitrários são rejeitados.
+        """
+        if not is_valid_frame(frame_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Identificador de moldura inválido.",
+            )
+
+        user = await self.profile_repo.get_by_id(current_user_id)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Usuário não encontrado",
+            )
+
+        await self.profile_repo.update_frame_id(user, frame_id)
+
+        frame_info = ALLOWED_FRAMES.get(frame_id, ALLOWED_FRAMES[None])
+        return {"frame_id": frame_id, "frame_name": frame_info["name"]}
+
+    async def remove_frame(self, current_user_id: int) -> dict:
+        """Remover a moldura de perfil do usuário autenticado."""
+        return await self.apply_frame(current_user_id, None)
+
+    # ------------------------------------------------------------------
+    # Cor de perfil
+    # ------------------------------------------------------------------
+
+    async def apply_profile_color(
+        self,
+        current_user_id: int,
+        profile_color: str | None,
+    ) -> ProfileColorResponse:
+        """Aplicar ou remover a cor do perfil do usuário autenticado.
+
+        A cor é validada como código hexadecimal (#RRGGBB) antes de ser
+        persistida. Valores arbitrários são rejeitados.
+        """
+        if not is_valid_color(profile_color):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cor inválida. Use o formato hexadecimal (ex: #3B7A57).",
+            )
+
+        user = await self.profile_repo.get_by_id(current_user_id)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Usuário não encontrado",
+            )
+
+        await self.profile_repo.update_profile_color(user, profile_color)
+
+        return ProfileColorResponse(profile_color=profile_color)
+
+    async def remove_profile_color(self, current_user_id: int) -> ProfileColorResponse:
+        """Restaurar a cor padrão do perfil do usuário autenticado."""
+        return await self.apply_profile_color(current_user_id, None)
 
     # ------------------------------------------------------------------
     # Alteração de senha

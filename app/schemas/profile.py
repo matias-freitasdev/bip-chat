@@ -12,6 +12,8 @@ class ProfileRead(BaseModel):
     custom_status: Optional[str] = None
     avatar_url: Optional[str] = None
     banner_url: Optional[str] = None
+    frame_id: Optional[str] = None
+    profile_color: Optional[str] = None
     created_at: Optional[str] = None
     is_friend: bool = False
     friendship_status: Optional[str] = None
@@ -40,3 +42,13 @@ class AvatarUploadResponse(BaseModel):
 class BannerUploadResponse(BaseModel):
     """Resposta de upload de banner."""
     banner_url: str
+
+
+class ProfileColorRequest(BaseModel):
+    """Requisição de atualização de cor do perfil."""
+    profile_color: str | None = None
+
+
+class ProfileColorResponse(BaseModel):
+    """Resposta de atualização de cor do perfil."""
+    profile_color: str | None

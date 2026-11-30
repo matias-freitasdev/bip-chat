@@ -18,6 +18,8 @@ class User(SQLModel, table=True):
     custom_status: str | None = Field(default=None, max_length=100)
     avatar_url: str | None = Field(default=None, max_length=500)
     banner_url: str | None = Field(default=None, max_length=500)
+    frame_id: str | None = Field(default=None, max_length=50)
+    profile_color: str | None = Field(default=None, max_length=7)
 
     # Versionamento de senha para invalidação de JWTs
     password_version: int = Field(default=0)

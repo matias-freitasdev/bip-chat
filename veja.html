@@ -331,7 +331,9 @@
           pendingBannerFile: null,
           pendingBannerIsVideo: null,
           replyingTo: null,
-          typingUsers: {}
+          typingUsers: {},
+          pendingFrame: null,
+          pendingProfileColor: null
         };
       }
 
@@ -373,7 +375,7 @@
     const publicProfileChannel = new BroadcastChannel('bip_chat_public_profile');
 
     publicProfileChannel.onmessage = (event) => {
-      const { type, userId, avatarUrl, bannerUrl, bannerIsVideo } = event.data || {};
+      const { type, userId, avatarUrl, bannerUrl, bannerIsVideo, frameId } = event.data || {};
       if (!userId || !type) return;
 
       if (type === 'avatar_updated' && avatarUrl !== undefined) {
@@ -445,6 +447,78 @@
             session: {
               ...store.state.session,
               user: { ...store.state.session.user, bannerUrl: null, bannerIsVideo: null }
+            }
+          });
+        }
+      }
+
+      if (type === 'frame_updated' && frameId !== undefined) {
+        const usersLookup = { ...store.state.usersLookup };
+        if (usersLookup[userId]) {
+          usersLookup[userId] = { ...usersLookup[userId], frameId };
+        }
+        store.setState({ usersLookup });
+
+        const currentUserId = store.state.session?.user?.id;
+        if (currentUserId === userId && store.state.session?.user) {
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: { ...store.state.session.user, frameId }
+            }
+          });
+        }
+      }
+
+      if (type === 'frame_removed') {
+        const usersLookup = { ...store.state.usersLookup };
+        if (usersLookup[userId]) {
+          usersLookup[userId] = { ...usersLookup[userId], frameId: null };
+        }
+        store.setState({ usersLookup });
+
+        const currentUserId = store.state.session?.user?.id;
+        if (currentUserId === userId && store.state.session?.user) {
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: { ...store.state.session.user, frameId: null }
+            }
+          });
+        }
+      }
+
+      if (type === 'color_updated' && profileColor !== undefined) {
+        const usersLookup = { ...store.state.usersLookup };
+        if (usersLookup[userId]) {
+          usersLookup[userId] = { ...usersLookup[userId], profileColor };
+        }
+        store.setState({ usersLookup });
+
+        const currentUserId = store.state.session?.user?.id;
+        if (currentUserId === userId && store.state.session?.user) {
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: { ...store.state.session.user, profileColor }
+            }
+          });
+        }
+      }
+
+      if (type === 'color_removed') {
+        const usersLookup = { ...store.state.usersLookup };
+        if (usersLookup[userId]) {
+          usersLookup[userId] = { ...usersLookup[userId], profileColor: null };
+        }
+        store.setState({ usersLookup });
+
+        const currentUserId = store.state.session?.user?.id;
+        if (currentUserId === userId && store.state.session?.user) {
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: { ...store.state.session.user, profileColor: null }
             }
           });
         }
@@ -534,6 +608,7 @@
                         ? sender.displayName || sender.username
                         : 'Usuário',
                 senderAvatar: sender ? sender.avatarUrl : null,
+                senderFrameId: sender ? sender.frameId : (m.sender_frame_id ?? null),
                 content: m.content,
                 timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
                 type: 'text',
@@ -861,7 +936,10 @@
                 bio: userData.bio || '',
                 avatarColor: '#D2B48C',
                 avatarUrl: userData.avatar_url,
-                bannerUrl: userData.banner_url || null
+                bannerUrl: userData.banner_url || null,
+                bannerIsVideo: userData.banner_url ? ['mp4', 'webm'].includes(userData.banner_url.split('.').pop().toLowerCase()) : null,
+                frameId: userData.frame_id || null,
+                profileColor: userData.profile_color || null
               }
             }
           });
@@ -888,7 +966,10 @@
               bio: u.bio || '',
               avatarColor: u.avatar_color || '#D2B48C',
               avatarUrl: u.avatar_url,
-              bannerUrl: u.banner_url
+              bannerUrl: u.banner_url,
+              bannerIsVideo: u.banner_url ? ['mp4', 'webm'].includes(u.banner_url.split('.').pop().toLowerCase()) : null,
+              frameId: u.frame_id || null,
+              profileColor: u.profile_color || null
             };
           });
           store.setState({ usersLookup });
@@ -908,7 +989,9 @@
               avatarColor: u.avatarColor || '#D2B48C',
               avatarUrl: u.avatarUrl,
               bannerUrl: u.bannerUrl || null,
-              bannerIsVideo: u.bannerUrl ? ['mp4', 'webm'].includes(u.bannerUrl.split('.').pop().toLowerCase()) : null
+              bannerIsVideo: u.bannerUrl ? ['mp4', 'webm'].includes(u.bannerUrl.split('.').pop().toLowerCase()) : null,
+              frameId: u.frameId || null,
+              profileColor: u.profileColor || null
             };
           }
           return {
@@ -917,7 +1000,8 @@
             displayName: 'Usuário Desconhecido',
             status: 'offline',
             bio: '',
-            avatarColor: '#6E6960'
+            avatarColor: '#6E6960',
+            profileColor: null
           };
         };
 
@@ -1101,6 +1185,8 @@
             avatarUrl: profile.avatar_url,
             bannerUrl: profile.banner_url,
             bannerIsVideo: profile.banner_url ? ['mp4', 'webm'].includes(profile.banner_url.split('.').pop().toLowerCase()) : null,
+            frameId: profile.frame_id || null,
+            profileColor: profile.profile_color || null,
             createdAt: profile.created_at,
             isFriend: profile.is_friend || false,
             friendshipStatus: profile.friendship_status || 'none'
@@ -1199,7 +1285,7 @@
               ` : friends.map(f => `
                 <button onclick="Actions.startDmWithUser('${f.id}')" class="w-full flex items-center justify-between p-3 rounded-xl bg-bip-elevated hover:bg-bip-hover border border-bip-border transition text-left">
                   <div class="flex items-center gap-3">
-                    ${f.avatarUrl ? `<img src="${api.baseUrl}${f.avatarUrl}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" />` : Components.avatar(f.displayName, f.avatarColor, f.status, 'sm')}
+                    ${Components.avatarWithFrame(f, 'sm')}
                     <div>
                       <div class="text-sm font-medium text-bip-text">${f.displayName}</div>
                       <div class="text-xs text-bip-muted">@${f.username}</div>
@@ -1345,7 +1431,7 @@
                   return `
                     <div class="flex items-center justify-between p-2.5 rounded-xl bg-bip-elevated border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile('${m.id}')">
                       <div class="flex items-center gap-2.5 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
-                        ${m.avatarUrl ? `<img src="${api.baseUrl}${m.avatarUrl}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" />` : Components.avatar(m.displayName, m.avatarColor, m.status, 'sm')}
+                        ${Components.avatarWithFrame(m, 'sm')}
                         <div class="truncate">
                           <div class="text-xs font-semibold text-bip-text truncate">${m.displayName}</div>
                           <div class="text-[11px] text-bip-muted truncate">@${m.username}</div>
@@ -1437,6 +1523,8 @@
               bannerUrl: profile.bannerUrl || null,
               bannerIsVideo: profile.bannerUrl ? ['mp4', 'webm'].includes(profile.bannerUrl.split('.').pop().toLowerCase()) : null,
               customStatus: profile.customStatus || '',
+              frameId: profile.frameId || null,
+              profileColor: profile.profileColor || null,
               friendshipId: friendship.friendship_id || null
             } });
             // Atualizar usersLookup para refletir os dados mais recentes do usuário
@@ -1450,7 +1538,9 @@
               avatarColor: '#D2B48C',
               avatarUrl: profile.avatarUrl || null,
               bannerUrl: profile.bannerUrl || null,
-              bannerIsVideo: profile.bannerUrl ? ['mp4', 'webm'].includes(profile.bannerUrl.split('.').pop().toLowerCase()) : null
+              bannerIsVideo: profile.bannerUrl ? ['mp4', 'webm'].includes(profile.bannerUrl.split('.').pop().toLowerCase()) : null,
+              frameId: profile.frameId || null,
+              profileColor: profile.profileColor || null
             };
             store.setState({ usersLookup });
           }
@@ -1519,6 +1609,7 @@
               senderId: m.sender_id,
               senderName: m.sender_id === currentUserId ? 'Você' : (sender ? (sender.displayName || sender.username) : 'Usuário'),
               senderAvatar: sender ? sender.avatarUrl : null,
+              senderFrameId: sender ? sender.frameId : null,
               content: m.content,
               timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
               type: 'text',
@@ -1706,6 +1797,7 @@
             senderId: created.sender_id,
             senderName: created.sender_id === currentUserId ? 'Você' : 'Usuário',
             senderAvatar: currentUser ? currentUser.avatarUrl : null,
+            senderFrameId: currentUser ? currentUser.frameId : null,
             content: created.content,
             timestamp: new Date(created.created_at).toTimeString().slice(0, 5),
             type: 'text',
@@ -1906,6 +1998,7 @@
             senderId: created.sender_id,
             senderName: created.sender_id === currentUserId ? 'Você' : (sender ? (sender.displayName || sender.username) : 'Usuário'),
             senderAvatar: sender ? sender.avatarUrl : null,
+            senderFrameId: sender ? sender.frameId : null,
             content: created.content,
             timestamp: new Date(created.created_at).toTimeString().slice(0, 5),
             type: 'text',
@@ -2567,7 +2660,267 @@
             store.setState({ isLoading: false });
             ToastManager.show('Não foi possível remover o banner. Tente novamente.', 'error');
           });
+      },
 
+      applyFrame(frameId) {
+        store.setState({ isLoading: true, pendingFrame: frameId });
+
+        fetch(`${api.baseUrl}/profile/me/frame`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          },
+          body: JSON.stringify({ frame_id: frameId })
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false, pendingFrame: null });
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao aplicar moldura' }));
+              ToastManager.show(err.detail || 'Erro ao aplicar moldura', 'error');
+              return;
+            }
+
+            const data = await response.json();
+            const currentUserId = store.state.session.user.id;
+            store.setState({
+              session: {
+                ...store.state.session,
+                user: {
+                  ...store.state.session.user,
+                  frameId: data.frame_id
+                }
+              }
+            });
+            const usersLookup = { ...store.state.usersLookup };
+            if (usersLookup[currentUserId]) {
+              usersLookup[currentUserId] = { ...usersLookup[currentUserId], frameId: data.frame_id };
+            }
+            store.setState({ usersLookup });
+            publicProfileChannel.postMessage({
+              type: 'frame_updated',
+              userId: currentUserId,
+              frameId: data.frame_id
+            });
+            ToastManager.show(data.frame_name ? `Moldura "${data.frame_name}" aplicada!` : 'Moldura aplicada!', 'success');
+          })
+          .catch((error) => {
+            console.error('[applyFrame]', error);
+            store.setState({ isLoading: false, pendingFrame: null });
+            ToastManager.show('Não foi possível aplicar a moldura. Tente novamente.', 'error');
+          });
+      },
+
+      removeFrame() {
+        store.setState({ isLoading: true });
+
+        fetch(`${api.baseUrl}/profile/me/frame`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          }
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false });
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao remover moldura' }));
+              ToastManager.show(err.detail || 'Erro ao remover moldura', 'error');
+              return;
+            }
+
+            const currentUserId = store.state.session.user.id;
+            store.setState({
+              session: {
+                ...store.state.session,
+                user: {
+                  ...store.state.session.user,
+                  frameId: null
+                }
+              }
+            });
+            const usersLookup = { ...store.state.usersLookup };
+            if (usersLookup[currentUserId]) {
+              usersLookup[currentUserId] = { ...usersLookup[currentUserId], frameId: null };
+            }
+            store.setState({ usersLookup });
+            publicProfileChannel.postMessage({
+              type: 'frame_removed',
+              userId: currentUserId,
+              frameId: null
+            });
+            ToastManager.show('Moldura removida com sucesso.', 'info');
+          })
+          .catch((error) => {
+            console.error('[removeFrame]', error);
+            store.setState({ isLoading: false });
+            ToastManager.show('Não foi possível remover a moldura. Tente novamente.', 'error');
+          });
+      },
+
+      selectFrame(frameId) {
+        store.setState({ pendingFrame: frameId });
+        // Preview is handled by the button state; apply on click
+        this.applyFrame(frameId);
+      },
+
+      selectProfileColor(color) {
+        store.setState({ pendingProfileColor: color });
+        const preview = document.getElementById('color-preview-card');
+        const hexInput = document.getElementById('profile-color-hex');
+        const picker = document.getElementById('profile-color-picker');
+        if (preview) preview.style.backgroundColor = color;
+        if (hexInput) hexInput.value = color;
+        if (picker) picker.value = color;
+      },
+
+      applyProfileColor() {
+        const color = store.state.pendingProfileColor || document.getElementById('profile-color-hex')?.value;
+        if (!color) return;
+
+        const hexRegex = /^#[0-9A-Fa-f]{6}$/;
+        if (!hexRegex.test(color)) {
+          ToastManager.show('Cor inválida. Use o formato hexadecimal (ex: #3B7A57).', 'error');
+          return;
+        }
+
+        store.setState({ isLoading: true });
+
+        fetch(`${api.baseUrl}/profile/me/color`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          },
+          body: JSON.stringify({ profile_color: color })
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false });
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao salvar cor' }));
+              ToastManager.show(err.detail || 'Erro ao salvar cor', 'error');
+              return;
+            }
+
+            const data = await response.json();
+            const currentUserId = store.state.session.user.id;
+            store.setState({
+              session: {
+                ...store.state.session,
+                user: {
+                  ...store.state.session.user,
+                  profileColor: data.profile_color
+                }
+              }
+            });
+            const usersLookup = { ...store.state.usersLookup };
+            if (usersLookup[currentUserId]) {
+              usersLookup[currentUserId] = { ...usersLookup[currentUserId], profileColor: data.profile_color };
+            }
+            store.setState({ usersLookup });
+            publicProfileChannel.postMessage({
+              type: 'color_updated',
+              userId: currentUserId,
+              profileColor: data.profile_color
+            });
+            ToastManager.show('Cor do perfil atualizada com sucesso!', 'success');
+          })
+          .catch((error) => {
+            console.error('[applyProfileColor]', error);
+            store.setState({ isLoading: false });
+            ToastManager.show('Não foi possível salvar a cor. Tente novamente.', 'error');
+          });
+      },
+
+      restoreProfileColor() {
+        store.setState({ pendingProfileColor: null });
+
+        fetch(`${api.baseUrl}/profile/me/color`, {
+          method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          }
+        })
+          .then(async (response) => {
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao restaurar cor' }));
+              ToastManager.show(err.detail || 'Erro ao restaurar cor', 'error');
+              return;
+            }
+
+            const currentUserId = store.state.session.user.id;
+            store.setState({
+              session: {
+                ...store.state.session,
+                user: {
+                  ...store.state.session.user,
+                  profileColor: null
+                }
+              }
+            });
+            const usersLookup = { ...store.state.usersLookup };
+            if (usersLookup[currentUserId]) {
+              usersLookup[currentUserId] = { ...usersLookup[currentUserId], profileColor: null };
+            }
+            store.setState({ usersLookup });
+            publicProfileChannel.postMessage({
+              type: 'color_removed',
+              userId: currentUserId,
+              profileColor: null
+            });
+            ToastManager.show('Cor do perfil restaurada ao padrão.', 'info');
+          })
+          .catch((error) => {
+            console.error('[restoreProfileColor]', error);
+            ToastManager.show('Não foi possível restaurar a cor. Tente novamente.', 'error');
+          });
+      },
+
+      changePassword(event) {
+        event.preventDefault();
+        const currentPassword = document.getElementById('password-current')?.value;
+        const newPassword = document.getElementById('password-new')?.value;
+
+        if (!currentPassword || !newPassword) {
+          ToastManager.show('Preencha todos os campos.', 'error');
+          return;
+        }
+
+        if (newPassword.length < 6) {
+          ToastManager.show('A nova senha deve ter pelo menos 6 caracteres.', 'error');
+          return;
+        }
+
+        store.setState({ isLoading: true });
+
+        fetch(`${api.baseUrl}/profile/me/password`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${store.state.session.accessToken}`
+          },
+          body: JSON.stringify({ current_password: currentPassword, new_password: newPassword })
+        })
+          .then(async (response) => {
+            store.setState({ isLoading: false });
+
+            if (!response.ok) {
+              const err = await response.json().catch(() => ({ detail: 'Erro ao alterar senha' }));
+              ToastManager.show(err.detail || 'Erro ao alterar senha', 'error');
+              return;
+            }
+
+            document.getElementById('password-current').value = '';
+            document.getElementById('password-new').value = '';
+            ToastManager.show('Senha alterada com sucesso!', 'success');
+          })
+          .catch((error) => {
+            console.error('[changePassword]', error);
+            store.setState({ isLoading: false });
+            ToastManager.show('Não foi possível alterar a senha. Tente novamente.', 'error');
+          });
       },
       removeAvatar() {
         store.setState({ isLoading: true });
@@ -2877,6 +3230,48 @@
         `;
       },
 
+      avatarWithFrame(user, size = 'md') {
+        if (!user) return Components.avatar('?', '#D2B48C', null, size);
+
+        const frameId = user.frame_id || user.frameId || null;
+        const sizeCls = size === 'sm' ? 'w-8 h-8' : size === 'lg' ? 'w-14 h-14' : 'w-10 h-10';
+
+        const avatarHtml = user.avatarUrl
+          ? `<img src="${api.baseUrl}${user.avatarUrl}" alt="Avatar" class="${sizeCls} rounded-full object-cover border border-bip-border relative z-0" />`
+          : Components.avatar(user.displayName || '?', user.avatarColor || '#D2B48C', null, size);
+
+        if (!frameId) return avatarHtml;
+
+        const frameSize = size === 'sm' ? 36 : size === 'lg' ? 60 : 44;
+        const radius = frameSize / 2;
+        const spikeColor = '#4CAF50';
+
+        let frameSvg = '';
+        if (frameId === 'dinosaur') {
+          frameSvg = `
+            <svg width="${frameSize}" height="${frameSize}" viewBox="0 0 ${frameSize} ${frameSize}"
+                 class="absolute inset-0 z-20 pointer-events-none" overflow="visible">
+              <path d="M ${radius*0.25} ${radius*0.15} L ${radius*0.35} ${radius*0.35} L ${radius*0.45} ${radius*0.15}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius*0.55} ${radius*0.1} L ${radius*0.65} ${radius*0.3} L ${radius*0.75} ${radius*0.1}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius*0.85} ${radius*0.2} L ${radius*0.95} ${radius*0.4} L ${radius*1.0} ${radius*0.2}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius*0.95} ${radius*0.6} L ${radius*1.0} ${radius*0.8} L ${radius*0.95} ${radius*1.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius*0.75} ${radius*0.9} L ${radius*0.65} ${radius*1.1} L ${radius*0.55} ${radius*0.9}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius*0.45} ${radius*1.0} L ${radius*0.35} ${radius*1.2} L ${radius*0.25} ${radius*1.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius*0.15} ${radius*0.8} L ${radius*0.05} ${radius*0.6} L ${radius*0.0} ${radius*0.4}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius*0.1} ${radius*0.4} L ${radius*0.2} ${radius*0.2} L ${radius*0.1} ${radius*0.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <circle cx="${radius}" cy="${radius}" r="${radius - 2}" fill="none" stroke="${spikeColor}" stroke-width="1.5" opacity="0.5"/>
+            </svg>
+          `;
+        }
+
+        return `
+          <div class="relative inline-block">
+            ${avatarHtml}
+            ${frameSvg}
+          </div>
+        `;
+      },
+
       emptyConversationState() {
         const firstConv = store.state.conversations[0];
         return `
@@ -3087,6 +3482,7 @@
           { id: 'friends', label: 'Amigos', icon: 'users', badge: pendingFriends },
           { id: 'groups', label: 'Grupos', icon: 'groups', badge: pendingInvites },
           { id: 'notifications', label: 'Notificações', icon: 'bell', badge: unreadNotifs },
+          { id: 'profile', label: 'Meu Perfil', icon: 'user', badge: 0 },
           { id: 'settings', label: 'Configurações', icon: 'settings', badge: 0 }
         ];
 
@@ -3124,11 +3520,9 @@
 
             <!-- Perfil & Logout rápido no rodapé -->
             <div class="flex flex-col items-center gap-3">
-              <button onclick="Actions.setNav('settings')" title="${user.displayName} (@${user.username})"
+              <button onclick="Actions.setNav('profile')" title="${user.displayName} (@${user.username})"
                 class="relative rounded-full p-0.5 border border-transparent hover:border-bip-sand transition">
-                ${user.avatarUrl ? `
-                  <img src="${api.baseUrl}${user.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border-2 border-bip-panel bg-bip-panel" />
-                ` : Components.avatar(user.displayName, user.avatarColor, user.status, 'md')}
+                ${Components.avatarWithFrame(user, 'md')}
               </button>
               <button onclick="AuthService.logout()" title="Sair da conta"
                 class="w-9 h-9 rounded-xl flex items-center justify-center text-bip-muted hover:text-bip-danger hover:bg-bip-elevated transition">
@@ -3191,7 +3585,7 @@
                           ? 'bg-bip-elevated border border-bip-border shadow-xs'
                           : 'hover:bg-bip-hover/60 border border-transparent'
                       }">
-                      ${conv.participant.avatarUrl ? `<img src="${api.baseUrl}${conv.participant.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(conv.participant.displayName, conv.participant.avatarColor, conv.participant.status, 'md')}
+                      ${Components.avatarWithFrame(conv.participant, 'md')}
                       <div class="flex-1 min-w-0">
                         <div class="flex items-center justify-between gap-1">
                           <span class="text-xs font-semibold text-bip-text truncate">${conv.participant.displayName}</span>
@@ -3379,6 +3773,46 @@
           `;
         }
 
+        if (nav === 'profile') {
+          return `
+            <div class="flex flex-col h-full p-4">
+              <h2 class="font-bold text-sm tracking-tight text-bip-text">Meu Perfil</h2>
+              <p class="text-xs text-bip-muted mt-1">Foto, banner, cor e moldura do seu perfil.</p>
+            </div>
+          `;
+        }
+
+        if (nav === 'settings') {
+          return `
+            <div class="flex flex-col h-full p-4">
+              <h2 class="font-bold text-sm tracking-tight text-bip-text">Configurações</h2>
+              <p class="text-xs text-bip-muted mt-1">Senha, notificações e preferências da conta.</p>
+              <div class="mt-4 p-3.5 rounded-xl bg-bip-bg border border-bip-border space-y-2">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-semibold text-bip-text">Sons do Bip</div>
+                    <div class="text-[10px] text-bip-muted">Efeitos sonoros ao receber mensagens</div>
+                  </div>
+                  <button onclick="Actions.toggleSetting('soundEnabled')"
+                    class="w-11 h-6 rounded-full transition-colors p-0.5 ${store.state.settings.soundEnabled ? 'bg-bip-sand' : 'bg-bip-bg border border-bip-border'}">
+                    <div class="w-5 h-5 rounded-full transition-transform ${store.state.settings.soundEnabled ? 'translate-x-5 bg-bip-bg' : 'translate-x-0 bg-bip-muted'}"></div>
+                  </button>
+                </div>
+                <div class="flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-semibold text-bip-text">Notificações Desktop</div>
+                    <div class="text-[10px] text-bip-muted">Alertas quando a janela estiver em segundo plano</div>
+                  </div>
+                  <button onclick="Actions.toggleSetting('desktopNotifications')"
+                    class="w-11 h-6 rounded-full transition-colors p-0.5 ${store.state.settings.desktopNotifications ? 'bg-bip-sand' : 'bg-bip-bg border border-bip-border'}">
+                    <div class="w-5 h-5 rounded-full transition-transform ${store.state.settings.desktopNotifications ? 'translate-x-5 bg-bip-bg' : 'translate-x-0 bg-bip-muted'}"></div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
         return `
           <div class="flex flex-col h-full p-4">
             <h2 class="font-bold text-sm tracking-tight text-bip-text">Preferências</h2>
@@ -3412,7 +3846,7 @@
                   <button onclick="Actions.toggleMobileDrawer()" class="md:hidden p-2 -ml-2 rounded-lg text-bip-muted hover:text-bip-text">
                     ${Assets.icon('menu', 'w-5 h-5')}
                   </button>
-                  ${conv.participant.avatarUrl ? `<img src="${api.baseUrl}${conv.participant.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(conv.participant.displayName, conv.participant.avatarColor, conv.participant.status, 'md')}
+                  ${Components.avatarWithFrame(conv.participant, 'md')}
                   <div class="min-w-0">
                     <h2 class="text-sm font-bold text-bip-text truncate" onclick="Actions.viewProfile('${conv.participant.id}')">${conv.participant.displayName}</h2>
                     <p class="text-[11px] text-bip-muted flex items-center gap-1.5">
@@ -3431,7 +3865,7 @@
               <div id="messages-scroll-area" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
                 ${conv.messages.length === 0 ? `
                   <div class="h-full flex flex-col items-center justify-center text-center py-12">
-                    ${conv.participant.avatarUrl ? `<img src="${api.baseUrl}${conv.participant.avatarUrl}" alt="Avatar" class="w-20 h-20 rounded-full object-cover border border-bip-border" />` : Components.avatar(conv.participant.displayName, conv.participant.avatarColor, null, 'lg')}
+                    ${Components.avatarWithFrame(conv.participant, 'lg')}
                     <h3 class="text-base font-bold text-bip-text mt-3">${conv.participant.displayName}</h3>
                     <p class="text-xs text-bip-muted max-w-xs mt-1">Este é o início do seu histórico de mensagens diretas com @${conv.participant.username}.</p>
                   </div>
@@ -3441,7 +3875,7 @@
                     <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg">
                       ${!isMe ? `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
-                          ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-7 h-7 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-7 h-7 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-[10px] font-semibold">${m.senderName.charAt(0)}</div>`}
+${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-8 h-8 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-xs font-semibold">${m.senderName.charAt(0)}</div>`}
                           <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-[11px] font-semibold text-bip-text cursor-pointer hover:underline">${m.senderName}</span>
                           <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
                           <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
@@ -3617,7 +4051,7 @@
                       return `
                         <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border" onclick="Actions.viewProfile(${u.id})">
                           <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
-                            ${u.avatarUrl ? `<img src="${api.baseUrl}${u.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(u.displayName, u.avatarColor, u.status, 'md')}
+                            ${Components.avatarWithFrame(u, 'md')}
                             <div class="min-w-0">
                               <div class="text-sm font-semibold text-bip-text truncate">${u.displayName}</div>
                               <div class="text-xs text-bip-muted truncate">@${u.username}</div>
@@ -3664,7 +4098,7 @@
                     ` : incoming.map(req => `
                       <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border">
                         <div class="flex items-center gap-3">
-                          ${req.user.avatarUrl ? `<img src="${api.baseUrl}${req.user.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(req.user.displayName, req.user.avatarColor, req.user.status, 'md')}
+                          ${Components.avatarWithFrame(req.user, 'md')}
                           <div>
                             <div class="text-sm font-semibold text-bip-text">${req.user.displayName}</div>
                             <div class="text-xs text-bip-muted">@${req.user.username} • ${req.createdAt}</div>
@@ -3691,7 +4125,7 @@
                     ` : outgoing.map(req => `
                       <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border">
                         <div class="flex items-center gap-3">
-                          ${req.user.avatarUrl ? `<img src="${api.baseUrl}${req.user.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(req.user.displayName, req.user.avatarColor, req.user.status, 'md')}
+                          ${Components.avatarWithFrame(req.user, 'md')}
                           <div>
                             <div class="text-sm font-semibold text-bip-text">${req.user.displayName}</div>
                             <div class="text-xs text-bip-muted">@${req.user.username} • Enviada ${req.createdAt}</div>
@@ -3736,7 +4170,7 @@
                     ${list.map(f => `
                       <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border hover:border-bip-sand/40 transition" onclick="event.stopPropagation(); Actions.viewProfile('${f.id}')">
                         <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
-                          ${f.avatarUrl ? `<img src="${api.baseUrl}${f.avatarUrl}" alt="Avatar" class="w-10 h-10 rounded-full object-cover border border-bip-border" />` : Components.avatar(f.displayName, f.avatarColor, f.status, 'md')}
+                          ${Components.avatarWithFrame(f, 'md')}
                           <div class="min-w-0">
                             <div class="text-sm font-semibold text-bip-text truncate">${f.displayName}</div>
                             <div class="text-xs text-bip-muted truncate">@${f.username} • ${f.bio || ''}</div>
@@ -3818,7 +4252,7 @@
                   </div>
                 ` : channel.messages.map(m => `
                   <div class="flex items-start gap-3 animate-msg">
-                    ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-8 h-8 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-xs font-semibold">${m.senderName.charAt(0)}</div>`}
+${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-7 h-7 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-7 h-7 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-[10px] font-semibold">${m.senderName.charAt(0)}</div>`}
                     <div class="flex-1 min-w-0">
                       <div class="flex items-center gap-2">
                         <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-xs font-semibold text-bip-text cursor-pointer hover:underline">${m.senderName}</span>
@@ -3973,16 +4407,17 @@
           `;
         }
 
-        // --- VIEW: CONFIGURAÇÕES & PERFIL ---
-        const user = state.session.user;
-        const { settings } = state;
+        // --- VIEW: MEU PERFIL ---
+        if (nav === 'profile') {
+          const user = state.session.user;
+          const { settings } = state;
 
-        return `
-          <div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
-            <div class="max-w-2xl w-full mx-auto space-y-6">
-              <div>
-                <h2 class="text-lg font-bold text-bip-text">Perfil &amp; Configurações</h2>
-                <p class="text-xs text-bip-muted mt-0.5">Gerencie sua identidade e preferências do aplicativo.</p>
+          return `
+            <div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
+              <div class="max-w-2xl w-full mx-auto space-y-6">
+                <div>
+                  <h2 class="text-lg font-bold text-bip-text">Meu Perfil</h2>
+                  <p class="text-xs text-bip-muted mt-0.5">Gerencie sua identidade pública no Bip Chat.</p>
                 </div>
 
                 <!-- Gerenciamento de Foto de Perfil -->
@@ -4097,6 +4532,113 @@
                     onchange="Actions.selectBannerFile(event)" />
                 </div>
 
+                <!-- Cor do Perfil -->
+                <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-4">
+                  <h3 class="text-sm font-bold text-bip-text">Cor do Perfil</h3>
+                  <p class="text-xs text-bip-muted">Escolha a cor de fundo do seu perfil público. Visível para todos os usuários.</p>
+
+                  <!-- Prévia da cor -->
+                  <div class="flex items-center gap-4">
+                    <div class="relative">
+                      <div id="color-preview-card" class="w-24 h-24 rounded-2xl border border-bip-border flex items-center justify-center shadow-sm transition-colors duration-300"
+                        style="background-color: ${user.profileColor || '#3B7A57'}">
+                        <span class="text-xs font-semibold text-bip-text truncate max-w-[80%]">${user.displayName || user.username}</span>
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-sm font-semibold text-bip-text">${user.profileColor ? 'Cor personalizada' : 'Cor padrão'}</div>
+                      <div class="text-[10px] text-bip-muted">
+                        ${user.profileColor ? user.profileColor : '#3B7A57 (verde Bip)'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Cores predefinidas -->
+                  <div class="flex gap-2 overflow-x-auto pb-2">
+                    ${[
+                      { value: '#3B7A57', label: 'Verde Bip' },
+                      { value: '#3498db', label: 'Azul' },
+                      { value: '#9b59b6', label: 'Roxo' },
+                      { value: '#e74c3c', label: 'Vermelho' },
+                      { value: '#f39c12', label: 'Laranja' },
+                      { value: '#2c3e50', label: 'Cinza Escuro' }
+                    ].map(c => `
+                      <button onclick="Actions.selectProfileColor('${c.value}')"
+                        class="w-10 h-10 rounded-full border-2 border-bip-border transition-all duration-200 ${user.profileColor === c.value ? 'ring-2 ring-bip-sand scale-110' : ''}"
+                        style="background-color: ${c.value}"
+                        title="${c.label}">
+                      </button>
+                    `).join('')}
+                  </div>
+
+                  <!-- Seletor de cor personalizada -->
+                  <div class="flex gap-2">
+                    <input type="color" id="profile-color-picker"
+                      value="${user.profileColor || '#3B7A57'}"
+                      onchange="Actions.selectProfileColor(this.value)"
+                      class="w-10 h-10 rounded-xl border-0 p-0 cursor-pointer" />
+                    <input type="text" id="profile-color-hex"
+                      value="${user.profileColor || '#3B7A57'}"
+                      placeholder="#3B7A57"
+                      class="flex-1 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />
+                    <button onclick="Actions.applyProfileColor()"
+                      class="px-3 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                      Aplicar
+                    </button>
+                  </div>
+
+                  <button onclick="Actions.restoreProfileColor()"
+                    class="w-full py-2 rounded-xl bg-bip-bg text-bip-danger text-xs font-semibold border border-bip-border hover:bg-bip-danger/10 transition">
+                    ${Assets.icon('refresh', 'w-4 h-4')} Restaurar cor padrão
+                  </button>
+
+                  <div class="text-[10px] text-bip-muted text-center">
+                    A cor é salva no perfil e exibida para todos os usuários do Bip Chat.
+                  </div>
+                </div>
+
+                <!-- Molduras de Perfil -->
+                <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-4">
+                  <h3 class="text-sm font-bold text-bip-text">Molduras de Perfil</h3>
+                  <p class="text-xs text-bip-muted">Escolha uma moldura para envolver sua foto de perfil. Visível para todos os usuários.</p>
+
+                  <!-- Prévia da moldura -->
+                  <div class="flex items-center gap-4">
+                    <div class="relative">
+                      <div id="frame-preview-avatar" class="relative inline-block">
+                        ${Components.avatarWithFrame(user, 'lg')}
+                      </div>
+                      <div id="frame-current-badge" class="absolute -top-2 -right-2 bg-bip-sand text-bip-bg text-[10px] font-bold px-2 py-0.5 rounded-full hidden">
+                        ${user.frameId ? (user.frameId === 'dinosaur' ? 'Dinossauro' : user.frameId) : 'Nenhuma'}
+                      </div>
+                    </div>
+                    <div>
+                      <div class="text-sm font-semibold text-bip-text" id="frame-current-name">
+                        ${user.frameId ? 'Dinossauro' : 'Nenhuma moldura'}
+                      </div>
+                      <div class="text-[10px] text-bip-muted">
+                        ${user.frameId ? 'Moldura ativa' : 'Sem moldura selecionada'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Seleção de moldura -->
+                  <div class="flex gap-2">
+                    <button onclick="Actions.selectFrame('dinosaur')"
+                      class="flex-1 py-2.5 rounded-xl border-2 border-bip-border hover:border-bip-sand text-xs font-semibold transition text-bip-muted hover:text-bip-sand ${user.frameId === 'dinosaur' ? 'bg-bip-sand text-bip-bg border-bip-sand' : 'bg-bip-bg'}">
+                      ${Assets.icon('paw', 'w-4 h-4')} Dinossauro
+                    </button>
+                    <button onclick="Actions.removeFrame()"
+                      class="flex-1 py-2.5 rounded-xl border-2 border-bip-border text-xs font-semibold transition text-bip-danger hover:bg-bip-danger/10 ${!user.frameId ? 'bg-bip-sand text-bip-bg border-bip-sand' : 'bg-bip-bg'}">
+                      ${Assets.icon('x', 'w-4 h-4')} Remover
+                    </button>
+                  </div>
+
+                  <div class="text-[10px] text-bip-muted text-center">
+                    A moldura é salva no perfil e exibida para todos os usuários do Bip Chat.
+                  </div>
+                </div>
+
                 <!-- Pré-visualização do Perfil -->
                 <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-3">
                   <button onclick="Actions.viewProfile(store.state.session?.user?.id)"
@@ -4109,9 +4651,7 @@
                 <!-- Formulário de Perfil -->
               <form onsubmit="Actions.updateProfile(event)" class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-5">
                 <div class="flex items-center gap-4">
-                  ${user.avatarUrl ? `
-                    <img src="${api.baseUrl}${user.avatarUrl}" alt="Avatar" class="w-14 h-14 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
-                  ` : Components.avatar(user.displayName, user.avatarColor, user.status, 'lg')}
+                  ${Components.avatarWithFrame(user, 'lg')}
                   <div>
                     <h3 class="text-base font-bold text-bip-text">${user.displayName}</h3>
                     <p class="text-xs text-bip-muted">@${user.username} • ${user.email}</p>
@@ -4146,43 +4686,92 @@
                   </button>
                 </div>
               </form>
-
-              <!-- Preferências do App -->
-              <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-4">
-                <h3 class="text-sm font-bold text-bip-text">Preferências de Comunicação</h3>
-
-                ${[
-                  { key: 'soundEnabled', title: 'Sons discretos de Bip', desc: 'Toca um efeito sonoro suave ao receber ou enviar bips.' },
-                  { key: 'desktopNotifications', title: 'Notificações do navegador', desc: 'Exibe alertas nativos quando a janela estiver em segundo plano.' },
-                  { key: 'compactMode', title: 'Modo compacto de mensagens', desc: 'Reduz o espaçamento vertical entre mensagens seguidas.' }
-                ].map(opt => `
-                  <div class="flex items-center justify-between py-2 border-b border-bip-border/60 last:border-none">
-                    <div>
-                      <div class="text-xs font-semibold text-bip-text">${opt.title}</div>
-                      <div class="text-[11px] text-bip-muted">${opt.desc}</div>
-                    </div>
-                    <button type="button" onclick="Actions.toggleSetting('${opt.key}')"
-                      class="w-11 h-6 rounded-full transition-colors p-0.5 ${settings[opt.key] ? 'bg-bip-sand' : 'bg-bip-bg border border-bip-border'}">
-                      <div class="w-5 h-5 rounded-full transition-transform ${settings[opt.key] ? 'translate-x-5 bg-bip-bg' : 'translate-x-0 bg-bip-muted'}"></div>
-                    </button>
-                  </div>
-                `).join('')}
-              </div>
-
-              <!-- Encerrar Sessão -->
-              <div class="p-5 rounded-2xl bg-bip-panel border border-bip-border flex items-center justify-between">
-                <div>
-                  <div class="text-xs font-semibold text-bip-text">Sessão ativa</div>
-                  <div class="text-[11px] text-bip-muted">Desconectar sua conta deste navegador</div>
-                </div>
-                <button onclick="AuthService.logout()"
-                  class="px-4 py-2 rounded-xl bg-bip-danger/15 hover:bg-bip-danger/25 text-bip-danger text-xs font-semibold transition">
-                  Sair da conta
-                </button>
-              </div>
             </div>
           </div>
-        `;
+          `;
+        }
+
+        // --- VIEW: CONFIGURAÇÕES ---
+        if (nav === 'settings') {
+          const { settings } = state;
+
+          return `
+            <div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
+              <div class="max-w-2xl w-full mx-auto space-y-6">
+                <div>
+                  <h2 class="text-lg font-bold text-bip-text">Configurações</h2>
+                  <p class="text-xs text-bip-muted mt-0.5">Preferências da conta e do aplicativo.</p>
+                </div>
+
+                <!-- Alteração de Senha -->
+                <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-4">
+                  <h3 class="text-sm font-bold text-bip-text">Alterar Senha</h3>
+                  <p class="text-xs text-bip-muted">Mude sua senha de acesso ao Bip Chat.</p>
+
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label class="block text-xs font-medium text-bip-muted mb-1.5">Senha atual</label>
+                      <input id="password-current" type="password" required
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />
+                    </div>
+                    <div>
+                      <label class="block text-xs font-medium text-bip-muted mb-1.5">Nova senha</label>
+                      <input id="password-new" type="password" required minlength="6" maxlength="128"
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />
+                    </div>
+                  </div>
+
+                  <button onclick="Actions.changePassword(event)"
+                    class="w-full py-2.5 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                    Alterar senha
+                  </button>
+                </div>
+
+                <!-- Preferências do App -->
+                <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-4">
+                  <h3 class="text-sm font-bold text-bip-text">Preferências de Comunicação</h3>
+
+                  ${[
+                    { key: 'soundEnabled', title: 'Sons discretos de Bip', desc: 'Toca um efeito sonoro suave ao receber ou enviar bips.' },
+                    { key: 'desktopNotifications', title: 'Notificações do navegador', desc: 'Exibe alertas nativos quando a janela estiver em segundo plano.' },
+                    { key: 'compactMode', title: 'Modo compacto de mensagens', desc: 'Reduz o espaçamento vertical entre mensagens seguidas.' }
+                  ].map(opt => `
+                    <div class="flex items-center justify-between py-2 border-b border-bip-border/60 last:border-none">
+                      <div>
+                        <div class="text-xs font-semibold text-bip-text">${opt.title}</div>
+                        <div class="text-[11px] text-bip-muted">${opt.desc}</div>
+                      </div>
+                      <button type="button" onclick="Actions.toggleSetting('${opt.key}')"
+                        class="w-11 h-6 rounded-full transition-colors p-0.5 ${settings[opt.key] ? 'bg-bip-sand' : 'bg-bip-bg border border-bip-border'}">
+                        <div class="w-5 h-5 rounded-full transition-transform ${settings[opt.key] ? 'translate-x-5 bg-bip-bg' : 'translate-x-0 bg-bip-muted'}"></div>
+                      </button>
+                    </div>
+                  `).join('')}
+                </div>
+
+                <!-- Encerrar Sessão -->
+                <div class="p-5 rounded-2xl bg-bip-panel border border-bip-border flex items-center justify-between">
+                  <div>
+                    <div class="text-xs font-semibold text-bip-text">Sessão ativa</div>
+                    <div class="text-[11px] text-bip-muted">Desconectar sua conta deste navegador</div>
+                  </div>
+                  <button onclick="AuthService.logout()"
+                    class="px-4 py-2 rounded-xl bg-bip-danger/15 hover:bg-bip-danger/25 text-bip-danger text-xs font-semibold transition">
+                    Sair da conta
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        }
+
+        return `<div class="flex-1 flex flex-col h-full overflow-y-auto p-6">
+          <div class="max-w-2xl w-full mx-auto space-y-6">
+            <div class="text-center py-12">
+              <p class="text-xs text-bip-muted">Selecione uma opção na barra lateral.</p>
+            </div>
+          </div>
+        </div>`;
       },
 
       renderProfileOverlay(state) {
@@ -4203,20 +4792,23 @@
           displayName: 'Usuário Desconhecido',
           status: 'offline',
           bio: '',
-          avatarColor: '#6E6960'
+          avatarColor: '#6E6960',
+          profileColor: null
         };
 
         const displayName = user.displayName || user.display_name || user.username || 'Usuário Desconhecido';
         const username = user.username || 'desconhecido';
         const customStatus = user.customStatus || '';
         const userStatus = user.status || 'offline';
+        const profileColor = user.profileColor || null;
         const friendshipStatus = profileData?.friendshipStatus || (lookupUser?.friendshipStatus || 'none');
         const friendshipId = profileData?.friendshipId || lookupUser?.friendshipId || null;
 
         return `
           <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onclick="if (event.target.id === 'profile-backdrop') Actions.closeProfile()">
             <div id="profile-backdrop" class="fixed inset-0"></div>
-            <div class="bg-bip-panel border border-bip-border rounded-3xl w-full max-w-md mx-4 shadow-2xl transform transition-all duration-200 animate-in fade-in zoom-in">
+            <div class="bg-bip-panel border border-bip-border rounded-3xl w-full max-w-md mx-4 shadow-2xl transform transition-all duration-200 animate-in fade-in zoom-in"
+              ${profileColor ? `style="background-color: ${profileColor}; color: #FFFFFF"` : ''}>
               <div class="p-6 border-b border-bip-border flex items-center justify-between">
                 <h3 class="text-lg font-bold text-bip-text">${isOwn ? 'Seu Perfil' : 'Perfil do Usuário'}</h3>
                 <button onclick="Actions.closeProfile()" class="p-2 rounded-xl text-bip-muted hover:text-bip-text hover:bg-bip-elevated transition">
@@ -4259,9 +4851,7 @@
 
                 <div class="relative -mt-12">
                   <div class="flex justify-center">
-                    ${user.avatarUrl ? `
-                      <img src="${api.baseUrl}${user.avatarUrl}" alt="Avatar" class="w-20 h-20 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
-                    ` : Components.avatar(displayName, '#D2B48C', 'online', 'xl')}
+                    ${Components.avatarWithFrame(user, 'lg')}
                   </div>
                   ${isOwn ? `
                     ${store.state.pendingAvatar ? `

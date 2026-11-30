@@ -216,6 +216,7 @@ async def websocket_endpoint(
                     "id": response.id,
                     "conversation_id": response.conversation_id,
                     "sender_id": response.sender_id,
+                    "sender_frame_id": user.frame_id,
                     "content": response.content,
                     "created_at": response.created_at if response.created_at else "",
                     "reply_to_id": response.reply_to_id,

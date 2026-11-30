@@ -1,5 +1,5 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Body, Depends, HTTPException, status, UploadFile, File
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.core.security import get_current_user
@@ -14,6 +14,7 @@ from app.schemas.profile import (
     PasswordChange,
     AvatarUploadResponse,
     BannerUploadResponse,
+    ProfileColorResponse,
 )
 from app.services.profile import ProfileService
 
@@ -97,6 +98,46 @@ async def remove_banner(
 ):
     """Remover banner do usuário autenticado."""
     await service.remove_banner(current_user.id)
+    return None
+
+
+@router.post("/me/frame")
+async def apply_frame(
+    frame_id: str | None = Body(default=None, embed=True),
+    current_user: UserDB = Depends(get_current_user),
+    service: ProfileService = Depends(get_profile_service),
+):
+    """Aplicar ou remover uma moldura de perfil do usuário autenticado."""
+    return await service.apply_frame(current_user.id, frame_id)
+
+
+@router.delete("/me/frame", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_frame(
+    current_user: UserDB = Depends(get_current_user),
+    service: ProfileService = Depends(get_profile_service),
+):
+    """Remover a moldura de perfil do usuário autenticado."""
+    await service.remove_frame(current_user.id)
+    return None
+
+
+@router.post("/me/color", response_model=ProfileColorResponse)
+async def apply_profile_color(
+    profile_color: str | None = Body(default=None, embed=True),
+    current_user: UserDB = Depends(get_current_user),
+    service: ProfileService = Depends(get_profile_service),
+):
+    """Aplicar ou remover a cor do perfil do usuário autenticado."""
+    return await service.apply_profile_color(current_user.id, profile_color)
+
+
+@router.delete("/me/color", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_profile_color(
+    current_user: UserDB = Depends(get_current_user),
+    service: ProfileService = Depends(get_profile_service),
+):
+    """Restaurar a cor padrão do perfil do usuário autenticado."""
+    await service.remove_profile_color(current_user.id)
     return None
 
 
