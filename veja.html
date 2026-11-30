@@ -84,6 +84,47 @@
     .animate-pulse-soft {
       animation: pulseSoft 2s infinite ease-in-out;
     }
+
+    /* Indicador de digitação - animações do jacarezinho */
+    @keyframes bipMiniDotJump {
+      0%, 100% {
+        transform: translateY(0px);
+        opacity: 0.55;
+      }
+      40% {
+        transform: translateY(-6px);
+        opacity: 1;
+      }
+    }
+
+    @keyframes bipMiniGatorNudge {
+      0%, 100% {
+        transform: translateY(0px) rotate(0deg);
+      }
+      30% {
+        transform: translateY(-1.8px) rotate(-2deg);
+      }
+      65% {
+        transform: translateY(0.8px) rotate(1deg);
+      }
+    }
+
+    .bip-gator-nudge {
+      transform-origin: center center;
+      animation: bipMiniGatorNudge 1.1s infinite ease-in-out;
+    }
+
+    .bip-typing-dot-1 {
+      animation: bipMiniDotJump 1.1s infinite ease-in-out 0s;
+    }
+
+    .bip-typing-dot-2 {
+      animation: bipMiniDotJump 1.1s infinite ease-in-out 0.16s;
+    }
+
+    .bip-typing-dot-3 {
+      animation: bipMiniDotJump 1.1s infinite ease-in-out 0.32s;
+    }
   </style>
 </head>
 <body class="bg-bip-bg text-bip-text antialiased selection:bg-bip-sand selection:text-bip-bg">
@@ -184,7 +225,8 @@
           shield: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>`,
           edit: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>`,
           arrowLeft: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>`,
-          play: `<svg class="${cls}" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`
+          play: `<svg class="${cls}" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`,
+          reply: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>`
         };
         return icons[name] || '';
       }
@@ -287,7 +329,9 @@
           pendingAvatarFile: null,
           pendingBanner: null,
           pendingBannerFile: null,
-          pendingBannerIsVideo: null
+          pendingBannerIsVideo: null,
+          replyingTo: null,
+          typingUsers: {}
         };
       }
 
@@ -448,7 +492,7 @@
 
     class WebSocketClient {
       constructor() {
-        this.conversationSocket = null;
+        this.conversationSockets = new Map();
         this.notificationSocket = null;
         this.reconnectAttempts = 0;
         this.processedIds = new Set();
@@ -456,35 +500,133 @@
 
       /**
        * Conecta ao WebSocket real: /ws/conversations/{conversation_id}?token={jwt}
+       * Mantém conexões ativas para múltiplas conversas simultaneamente.
        */
       connectConversation(conversationId) {
-        this.disconnectConversation();
+        if (this.conversationSockets.has(conversationId)) return;
         const token = store.state.session?.accessToken;
         if (!token || !conversationId) return;
 
-        // Protocolo preparado para WebSocket real:
-        // const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        // const wsUrl = `${protocol}//${window.location.host}/ws/conversations/${conversationId}?token=${token}`;
-        // this.conversationSocket = new WebSocket(wsUrl);
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsHost = '127.0.0.1:8000';
+        const socket = new WebSocket(
+          `${protocol}//${wsHost}/ws/conversations/${conversationId}?token=${token}`
+        );
+
+        this.conversationSockets.set(conversationId, socket);
+
+        socket.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'message' && data.data) {
+              const m = data.data;
+              const currentUserId = store.state.session?.user?.id;
+              const sender = store.state.usersLookup[m.sender_id];
+              const formattedMessage = {
+                id: m.id,
+                senderId: m.sender_id,
+                senderName:
+                  m.sender_id === currentUserId
+                    ? 'Você'
+                    : m.sender_id === 'me'
+                      ? 'Você'
+                      : sender
+                        ? sender.displayName || sender.username
+                        : 'Usuário',
+                senderAvatar: sender ? sender.avatarUrl : null,
+                content: m.content,
+                timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
+                type: 'text',
+                replyToId: m.reply_to_id ?? null,
+                replyToContent: m.reply_to_content ?? null,
+                replyToSenderId: m.reply_to_sender_id ?? null,
+                replyToSenderName: m.reply_to_sender_name ?? null
+              };
+              this.handleIncomingMessage(conversationId, formattedMessage);
+            } else if (data.type === 'typing:start' && data.data) {
+              this.handleTypingStart(conversationId, data.data);
+            } else if (data.type === 'typing:stop' && data.data) {
+              this.handleTypingStop(conversationId, data.data);
+            }
+          } catch (e) {
+            console.error('[WS onmessage]', e);
+          }
+        };
+
+        socket.onclose = () => {
+          this.conversationSockets.delete(conversationId);
+          if (this.conversationSockets.size === 0) {
+            store.setState({ wsStatus: 'disconnected' });
+          }
+        };
+
+        socket.onerror = (e) => {
+          console.error('[WS error]', e);
+          this.conversationSockets.delete(conversationId);
+        };
 
         store.setState({ wsStatus: 'connected' });
       }
 
-      disconnectConversation() {
-        if (this.conversationSocket) {
-          this.conversationSocket.close();
-          this.conversationSocket = null;
+      disconnectConversation(conversationId) {
+        const socket = this.conversationSockets.get(conversationId);
+        if (socket) {
+          socket.close();
+          this.conversationSockets.delete(conversationId);
         }
+      }
+
+      disconnectAllConversations() {
+        for (const [conversationId, socket] of this.conversationSockets) {
+          try {
+            socket.close();
+          } catch (e) {
+            // Ignora erros ao fechar
+          }
+        }
+        this.conversationSockets.clear();
+        store.setState({ wsStatus: 'disconnected' });
       }
 
       /**
        * Conecta ao WebSocket global de notificações: /ws/notifications?token={jwt}
        */
       connectNotifications() {
+        if (this.notificationSocket) return;
         const token = store.state.session?.accessToken;
         if (!token) return;
-        // const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        // this.notificationSocket = new WebSocket(`${protocol}//${window.location.host}/ws/notifications?token=${token}`);
+
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsHost = '127.0.0.1:8000';
+        this.notificationSocket = new WebSocket(
+          `${protocol}//${wsHost}/ws/notifications?token=${token}`
+        );
+
+        this.notificationSocket.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'unread_count' && data.data) {
+              store.setState({ notificationUnreadCount: data.data.count });
+            }
+          } catch (e) {
+            console.error('[WS notification onmessage]', e);
+          }
+        };
+
+        this.notificationSocket.onclose = () => {
+          this.notificationSocket = null;
+        };
+
+        this.notificationSocket.onerror = (e) => {
+          console.error('[WS notification error]', e);
+        };
+      }
+
+      disconnectNotifications() {
+        if (this.notificationSocket) {
+          this.notificationSocket.close();
+          this.notificationSocket = null;
+        }
       }
 
       handleIncomingMessage(conversationId, message) {
@@ -492,20 +634,96 @@
         if (this.processedIds.has(message.id)) return;
         this.processedIds.add(message.id);
 
+        const currentUserId = store.state.session?.user?.id;
+        const isOwn = message.senderId === currentUserId;
+
         const conversations = store.state.conversations.map(conv => {
           if (conv.id !== conversationId) return conv;
           return {
             ...conv,
             lastActivity: message.timestamp,
-            unreadCount: store.state.selectedConversationId === conversationId ? 0 : conv.unreadCount + 1,
+            unreadCount:
+              isOwn || store.state.selectedConversationId === conversationId
+                ? 0
+                : conv.unreadCount + 1,
             messages: [...conv.messages, message]
           };
         });
 
-        store.setState({ conversations });
+        // Also handle channel messages (same conversation_id used by channels)
+        const groups = store.state.groups.map(g => {
+          const channelIdx = g.channels.findIndex(ch => ch.conversationId === conversationId);
+          if (channelIdx === -1) return g;
+          const ch = g.channels[channelIdx];
+          return {
+            ...g,
+            channels: g.channels.map((ch2, i) => {
+              if (i !== channelIdx) return ch2;
+              return { ...ch2, messages: [...ch2.messages, message] };
+            })
+          };
+        });
+
+        store.setState({ conversations, groups });
+        // Quando uma mensagem chega, remover o remetente do estado de digitação
+        const typingUsers = { ...store.state.typingUsers };
+        if (typingUsers[conversationId] && typingUsers[conversationId][message.senderId]) {
+          delete typingUsers[conversationId][message.senderId];
+          if (Object.keys(typingUsers[conversationId]).length === 0) {
+            delete typingUsers[conversationId];
+          }
+          store.setState({ typingUsers });
+        }
         if (store.state.settings.soundEnabled) {
           SoundEffects.playBip();
         }
+      }
+
+      handleTypingStart(conversationId, data) {
+        const currentUserId = store.state.session?.user?.id;
+        // Nunca adicionar o próprio usuário como "digitando"
+        if (data.user_id === currentUserId) return;
+
+        const typingUsers = { ...store.state.typingUsers };
+        if (!typingUsers[conversationId]) {
+          typingUsers[conversationId] = {};
+        }
+        typingUsers[conversationId][data.user_id] = {
+          name: data.user_name || 'Usuário',
+          timestamp: Date.now()
+        };
+        store.setState({ typingUsers });
+      }
+
+      handleTypingStop(conversationId, data) {
+        const currentUserId = store.state.session?.user?.id;
+        if (data.user_id === currentUserId) return;
+
+        const typingUsers = { ...store.state.typingUsers };
+        if (typingUsers[conversationId]) {
+          delete typingUsers[conversationId][data.user_id];
+          if (Object.keys(typingUsers[conversationId]).length === 0) {
+            delete typingUsers[conversationId];
+          }
+        }
+        store.setState({ typingUsers });
+      }
+
+      /**
+       * Envia evento de digitação via WebSocket para a conversa especificada.
+       */
+      sendTyping(conversationId, isTyping) {
+        const socket = this.conversationSockets.get(conversationId);
+        if (!socket || socket.readyState !== WebSocket.OPEN) return;
+        const token = store.state.session?.accessToken;
+        if (!token) return;
+
+        socket.send(JSON.stringify({
+          type: isTyping ? 'typing:start' : 'typing:stop',
+          data: {
+            conversation_id: conversationId
+          }
+        }));
       }
     }
 
@@ -723,6 +941,9 @@
             };
           });
           store.setState({ conversations: formatted });
+          // Conectar WebSocket para todas as conversas para receber mensagens em tempo real
+          // mesmo quando a conversa não está selecionada (contador de não lidas)
+          formatted.forEach(c => wsClient.connectConversation(c.id));
         } catch (e) {
           console.error('[loadDashboardData] conversations', e);
         }
@@ -797,6 +1018,11 @@
             };
           });
           store.setState({ groups: formattedGroups });
+
+          // Carregar canais de cada grupo
+          for (const g of formattedGroups) {
+            await Actions.loadGroupChannels(g.id);
+          }
         } catch (e) {
           console.error('[loadDashboardData] groups', e);
         }
@@ -926,7 +1152,9 @@
       }
 
       static logout() {
-        wsClient.disconnectConversation();
+        Actions.clearAllTyping();
+        wsClient.disconnectAllConversations();
+        wsClient.disconnectNotifications();
         store.setState({
           session: null,
           selectedConversationId: null,
@@ -1162,6 +1390,7 @@
     // 8. ACTIONS (Controladores de eventos de negócio)
     // ============================================================================
     const Actions = {
+      typingTimers: {},
       setNav(nav) {
         store.setState({ activeNav: nav, mobileDrawerOpen: false });
       },
@@ -1231,6 +1460,8 @@
       },
 
       async selectConversation(convId) {
+        store.setState({ replyingTo: null });
+        this.clearAllTyping();
         const conversations = store.state.conversations.map(c =>
           c.id === convId ? { ...c, unreadCount: 0 } : c
         );
@@ -1243,6 +1474,38 @@
         wsClient.connectConversation(convId);
         await this.loadMessages(convId);
         setTimeout(() => this.scrollMessagesToBottom(), 30);
+      },
+
+      setReplyingTo(messageId, senderId, content, conversationId) {
+        store.setState({
+          replyingTo: {
+            messageId,
+            senderId,
+            content,
+            conversationId
+          }
+        });
+        const input = document.getElementById('chat-message-input');
+        if (input) input.focus();
+      },
+
+      clearReplyingTo() {
+        store.setState({ replyingTo: null });
+      },
+
+      locateMessage(messageId) {
+        const conv = store.state.conversations.find(c =>
+          c.messages.some(m => m.id === messageId)
+        );
+        if (conv) {
+          store.setState({ selectedConversationId: conv.id, replyingTo: null });
+          wsClient.connectConversation(conv.id);
+          this.loadMessages(conv.id);
+          setTimeout(() => {
+            const el = document.getElementById(`msg-${messageId}`);
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }, 100);
+        }
       },
 
       async loadMessages(convId) {
@@ -1258,11 +1521,15 @@
               senderAvatar: sender ? sender.avatarUrl : null,
               content: m.content,
               timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
-              type: 'text'
+              type: 'text',
+              replyToId: m.reply_to_id ?? null,
+              replyToContent: m.reply_to_content ?? null,
+              replyToSenderId: m.reply_to_sender_id ?? null,
+              replyToSenderName: m.reply_to_sender_name ?? null
             };
           });
           const conversations = store.state.conversations.map(c =>
-            c.id === convId ? { ...c, messages: formatted } : c
+            c.id === convId ? { ...c, messages: formatted, unreadCount: 0 } : c
           );
           store.setState({ conversations });
         } catch (e) {
@@ -1352,6 +1619,66 @@
         }
       },
 
+      /**
+       * Inicia o estado de digitação para uma conversa (com debounce).
+       * Envia typing:start via WebSocket e agenda typing:stop após inatividade.
+       */
+      startTyping(conversationId) {
+        const currentUserId = store.state.session?.user?.id;
+        if (!conversationId || !currentUserId) return;
+
+        // Cancelar timer anterior de parada para esta conversa
+        if (this.typingTimers[conversationId]) {
+          clearTimeout(this.typingTimers[conversationId]);
+        }
+
+        // Enviar typing:start via WebSocket (sem store.setState para evitar
+        // re-render completo e perda de foco no campo de mensagem a cada tecla)
+        wsClient.sendTyping(conversationId, true);
+
+        // Agendar parada automática após 3 segundos sem nova entrada
+        this.typingTimers[conversationId] = setTimeout(() => {
+          this.stopTyping(conversationId);
+        }, 3000);
+      },
+
+      /**
+       * Para o estado de digitação para uma conversa.
+       * Envia typing:stop via WebSocket e limpa timers.
+       * Não modifica store.state.typingUsers para evitar re-render durante a digitação.
+       * O estado de usuários remotos é gerenciado por handleTypingStart/handleTypingStop.
+       */
+      stopTyping(conversationId) {
+        if (!conversationId) return;
+
+        if (this.typingTimers[conversationId]) {
+          clearTimeout(this.typingTimers[conversationId]);
+          delete this.typingTimers[conversationId];
+        }
+
+        wsClient.sendTyping(conversationId, false);
+      },
+
+      /**
+       * Limpa todo o estado de digitação (troca de conversa, logout, etc.)
+       */
+      clearAllTyping() {
+        Object.keys(this.typingTimers).forEach(convId => {
+          clearTimeout(this.typingTimers[convId]);
+        });
+        this.typingTimers = {};
+        store.setState({ typingUsers: {} });
+        // Enviar typing:stop para todas as conversas ativas
+        wsClient.conversationSockets.forEach((socket, convId) => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(JSON.stringify({
+              type: 'typing:stop',
+              data: { conversation_id: parseInt(convId) }
+            }));
+          }
+        });
+      },
+
       async sendDmMessage(event) {
         event.preventDefault();
         const input = document.getElementById('chat-message-input');
@@ -1365,17 +1692,27 @@
         try {
           const created = await api.request(`/conversations/${convId}/messages`, {
             method: 'POST',
-            body: JSON.stringify({ content: text })
+            body: JSON.stringify({
+              content: text,
+              reply_to_id: store.state.replyingTo?.messageId ?? null
+            })
           });
 
           const currentUserId = store.state.session?.user?.id;
+          const replying = store.state.replyingTo;
+          const currentUser = store.state.session?.user;
           const msg = {
             id: created.id,
             senderId: created.sender_id,
             senderName: created.sender_id === currentUserId ? 'Você' : 'Usuário',
+            senderAvatar: currentUser ? currentUser.avatarUrl : null,
             content: created.content,
             timestamp: new Date(created.created_at).toTimeString().slice(0, 5),
-            type: 'text'
+            type: 'text',
+            replyToId: created.reply_to_id ?? (replying?.messageId ?? null),
+            replyToContent: replying?.content ?? null,
+            replyToSenderId: replying?.senderId ?? null,
+            replyToSenderName: replying?.senderId ? (store.state.usersLookup[replying.senderId]?.displayName || store.state.usersLookup[replying.senderId]?.username || 'Usuário') : null
           };
 
           const conversations = store.state.conversations.map(c => {
@@ -1388,7 +1725,8 @@
           });
 
           input.value = '';
-          store.setState({ conversations });
+          Actions.stopTyping(convId);
+          store.setState({ conversations, replyingTo: null });
           this.scrollMessagesToBottom();
         } catch (e) {
           console.error('[sendDmMessage]', e);
@@ -1426,25 +1764,115 @@
       selectGroup(groupId) {
         const group = store.state.groups.find(g => g.id === groupId);
         if (!group) return;
-        const defaultChannel = group.channels[0]?.id || null;
         store.setState({
+          replyingTo: null,
           activeNav: 'groups',
           selectedGroupId: groupId,
-          selectedChannelId: defaultChannel,
+          selectedChannelId: null,
           mobileDrawerOpen: false
         });
-        setTimeout(() => this.scrollMessagesToBottom(), 30);
+        this.clearAllTyping();
+        this.loadGroupChannels(groupId);
+        // Se canais já carregados, definir canal padrão imediatamente
+        // para permitir envio de mensagens sem depender do carregamento assíncrono
+        if (group.channelsLoaded && group.channels.length > 0) {
+          const defaultChannel = group.channels.find(c => c.isDefault) || group.channels[0];
+          store.setState({ selectedChannelId: defaultChannel.id });
+        }
+      },
+
+      async loadGroupChannels(groupId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (!group) return;
+        if (group.channelsLoaded) return;
+
+        try {
+          const channels = await api.request(`/groups/${groupId}/channels`, { method: 'GET' });
+          const formatted = channels.map(c => ({
+            id: c.id,
+            name: c.name,
+            topic: c.topic || '',
+            isDefault: c.isDefault || false,
+            conversationId: c.conversation_id,
+            messages: []
+          }));
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, channels: formatted, channelsLoaded: true };
+          });
+          store.setState({ groups });
+
+          const defaultChannel = formatted.find(c => c.isDefault) || formatted[0];
+          if (defaultChannel) {
+            store.setState({ selectedChannelId: defaultChannel.id });
+            await this.loadChannelMessages(defaultChannel.conversationId, defaultChannel.id);
+            wsClient.connectConversation(defaultChannel.conversationId);
+          }
+        } catch (e) {
+          console.error('[loadGroupChannels]', e);
+        }
+      },
+
+      async loadChannelMessages(conversationId, channelId) {
+        try {
+          const messages = await api.request(`/conversations/${conversationId}/messages`, { method: 'GET' });
+          const currentUserId = store.state.session?.user?.id;
+          const formatted = messages.map(m => {
+            const sender = store.state.usersLookup[m.sender_id];
+            return {
+              id: m.id,
+              senderId: m.sender_id,
+              senderName: m.sender_id === currentUserId ? 'Você' : (sender ? (sender.displayName || sender.username) : 'Usuário'),
+              senderAvatar: sender ? sender.avatarUrl : null,
+              content: m.content,
+              timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
+              type: 'text',
+              conversationId: m.conversation_id,
+              replyToId: m.reply_to_id ?? null,
+              replyToContent: m.reply_to_content ?? null,
+              replyToSenderId: m.reply_to_sender_id ?? null,
+              replyToSenderName: m.reply_to_sender_name ?? null
+            };
+          });
+          const groups = store.state.groups.map(g => {
+            return {
+              ...g,
+              channels: g.channels.map(ch => {
+                if (ch.id !== channelId) return ch;
+                return { ...ch, messages: formatted };
+              })
+            };
+          });
+          store.setState({ groups });
+          setTimeout(() => this.scrollMessagesToBottom(), 30);
+        } catch (e) {
+          console.error('[loadChannelMessages]', e);
+        }
       },
 
       selectChannel(channelId) {
         store.setState({
+          replyingTo: null,
           selectedChannelId: channelId,
           mobileDrawerOpen: false
         });
+        this.clearAllTyping();
+        const group = store.state.groups.find(g =>
+          g.channels.some(ch => ch.id === channelId)
+        );
+        if (group) {
+          const channel = group.channels.find(ch => ch.id === channelId);
+          if (channel && channel.conversationId) {
+            wsClient.connectConversation(channel.conversationId);
+            if (channel.messages.length === 0) {
+              this.loadChannelMessages(channel.conversationId, channelId);
+            }
+          }
+        }
         setTimeout(() => this.scrollMessagesToBottom(), 30);
       },
 
-      sendChannelMessage(event) {
+      async sendChannelMessage(event) {
         event.preventDefault();
         const input = document.getElementById('channel-message-input');
         if (!input) return;
@@ -1452,84 +1880,113 @@
         if (!text) return;
 
         const { selectedGroupId, selectedChannelId, session } = store.state;
-        const timeStr = new Date().toTimeString().slice(0, 5);
+        if (!selectedChannelId) return;
 
-        const groups = store.state.groups.map(g => {
-          if (g.id !== selectedGroupId) return g;
-          return {
-            ...g,
-            channels: g.channels.map(ch => {
-              if (ch.id !== selectedChannelId) return ch;
-              return {
-                ...ch,
-                messages: [
-                  ...ch.messages,
-                  {
-                    id: 'gm-' + Date.now(),
-                    senderId: 'me',
-                    senderName: session?.user?.displayName || 'Você',
-                    role: g.myRole,
-                    content: text,
-                    timestamp: timeStr,
-                    type: 'text'
-                  }
-                ]
-              };
+        const group = store.state.groups.find(g =>
+          g.channels.some(ch => ch.id === selectedChannelId)
+        );
+        if (!group) return;
+        const channel = group.channels.find(ch => ch.id === selectedChannelId);
+        if (!channel || !channel.conversationId) return;
+
+        try {
+          const created = await api.request(`/conversations/${channel.conversationId}/messages`, {
+            method: 'POST',
+            body: JSON.stringify({
+              content: text,
+              reply_to_id: store.state.replyingTo?.messageId ?? null
             })
-          };
-        });
+          });
 
-        input.value = '';
-        store.setState({ groups });
-        this.scrollMessagesToBottom();
+          const currentUserId = session?.user?.id;
+          const replying = store.state.replyingTo;
+          const sender = store.state.usersLookup[created.sender_id];
+          const msg = {
+            id: created.id,
+            senderId: created.sender_id,
+            senderName: created.sender_id === currentUserId ? 'Você' : (sender ? (sender.displayName || sender.username) : 'Usuário'),
+            senderAvatar: sender ? sender.avatarUrl : null,
+            content: created.content,
+            timestamp: new Date(created.created_at).toTimeString().slice(0, 5),
+            type: 'text',
+            conversationId: created.conversation_id,
+            replyToId: created.reply_to_id ?? (replying?.messageId ?? null),
+            replyToContent: replying?.content ?? null,
+            replyToSenderId: replying?.senderId ?? null,
+            replyToSenderName: replying?.senderId ? (store.state.usersLookup[replying.senderId]?.displayName || store.state.usersLookup[replying.senderId]?.username || 'Usuário') : null
+          };
+
+          const groups = store.state.groups.map(g => {
+            if (g.id !== selectedGroupId) return g;
+            return {
+              ...g,
+              channels: g.channels.map(ch => {
+                if (ch.id !== selectedChannelId) return ch;
+                return { ...ch, messages: [...ch.messages, msg] };
+              })
+            };
+          });
+
+          input.value = '';
+          Actions.stopTyping(channel.conversationId);
+          store.setState({ groups, replyingTo: null });
+          this.scrollMessagesToBottom();
+        } catch (e) {
+          console.error('[sendChannelMessage]', e);
+          ToastManager.show('Não foi possível enviar a mensagem.', 'error');
+        }
       },
 
-      handleCreateGroup(event) {
+      async handleCreateGroup(event) {
         event.preventDefault();
         const name = document.getElementById('new-group-name')?.value.trim();
         const description = document.getElementById('new-group-desc')?.value.trim();
         if (!name) return;
 
-        const newGroupId = 'grp-' + Date.now();
-        const newChannelId = 'ch-' + Date.now();
-        const user = store.state.session?.user;
+        try {
+          const created = await api.request('/groups/', {
+            method: 'POST',
+            body: JSON.stringify({ name, description })
+          });
 
-        const newGroup = {
-          id: newGroupId,
-          name,
-          description,
-          memberCount: 1,
-          myRole: 'OWNER',
-          channels: [
+          const userId = store.state.session?.user?.id;
+          const formattedMembers = [
             {
-              id: newChannelId,
-              name: 'geral',
-              isDefault: true,
-              topic: `Bem-vindo ao grupo ${name}`,
-              messages: []
-            }
-          ],
-          members: [
-            {
-              id: 'me',
-              displayName: user?.displayName || 'Você',
-              username: user?.username || 'voce',
+              id: userId,
+              displayName: store.state.session?.user?.displayName || 'Você',
+              username: store.state.session?.user?.username || 'voce',
               role: 'OWNER',
               status: 'online',
-              avatarColor: '#D2B48C'
+              avatarColor: store.state.session?.user?.avatarColor || '#D2B48C',
+              avatarUrl: store.state.session?.user?.avatarUrl || null
             }
-          ]
-        };
+          ];
 
-        store.setState({
-          groups: [...store.state.groups, newGroup],
-          selectedGroupId: newGroupId,
-          selectedChannelId: newChannelId,
-          activeNav: 'groups'
-        });
+          const newGroup = {
+            id: created.id,
+            name: created.name,
+            description: created.description || '',
+            memberCount: 1,
+            myRole: 'OWNER',
+            channels: [],
+            members: formattedMembers
+          };
 
-        ModalManager.close();
-        ToastManager.show(`Grupo "${name}" criado com sucesso!`, 'success');
+          store.setState({
+            groups: [...store.state.groups, newGroup],
+            selectedGroupId: created.id,
+            selectedChannelId: null,
+            activeNav: 'groups'
+          });
+
+          await this.loadGroupChannels(created.id);
+
+          ModalManager.close();
+          ToastManager.show(`Grupo "${created.name}" criado com sucesso!`, 'success');
+        } catch (e) {
+          console.error('[handleCreateGroup]', e);
+          ToastManager.show('Não foi possível criar o grupo.', 'error');
+        }
       },
 
       handleCreateChannel(event, groupId) {
@@ -1588,74 +2045,115 @@
         ToastManager.show(`Canal #${channel.name} removido.`, 'info');
       },
 
-      addMemberToGroup(groupId) {
+      async addMemberToGroup(groupId) {
         const select = document.getElementById('add-member-select');
-        const userId = select?.value;
+        const userId = parseInt(select?.value);
         if (!userId) return;
 
         const friend = store.state.friends.find(f => f.id === userId);
         if (!friend) return;
 
-        const groups = store.state.groups.map(g => {
-          if (g.id !== groupId) return g;
-          return {
-            ...g,
-            memberCount: g.memberCount + 1,
-            members: [
-              ...g.members,
-              {
-                id: friend.id,
-                displayName: friend.displayName,
-                username: friend.username,
-                role: 'MEMBER',
-                status: friend.status,
-                avatarColor: friend.avatarColor
-              }
-            ]
-          };
-        });
+        try {
+          await api.request(`/groups/${groupId}/members`, {
+            method: 'POST',
+            body: JSON.stringify({ user_id: parseInt(userId) })
+          });
 
-        store.setState({ groups });
-        ModalManager.openManageGroupModal(groupId);
-        ToastManager.show(`${friend.displayName} adicionado ao grupo!`, 'success');
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              memberCount: g.memberCount + 1,
+              members: [
+                ...g.members,
+                {
+                  id: friend.id,
+                  displayName: friend.displayName,
+                  username: friend.username,
+                  role: 'MEMBER',
+                  status: friend.status,
+                  avatarColor: friend.avatarColor,
+                  avatarUrl: friend.avatarUrl
+                }
+              ]
+            };
+          });
+
+          store.setState({ groups });
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show(`${friend.displayName} adicionado ao grupo!`, 'success');
+        } catch (e) {
+          console.error('[addMemberToGroup]', e);
+          ToastManager.show('Não foi possível adicionar o membro.', 'error');
+        }
       },
 
-      changeMemberRole(groupId, memberId, newRole) {
-        const groups = store.state.groups.map(g => {
-          if (g.id !== groupId) return g;
-          return {
-            ...g,
-            members: g.members.map(m => m.id === memberId ? { ...m, role: newRole } : m)
-          };
-        });
-        store.setState({ groups });
-        ToastManager.show(`Papel atualizado para ${newRole}.`, 'success');
+      async changeMemberRole(groupId, memberId, newRole) {
+        try {
+          await api.request(`/groups/${groupId}/members/${memberId}/role`, {
+            method: 'PATCH',
+            body: JSON.stringify({ role: newRole })
+          });
+
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              members: g.members.map(m => m.id === memberId ? { ...m, role: newRole } : m)
+            };
+          });
+
+          store.setState({ groups });
+          ToastManager.show(`Papel atualizado para ${newRole}.`, 'success');
+        } catch (e) {
+          console.error('[changeMemberRole]', e);
+          ToastManager.show('Não foi possível atualizar o papel.', 'error');
+        }
       },
 
-      removeMemberFromGroup(groupId, memberId) {
-        const groups = store.state.groups.map(g => {
-          if (g.id !== groupId) return g;
-          return {
-            ...g,
-            memberCount: Math.max(1, g.memberCount - 1),
-            members: g.members.filter(m => m.id !== memberId)
-          };
-        });
-        store.setState({ groups });
-        ModalManager.openManageGroupModal(groupId);
-        ToastManager.show('Membro removido do grupo.', 'info');
+      async removeMemberFromGroup(groupId, memberId) {
+        try {
+          await api.request(`/groups/${groupId}/members/${memberId}`, {
+            method: 'DELETE'
+          });
+
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              memberCount: Math.max(1, g.memberCount - 1),
+              members: g.members.filter(m => m.id !== memberId)
+            };
+          });
+
+          store.setState({ groups });
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show('Membro removido do grupo.', 'info');
+        } catch (e) {
+          console.error('[removeMemberFromGroup]', e);
+          ToastManager.show('Não foi possível remover o membro.', 'error');
+        }
       },
 
-      leaveGroup(groupId) {
-        const remaining = store.state.groups.filter(g => g.id !== groupId);
-        const nextGroup = remaining[0] || null;
-        store.setState({
-          groups: remaining,
-          selectedGroupId: nextGroup?.id || null,
-          selectedChannelId: nextGroup?.channels[0]?.id || null
-        });
-        ModalManager.close();
-        ToastManager.show('Você saiu do grupo.', 'info');
+      async leaveGroup(groupId) {
+        try {
+          await api.request(`/groups/${groupId}/leave`, {
+            method: 'POST'
+          });
+
+          const remaining = store.state.groups.filter(g => g.id !== groupId);
+          const nextGroup = remaining[0] || null;
+          store.setState({
+            groups: remaining,
+            selectedGroupId: nextGroup?.id || null,
+            selectedChannelId: nextGroup?.channels[0]?.id || null
+          });
+          ModalManager.close();
+          ToastManager.show('Você saiu do grupo.', 'info');
+        } catch (e) {
+          console.error('[leaveGroup]', e);
+          ToastManager.show('Não foi possível sair do grupo.', 'error');
+        }
       },
 
       acceptGroupInvite(inviteId) {
@@ -2616,7 +3114,7 @@
                     ${Assets.icon(item.icon, 'w-5 h-5')}
                     ${item.badge > 0 ? `
                       <span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-bip-emerald text-bip-bg text-[10px] font-bold flex items-center justify-center border-2 border-bip-bg">
-                        ${item.badge}
+                        ${item.badge > 99 ? '99+' : item.badge}
                       </span>
                     ` : ''}
                   </button>
@@ -2703,7 +3201,7 @@
                           <p class="text-[11px] text-bip-muted truncate">${preview}</p>
                           ${conv.unreadCount > 0 ? `
                             <span class="px-1.5 py-0.2 rounded-full bg-bip-sand text-bip-bg text-[10px] font-bold shrink-0">
-                              ${conv.unreadCount}
+                              ${conv.unreadCount > 99 ? '99+' : conv.unreadCount}
                             </span>
                           ` : ''}
                         </div>
@@ -2941,10 +3439,35 @@
                   const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
                   return `
                     <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg">
-                      <div class="flex items-baseline gap-2 mb-1 px-1">
-                        <span class="text-[11px] font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${m.senderName}</span>
-                        <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
-                      </div>
+                      ${!isMe ? `
+                        <div class="flex items-baseline gap-2 mb-1 px-1">
+                          ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-7 h-7 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-7 h-7 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-[10px] font-semibold">${m.senderName.charAt(0)}</div>`}
+                          <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-[11px] font-semibold text-bip-text cursor-pointer hover:underline">${m.senderName}</span>
+                          <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
+                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                            ${Assets.icon('reply', 'w-3 h-3')}
+                          </button>
+                        </div>
+                      ` : `
+                        <div class="flex items-baseline gap-2 mb-1 px-1">
+                          <span class="text-[11px] font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${m.senderName}</span>
+                          <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
+                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                            ${Assets.icon('reply', 'w-3 h-3')}
+                          </button>
+                        </div>
+                      `}
+                      ${m.replyToId ? `
+                        <div class="mb-1 px-1 ${isMe ? 'items-end' : 'items-start'}">
+                          <div class="max-w-[70%] px-2.5 py-1.5 rounded-xl text-[10px] border-l-2 border-bip-sand bg-bip-sandMuted ${isMe ? 'ml-auto' : ''}">
+                            <div class="flex items-center gap-1 mb-0.5">
+                              <span class="text-[9px] font-bold text-bip-sand uppercase">Resposta para</span>
+                              <span class="text-[9px] text-bip-muted">${m.replyToSenderName || 'Usuário'}</span>
+                            </div>
+                            <div class="text-bip-text truncate">${m.replyToContent ? ToastManager.escape(m.replyToContent) : 'Mensagem original indisponível'}</div>
+                          </div>
+                        </div>
+                      ` : ''}
                       ${m.type === 'voice' ? `
                         <div class="flex items-center gap-3 px-4 py-2.5 rounded-2xl border ${
                           isMe ? 'bg-bip-sand text-bip-bg border-bip-sandHover' : 'bg-bip-elevated text-bip-text border-bip-border'
@@ -2974,7 +3497,57 @@
                 }).join('')}
               </div>
 
+              <!-- Indicador de digitação -->
+              ${(function() {
+                const typing = state.typingUsers[conv.id] || {};
+                const typingIds = Object.keys(typing);
+                if (typingIds.length === 0) return '';
+                const names = typingIds.map(id => typing[id].name).join(', ');
+                const label = typingIds.length === 1 ? `${names} está digitando` : `${names} estão digitando`;
+                return `
+                  <div id="typing-indicator-dm-${conv.id}"
+                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl rounded-bl-sm bg-bip-elevated border border-bip-sand/30 shadow-md mb-2 ml-2"
+                    role="status" aria-live="polite" aria-label="${label}">
+                    <svg viewBox="0 0 140 84" fill="none" xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                      class="w-7 h-4 shrink-0 bip-gator-nudge">
+                      <path d="M104 52C116 52 128 45 134 36C129 49 121 60 104 62V52Z"
+                            fill="#3B7A57" stroke="#181715" stroke-width="3" stroke-linejoin="round" />
+                      <path d="M16 46C16 36 28 30 48 30H84C98 30 108 38 108 50C108 58 100 62 88 62H26C18 62 16 54 16 46Z"
+                            fill="#4E9A6E" stroke="#181715" stroke-width="3" />
+                      <path d="M22 54H96C94 59 88 61 80 61H28C24 61 22 58 22 54Z"
+                            fill="#A3D9B5" />
+                      <circle cx="34" cy="29" r="7" fill="#4E9A6E" stroke="#181715" stroke-width="3" />
+                      <circle cx="34" cy="29" r="3.8" fill="#F3EFEA" />
+                      <circle cx="33" cy="28" r="2" fill="#181715" />
+                      <circle cx="46" cy="30" r="6" fill="#4E9A6E" stroke="#181715" stroke-width="3" />
+                      <circle cx="46" cy="30" r="3.2" fill="#F3EFEA" />
+                      <circle cx="45" cy="29" r="1.8" fill="#181715" />
+                    </svg>
+                    <div class="flex items-center gap-1 pt-1" aria-hidden="true">
+                      <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-1"></span>
+                      <span class="w-1.5 h-1.5 rounded-full bg-bip-emerald bip-typing-dot-2"></span>
+                      <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-3"></span>
+                    </div>
+                    <span class="text-[10px] text-bip-muted ml-1">${ToastManager.escape(label)}</span>
+                  </div>
+                `;
+              })()}
               <!-- Input de Envio -->
+              ${state.replyingTo ? `
+                <div class="p-2 sm:p-3 border-b border-bip-border bg-bip-sand/20 flex items-start gap-2">
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1 mb-0.5">
+                      <span class="text-[9px] font-bold text-bip-sand uppercase">Respondendo para</span>
+                      <span class="text-[9px] text-bip-muted">${state.replyingTo.senderId ? (store.state.usersLookup[state.replyingTo.senderId]?.displayName || store.state.usersLookup[state.replyingTo.senderId]?.username || 'Usuário') : 'Usuário'}</span>
+                    </div>
+                    <div class="text-[10px] text-bip-text truncate">${ToastManager.escape(state.replyingTo.content || '')}</div>
+                  </div>
+                  <button onclick="Actions.clearReplyingTo()" class="p-1 rounded text-bip-muted hover:text-bip-danger hover:bg-bip-elevated transition shrink-0" title="Cancelar resposta">
+                    ${Assets.icon('x', 'w-4 h-4')}
+                  </button>
+                </div>
+              ` : ''}
               <form onsubmit="Actions.sendDmMessage(event)" class="p-3 sm:p-4 border-t border-bip-border bg-bip-panel/40">
                 <div class="flex items-center gap-2 bg-bip-bg border border-bip-border focus-within:border-bip-sand rounded-2xl px-3 py-2 transition">
                   <button type="button" onclick="Actions.sendVoiceBip()" title="Enviar Bip de voz"
@@ -2983,7 +3556,9 @@
                   </button>
                   <input id="chat-message-input" type="text" autocomplete="off"
                     placeholder="Escreva uma mensagem para ${conv.participant.displayName}..."
-                    class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0" />
+                    class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0"
+                    oninput="Actions.startTyping(${conv.id})"
+                    onblur="Actions.stopTyping(${conv.id})" />
                   <button type="submit"
                     class="px-4 py-2 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-xs transition flex items-center gap-1.5 shrink-0">
                     <span class="hidden sm:inline">Enviar</span>
@@ -3243,27 +3818,93 @@
                   </div>
                 ` : channel.messages.map(m => `
                   <div class="flex items-start gap-3 animate-msg">
-                    ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" />` : Components.avatar(m.senderName, m.senderId === 'me' ? '#D2B48C' : '#3B7A57', null, 'sm')}
+                    ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-8 h-8 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-xs font-semibold">${m.senderName.charAt(0)}</div>`}
                     <div class="flex-1 min-w-0">
                       <div class="flex items-center gap-2">
-                        <span class="text-xs font-semibold text-bip-text">${m.senderName}</span>
+                        <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-xs font-semibold text-bip-text cursor-pointer hover:underline">${m.senderName}</span>
                         ${m.role ? `
                           <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
                         ` : ''}
                         <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
+                        <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                          ${Assets.icon('reply', 'w-3 h-3')}
+                        </button>
                       </div>
+                      ${m.replyToId ? `
+                        <div class="mb-1 px-1">
+                          <div class="max-w-[70%] px-2.5 py-1.5 rounded-xl text-[10px] border-l-2 border-bip-sand bg-bip-sandMuted">
+                            <div class="flex items-center gap-1 mb-0.5">
+                              <span class="text-[9px] font-bold text-bip-sand uppercase">Resposta para</span>
+                              <span class="text-[9px] text-bip-muted">${m.replyToSenderName || 'Usuário'}</span>
+                            </div>
+                            <div class="text-bip-text truncate">${m.replyToContent ? ToastManager.escape(m.replyToContent) : 'Mensagem original indisponível'}</div>
+                          </div>
+                        </div>
+                      ` : ''}
                       <p class="text-sm text-bip-text/95 mt-0.5 leading-relaxed break-words">${ToastManager.escape(m.content)}</p>
                     </div>
                   </div>
                 `).join('')}
               </div>
 
+              <!-- Indicador de digitação (canal) -->
+              ${(function() {
+                const typing = state.typingUsers[channel.conversationId] || {};
+                const typingIds = Object.keys(typing);
+                if (typingIds.length === 0) return '';
+                const names = typingIds.map(id => typing[id].name).join(', ');
+                const label = typingIds.length === 1 ? `${names} está digitando` : `${names} estão digitando`;
+                return `
+                  <div id="typing-indicator-channel-${channel.conversationId}"
+                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl rounded-bl-sm bg-bip-elevated border border-bip-sand/30 shadow-md mb-2 ml-2"
+                    role="status" aria-live="polite" aria-label="${label}">
+                    <svg viewBox="0 0 140 84" fill="none" xmlns="http://www.w3.org/2000/svg"
+                      aria-hidden="true"
+                      class="w-7 h-4 shrink-0 bip-gator-nudge">
+                      <path d="M104 52C116 52 128 45 134 36C129 49 121 60 104 62V52Z"
+                            fill="#3B7A57" stroke="#181715" stroke-width="3" stroke-linejoin="round" />
+                      <path d="M16 46C16 36 28 30 48 30H84C98 30 108 38 108 50C108 58 100 62 88 62H26C18 62 16 54 16 46Z"
+                            fill="#4E9A6E" stroke="#181715" stroke-width="3" />
+                      <path d="M22 54H96C94 59 88 61 80 61H28C24 61 22 58 22 54Z"
+                            fill="#A3D9B5" />
+                      <circle cx="34" cy="29" r="7" fill="#4E9A6E" stroke="#181715" stroke-width="3" />
+                      <circle cx="34" cy="29" r="3.8" fill="#F3EFEA" />
+                      <circle cx="33" cy="28" r="2" fill="#181715" />
+                      <circle cx="46" cy="30" r="6" fill="#4E9A6E" stroke="#181715" stroke-width="3" />
+                      <circle cx="46" cy="30" r="3.2" fill="#F3EFEA" />
+                      <circle cx="45" cy="29" r="1.8" fill="#181715" />
+                    </svg>
+                    <div class="flex items-center gap-1 pt-1" aria-hidden="true">
+                      <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-1"></span>
+                      <span class="w-1.5 h-1.5 rounded-full bg-bip-emerald bip-typing-dot-2"></span>
+                      <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-3"></span>
+                    </div>
+                    <span class="text-[10px] text-bip-muted ml-1">${ToastManager.escape(label)}</span>
+                  </div>
+                `;
+              })()}
               <!-- Input do Canal -->
+              ${state.replyingTo ? `
+                <div class="p-2 sm:p-3 border-b border-bip-border bg-bip-sand/20 flex items-start gap-2">
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1 mb-0.5">
+                      <span class="text-[9px] font-bold text-bip-sand uppercase">Respondendo para</span>
+                      <span class="text-[9px] text-bip-muted">${state.replyingTo.senderId ? (store.state.usersLookup[state.replyingTo.senderId]?.displayName || store.state.usersLookup[state.replyingTo.senderId]?.username || 'Usuário') : 'Usuário'}</span>
+                    </div>
+                    <div class="text-[10px] text-bip-text truncate">${ToastManager.escape(state.replyingTo.content || '')}</div>
+                  </div>
+                  <button onclick="Actions.clearReplyingTo()" class="p-1 rounded text-bip-muted hover:text-bip-danger hover:bg-bip-elevated transition shrink-0" title="Cancelar resposta">
+                    ${Assets.icon('x', 'w-4 h-4')}
+                  </button>
+                </div>
+              ` : ''}
               <form onsubmit="Actions.sendChannelMessage(event)" class="p-3 sm:p-4 border-t border-bip-border bg-bip-panel/40">
                 <div class="flex items-center gap-2 bg-bip-bg border border-bip-border focus-within:border-bip-sand rounded-2xl px-4 py-2.5 transition">
                   <input id="channel-message-input" type="text" autocomplete="off"
                     placeholder="Enviar mensagem em #${channel?.name || 'geral'}..."
-                    class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0" />
+                    class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0"
+                    oninput="Actions.startTyping(${channel.conversationId})"
+                    onblur="Actions.stopTyping(${channel.conversationId})" />
                   <button type="submit"
                     class="px-4 py-1.5 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-xs transition flex items-center gap-1.5 shrink-0">
                     <span>Enviar</span>

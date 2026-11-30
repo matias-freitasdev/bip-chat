@@ -3,6 +3,7 @@ from pydantic import BaseModel, Field
 
 class MessageCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000, description="Conteúdo da mensagem")
+    reply_to_id: int | None = Field(default=None, description="ID da mensagem à qual esta é uma resposta")
 
 
 class MessageRead(BaseModel):
@@ -11,5 +12,9 @@ class MessageRead(BaseModel):
     conversation_id: int
     content: str
     created_at: str
+    reply_to_id: int | None = None
+    reply_to_content: str | None = None
+    reply_to_sender_id: int | None = None
+    reply_to_sender_name: str | None = None
 
     model_config = {"from_attributes": True}

@@ -113,16 +113,36 @@ async def websocket_endpoint(
 
             # Validate the event type
             event_type: str | None = data.get("type")
-            if event_type != "message":
+            if event_type not in ("message", "typing:start", "typing:stop"):
                 error_event = {
                     "type": "error",
                     "data": {
                         "code": "UNKNOWN_EVENT",
-                        "message": "Unknown event type. Expected message.",
+                        "message": "Unknown event type. Expected message, typing:start, or typing:stop.",
                     },
                 }
                 try:
                     await websocket.send_json(error_event)
+                except Exception:
+                    break
+                continue
+
+            # Handle typing indicators (no persistence, broadcast only)
+            if event_type in ("typing:start", "typing:stop"):
+                typing_data = {
+                    "user_id": user.id,
+                    "user_name": user.display_name or user.username,
+                    "conversation_id": conversation_id,
+                }
+                broadcast_message = {
+                    "type": event_type,
+                    "data": typing_data,
+                }
+                await manager.broadcast_to_conversation(
+                    conversation_id, broadcast_message, exclude_user_id=user.id
+                )
+                try:
+                    await websocket.send_json(broadcast_message)
                 except Exception:
                     break
                 continue
@@ -198,6 +218,10 @@ async def websocket_endpoint(
                     "sender_id": response.sender_id,
                     "content": response.content,
                     "created_at": response.created_at if response.created_at else "",
+                    "reply_to_id": response.reply_to_id,
+                    "reply_to_content": response.reply_to_content,
+                    "reply_to_sender_id": response.reply_to_sender_id,
+                    "reply_to_sender_name": response.reply_to_sender_name,
                 },
             }
 

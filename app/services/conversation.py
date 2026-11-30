@@ -260,6 +260,7 @@ class ConversationService:
         current_user: User,
         conversation_id: int,
         content: str,
+        reply_to_id: int | None = None,
     ) -> MessageRead:
         """Enviar uma mensagem em uma conversa."""
         if not content or not content.strip():
@@ -316,10 +317,37 @@ class ConversationService:
                         detail="Apenas amigos podem enviar mensagens privadas",
                     )
 
+        # Validar reply_to_id: mensagem original deve existir e pertencer à mesma conversa
+        reply_to_content = None
+        reply_to_sender_id = None
+        reply_to_sender_name = None
+        if reply_to_id is not None:
+            from sqlmodel import select as _select
+            reply_stmt = _select(Message).where(Message.id == reply_to_id)
+            reply_result = await self.repository.session.exec(reply_stmt)
+            reply_message = reply_result.first()
+            if reply_message is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Mensagem original não encontrada",
+                )
+            if reply_message.conversation_id != conversation_id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Não é possível responder a uma mensagem de outra conversa",
+                )
+            reply_to_content = reply_message.content
+            reply_to_sender_id = reply_message.sender_id
+            if reply_to_sender_id is not None:
+                sender = await self.repository.session.get(User, reply_to_sender_id)
+                if sender:
+                    reply_to_sender_name = sender.display_name or sender.username
+
         message = Message(
             sender_id=current_user.id,
             conversation_id=conversation_id,
             content=content,
+            reply_to_id=reply_to_id,
         )
         self.repository.session.add(message)
         await self.repository.session.commit()
@@ -331,6 +359,10 @@ class ConversationService:
             conversation_id=message.conversation_id,
             content=message.content,
             created_at=str(message.created_at) if message.created_at else "",
+            reply_to_id=message.reply_to_id,
+            reply_to_content=reply_to_content,
+            reply_to_sender_id=reply_to_sender_id,
+            reply_to_sender_name=reply_to_sender_name,
         )
 
     async def list_messages(
@@ -376,6 +408,23 @@ class ConversationService:
         result = await self.repository.session.exec(statement)
         messages = result.all()
 
+        # Carregar dados das mensagens referenciadas (reply_to)
+        reply_lookup: dict[int, tuple[str, int | None, str | None]] = {}
+        reply_ids = [m.reply_to_id for m in messages if m.reply_to_id is not None]
+        if reply_ids:
+            reply_stmt = select(Message).where(Message.id.in_(reply_ids))
+            reply_result = await self.repository.session.exec(reply_stmt)
+            reply_messages = {rm.id: rm for rm in reply_result.all()}
+            for reply_id in reply_ids:
+                rm = reply_messages.get(reply_id)
+                if rm:
+                    sender_name = None
+                    if rm.sender_id is not None:
+                        sender = await self.repository.session.get(User, rm.sender_id)
+                        if sender:
+                            sender_name = sender.display_name or sender.username
+                    reply_lookup[reply_id] = (rm.content, rm.sender_id, sender_name)
+
         return [
             MessageRead(
                 id=m.id,
@@ -383,6 +432,16 @@ class ConversationService:
                 conversation_id=m.conversation_id,
                 content=m.content,
                 created_at=str(m.created_at) if m.created_at else "",
+                reply_to_id=m.reply_to_id,
+                reply_to_content=reply_lookup.get(m.reply_to_id, (None, None, None))[0]
+                if m.reply_to_id
+                else None,
+                reply_to_sender_id=reply_lookup.get(m.reply_to_id, (None, None, None))[1]
+                if m.reply_to_id
+                else None,
+                reply_to_sender_name=reply_lookup.get(m.reply_to_id, (None, None, None))[2]
+                if m.reply_to_id
+                else None,
             )
             for m in messages
         ]

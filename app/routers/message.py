@@ -9,6 +9,7 @@ from app.models.message import Message
 from app.schemas.message import MessageCreate, MessageRead
 from app.schemas.conversation import ConversationRead, ConversationDetailRead
 from app.services.conversation import ConversationService
+from app.websocket.connection_manager import manager
 from sqlmodel import select, asc
 
 
@@ -27,11 +28,33 @@ async def send_message(
     service: ConversationService = Depends(get_conversation_service),
 ) -> MessageRead:
     """Enviar uma mensagem em uma conversa."""
-    return await service.send_message(
+    response = await service.send_message(
         current_user=current_user,
         conversation_id=conversation_id,
         content=message_data.content,
+        reply_to_id=message_data.reply_to_id,
     )
+
+    # Broadcast via WebSocket para os demais participantes
+    broadcast_message = {
+        "type": "message",
+        "data": {
+            "id": response.id,
+            "conversation_id": response.conversation_id,
+            "sender_id": response.sender_id,
+            "content": response.content,
+            "created_at": response.created_at if response.created_at else "",
+            "reply_to_id": response.reply_to_id,
+            "reply_to_content": response.reply_to_content,
+            "reply_to_sender_id": response.reply_to_sender_id,
+            "reply_to_sender_name": response.reply_to_sender_name,
+        },
+    }
+    await manager.broadcast_to_conversation(
+        conversation_id, broadcast_message, exclude_user_id=current_user.id
+    )
+
+    return response
 
 
 @router.get("/{conversation_id}/messages", response_model=list[MessageRead])
