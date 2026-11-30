@@ -285,7 +285,9 @@
           profileViewData: null,
           pendingAvatar: null,
           pendingAvatarFile: null,
-          pendingBanner: null
+          pendingBanner: null,
+          pendingBannerFile: null,
+          pendingBannerIsVideo: null
         };
       }
 
@@ -327,7 +329,7 @@
     const publicProfileChannel = new BroadcastChannel('bip_chat_public_profile');
 
     publicProfileChannel.onmessage = (event) => {
-      const { type, userId, avatarUrl } = event.data || {};
+      const { type, userId, avatarUrl, bannerUrl, bannerIsVideo } = event.data || {};
       if (!userId || !type) return;
 
       if (type === 'avatar_updated' && avatarUrl !== undefined) {
@@ -363,6 +365,42 @@
             session: {
               ...store.state.session,
               user: { ...store.state.session.user, avatarUrl: null }
+            }
+          });
+        }
+      }
+
+      if (type === 'banner_updated' && bannerUrl !== undefined) {
+        const usersLookup = { ...store.state.usersLookup };
+        if (usersLookup[userId]) {
+          usersLookup[userId] = { ...usersLookup[userId], bannerUrl, bannerIsVideo };
+        }
+        store.setState({ usersLookup });
+
+        const currentUserId = store.state.session?.user?.id;
+        if (currentUserId === userId && store.state.session?.user) {
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: { ...store.state.session.user, bannerUrl, bannerIsVideo }
+            }
+          });
+        }
+      }
+
+      if (type === 'banner_removed') {
+        const usersLookup = { ...store.state.usersLookup };
+        if (usersLookup[userId]) {
+          usersLookup[userId] = { ...usersLookup[userId], bannerUrl: null, bannerIsVideo: null };
+        }
+        store.setState({ usersLookup });
+
+        const currentUserId = store.state.session?.user?.id;
+        if (currentUserId === userId && store.state.session?.user) {
+          store.setState({
+            session: {
+              ...store.state.session,
+              user: { ...store.state.session.user, bannerUrl: null, bannerIsVideo: null }
             }
           });
         }
@@ -631,7 +669,8 @@
               status: 'online',
               bio: u.bio || '',
               avatarColor: u.avatar_color || '#D2B48C',
-              avatarUrl: u.avatar_url
+              avatarUrl: u.avatar_url,
+              bannerUrl: u.banner_url
             };
           });
           store.setState({ usersLookup });
@@ -649,7 +688,9 @@
               status: u.status || 'online',
               bio: u.bio || '',
               avatarColor: u.avatarColor || '#D2B48C',
-              avatarUrl: u.avatarUrl
+              avatarUrl: u.avatarUrl,
+              bannerUrl: u.bannerUrl || null,
+              bannerIsVideo: u.bannerUrl ? ['mp4', 'webm'].includes(u.bannerUrl.split('.').pop().toLowerCase()) : null
             };
           }
           return {
@@ -833,6 +874,7 @@
             customStatus: profile.custom_status || '',
             avatarUrl: profile.avatar_url,
             bannerUrl: profile.banner_url,
+            bannerIsVideo: profile.banner_url ? ['mp4', 'webm'].includes(profile.banner_url.split('.').pop().toLowerCase()) : null,
             createdAt: profile.created_at,
             isFriend: profile.is_friend || false,
             friendshipStatus: profile.friendship_status || 'none'
@@ -1163,6 +1205,8 @@
               bio: profile.bio || '',
               avatarColor: '#D2B48C',
               avatarUrl: profile.avatarUrl || null,
+              bannerUrl: profile.bannerUrl || null,
+              bannerIsVideo: profile.bannerUrl ? ['mp4', 'webm'].includes(profile.bannerUrl.split('.').pop().toLowerCase()) : null,
               customStatus: profile.customStatus || '',
               friendshipId: friendship.friendship_id || null
             } });
@@ -1175,7 +1219,9 @@
               status: 'offline',
               bio: profile.bio || '',
               avatarColor: '#D2B48C',
-              avatarUrl: profile.avatarUrl || null
+              avatarUrl: profile.avatarUrl || null,
+              bannerUrl: profile.bannerUrl || null,
+              bannerIsVideo: profile.bannerUrl ? ['mp4', 'webm'].includes(profile.bannerUrl.split('.').pop().toLowerCase()) : null
             };
             store.setState({ usersLookup });
           }
@@ -1999,9 +2045,22 @@
                 ...store.state.session,
                 user: {
                   ...store.state.session.user,
-                  bannerUrl: null
+                  bannerUrl: null,
+                  bannerIsVideo: null
                 }
               }
+            });
+            const currentUserId = store.state.session.user.id;
+            const usersLookup = { ...store.state.usersLookup };
+            if (usersLookup[currentUserId]) {
+              usersLookup[currentUserId] = { ...usersLookup[currentUserId], bannerUrl: null, bannerIsVideo: null };
+            }
+            store.setState({ usersLookup });
+            publicProfileChannel.postMessage({
+              type: 'banner_removed',
+              userId: currentUserId,
+              bannerUrl: null,
+              bannerIsVideo: null
             });
             ToastManager.show('Banner removido com sucesso.', 'info');
           })
@@ -2159,25 +2218,28 @@
       },
 
       selectBannerFile(event) {
-        const input = document.getElementById('profile-banner-input');
+        const input = event.target;
         if (!input || !input.files || input.files.length === 0) return;
 
         const file = input.files[0];
         const ext = file.name.split('.').pop().toLowerCase();
-        if (!['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
-          ToastManager.show('Tipo de arquivo não permitido. Use JPG, PNG ou WebP.', 'error');
+        const isVideo = ['mp4', 'webm'].includes(ext);
+        const validExt = isVideo ? ['mp4', 'webm'] : ['jpg', 'jpeg', 'png', 'webp'];
+        if (!validExt.includes(ext)) {
+          ToastManager.show('Tipo de arquivo não permitido. Use JPG, PNG, WebP, MP4 ou WebM.', 'error');
           input.value = '';
           return;
         }
-        if (file.size > 5 * 1024 * 1024) {
-          ToastManager.show('Arquivo muito grande. Limite: 5 MB.', 'error');
+        const maxSize = isVideo ? 15 * 1024 * 1024 : 5 * 1024 * 1024;
+        if (file.size > maxSize) {
+          ToastManager.show(`Arquivo muito grande. Limite: ${isVideo ? 15 : 5} MB.`, 'error');
           input.value = '';
           return;
         }
 
         const reader = new FileReader();
         reader.onload = (e) => {
-          store.setState({ pendingBanner: e.target.result });
+          store.setState({ pendingBanner: e.target.result, pendingBannerFile: file, pendingBannerIsVideo: isVideo });
         };
         reader.readAsDataURL(file);
       },
@@ -2187,14 +2249,14 @@
 
         store.setState({ isLoading: true });
 
-        const input = document.getElementById('profile-banner-input');
-        const file = input ? input.files[0] : null;
+        const file = store.state.pendingBannerFile;
         if (!file) {
           store.setState({ isLoading: false, pendingBanner: null });
           ToastManager.show('Arquivo não encontrado. Selecione novamente.', 'error');
           return;
         }
 
+        const isVideo = ['mp4', 'webm'].includes(file.name.split('.').pop().toLowerCase());
         const formData = new FormData();
         formData.append('file', file);
 
@@ -2206,7 +2268,7 @@
           body: formData
         })
           .then(async (response) => {
-            store.setState({ isLoading: false, pendingBanner: null });
+            store.setState({ isLoading: false, pendingBanner: null, pendingBannerFile: null, pendingBannerIsVideo: null });
 
             if (!response.ok) {
               const err = await response.json().catch(() => ({ detail: 'Erro ao enviar banner' }));
@@ -2215,29 +2277,55 @@
             }
 
             const data = await response.json();
+            const currentUserId = store.state.session.user.id;
+            const bannerUrl = data.banner_url;
+            const bannerIsVideo = ['mp4', 'webm'].includes(bannerUrl.split('.').pop().toLowerCase());
             store.setState({
               session: {
                 ...store.state.session,
                 user: {
                   ...store.state.session.user,
-                  bannerUrl: data.banner_url
+                  bannerUrl,
+                  bannerIsVideo
                 }
               }
             });
+            // Atualizar usersLookup para refletir o novo banner
+            const usersLookup = { ...store.state.usersLookup };
+            if (usersLookup[currentUserId]) {
+              usersLookup[currentUserId] = { ...usersLookup[currentUserId], bannerUrl, bannerIsVideo };
+            }
+            store.setState({ usersLookup });
+            // Notificar outras abas sobre a atualização pública (apenas dados públicos, sem tokens)
+            publicProfileChannel.postMessage({
+              type: 'banner_updated',
+              userId: currentUserId,
+              bannerUrl,
+              bannerIsVideo
+            });
+            const input = document.getElementById('profile-banner-input');
+            const inputSettings = document.getElementById('settings-banner-input');
             if (input) input.value = '';
+            if (inputSettings) inputSettings.value = '';
             ToastManager.show('Banner atualizado com sucesso!', 'success');
           })
           .catch((error) => {
             console.error('[confirmBannerUpload]', error);
-            store.setState({ isLoading: false, pendingBanner: null });
+            store.setState({ isLoading: false, pendingBanner: null, pendingBannerFile: null, pendingBannerIsVideo: null });
             ToastManager.show('Não foi possível enviar o banner. Tente novamente.', 'error');
           });
       },
 
       cancelBannerUpload() {
         const input = document.getElementById('profile-banner-input');
+        const inputSettings = document.getElementById('settings-banner-input');
         if (input) input.value = '';
-        store.setState({ pendingBanner: null });
+        if (inputSettings) inputSettings.value = '';
+        store.setState({ pendingBanner: null, pendingBannerFile: null, pendingBannerIsVideo: null });
+      },
+
+      uploadBanner(event) {
+        document.getElementById('profile-banner-input')?.click();
       },
 
       toggleSetting(key) {
@@ -3320,6 +3408,63 @@
                     onchange="Actions.selectAvatarFile(event)" />
                 </div>
 
+                <!-- Gerenciamento de Banner de Perfil -->
+                <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-4">
+                  <h3 class="text-sm font-bold text-bip-text">Banner de Perfil</h3>
+
+                  ${store.state.pendingBanner ? `
+                    <div class="p-4 rounded-2xl bg-bip-bg/30 border border-bip-border/50 space-y-3">
+                      ${store.state.pendingBannerIsVideo ? `
+                        <video src="${store.state.pendingBanner}" alt="Pré-visualização do banner" class="w-full h-24 object-cover border border-bip-border rounded-xl" autoplay muted loop playsinline></video>
+                      ` : `
+                        <img src="${store.state.pendingBanner}" alt="Pré-visualização do banner" class="w-full h-24 object-cover border border-bip-border rounded-xl" />
+                      `}
+                      <div class="flex gap-2">
+                        <button onclick="Actions.confirmBannerUpload()"
+                          class="flex-1 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                          Salvar banner
+                        </button>
+                        <button onclick="Actions.cancelBannerUpload()"
+                          class="flex-1 py-2 rounded-xl bg-bip-bg text-bip-muted text-xs font-semibold border border-bip-border hover:bg-bip-elevated transition">
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ` : user.bannerUrl ? `
+                    <div class="flex gap-2">
+                      <button onclick="document.getElementById('settings-banner-input').click()"
+                        class="flex-1 py-2.5 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                        Alterar banner
+                      </button>
+                      <button onclick="Actions.removeBanner()"
+                        class="flex-1 py-2.5 rounded-xl bg-bip-bg text-bip-danger text-xs font-semibold border border-bip-border hover:bg-bip-elevated transition">
+                        Remover banner
+                      </button>
+                    </div>
+                  ` : `
+                    <button onclick="document.getElementById('settings-banner-input').click()"
+                      class="w-full py-2.5 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                      Adicionar banner
+                    </button>
+                  `}
+
+                  <div class="text-[10px] text-bip-muted text-center">
+                    Formatos aceitos: JPG, PNG, WebP, MP4, WebM • Limite: 5 MB (imagem) / 15 MB (vídeo)
+                  </div>
+
+                  <input type="file" id="settings-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
+                    onchange="Actions.selectBannerFile(event)" />
+                </div>
+
+                <!-- Pré-visualização do Perfil -->
+                <div class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-3">
+                  <button onclick="Actions.viewProfile(store.state.session?.user?.id)"
+                    class="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                    ${Assets.icon('eye', 'w-4 h-4')}
+                    Visualizar meu perfil
+                  </button>
+                </div>
+
                 <!-- Formulário de Perfil -->
               <form onsubmit="Actions.updateProfile(event)" class="p-6 rounded-3xl bg-bip-elevated border border-bip-border space-y-5">
                 <div class="flex items-center gap-4">
@@ -3441,7 +3586,11 @@
               <div class="p-6 space-y-5">
                 ${user.bannerUrl ? `
                   <div class="relative h-32 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50">
-                    <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-full object-cover" />
+                    ${user.bannerIsVideo ? `
+                      <video src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-full object-cover" autoplay muted loop playsinline></video>
+                    ` : `
+                      <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-full object-cover" />
+                    `}
                     ${isOwn ? `
                       <div class="absolute top-2 right-2">
                         <button onclick="event.stopPropagation(); Actions.uploadBanner(event)"
@@ -3515,6 +3664,11 @@
                     <span class="w-2 h-2 rounded-full ${userStatus === 'online' ? 'bg-bip-emerald' : 'bg-bip-muted'}"></span>
                     <span class="text-xs text-bip-muted">${userStatus === 'online' ? 'Online' : userStatus === 'idle' ? 'Ausente' : 'Offline'}</span>
                   </div>
+                  ${user.bio ? `
+                    <div class="mt-2 px-3 py-2 rounded-xl bg-bip-bg/50 border border-bip-border/50 text-[12px] text-bip-text/90 max-w-xs leading-relaxed">
+                      ${user.bio}
+                    </div>
+                  ` : ''}
                 </div>
 
                 ${!isOwn ? `
@@ -3558,7 +3712,11 @@
                 <div class="p-4 rounded-xl bg-bip-bg/30 border border-bip-border/50 space-y-3">
                   ${store.state.pendingBanner ? `
                     <div class="relative group">
-                      <img src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-24 object-cover rounded-xl border border-bip-border" />
+                      ${store.state.pendingBannerIsVideo ? `
+                        <video src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-24 object-cover rounded-xl border border-bip-border" autoplay muted loop playsinline></video>
+                      ` : `
+                        <img src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-24 object-cover rounded-xl border border-bip-border" />
+                      `}
                       <div class="flex gap-2 mt-2">
                         <button onclick="event.stopPropagation(); Actions.confirmBannerUpload()"
                           class="flex-1 py-2 rounded-xl bg-bip-sand text-bip-bg font-semibold text-xs hover:bg-bip-sandHover transition">
@@ -3569,12 +3727,16 @@
                           Cancelar
                         </button>
                       </div>
-                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp" class="hidden"
+                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
                         onchange="Actions.selectBannerFile(event)" />
                     </div>
                   ` : user.bannerUrl ? `
                     <div class="relative group">
-                      <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-24 object-cover rounded-xl border border-bip-border/50" />
+                      ${user.bannerIsVideo ? `
+                        <video src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-24 object-cover rounded-xl border border-bip-border/50" autoplay muted loop playsinline></video>
+                      ` : `
+                        <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-24 object-cover rounded-xl border border-bip-border/50" />
+                      `}
                       <div class="absolute top-2 right-2 flex gap-1">
                         <button onclick="event.stopPropagation(); document.getElementById('profile-banner-input').click()"
                           class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
@@ -3585,7 +3747,7 @@
                           ${Assets.icon('trash', 'w-4 h-4')}
                         </button>
                       </div>
-                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp" class="hidden"
+                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
                         onchange="Actions.selectBannerFile(event)" />
                     </div>
                   ` : `
