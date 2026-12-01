@@ -11,7 +11,7 @@ from app.repository.conversation import ConversationRepository
 from app.repository.user import UserRepository
 from app.repository.notification import NotificationRepository
 from app.schemas.friendship import FriendshipCreate, FriendshipRead, FriendshipStatus
-from app.routers.websocket import manager
+from app.routers.websocket import manager, notification_manager
 
 
 class FriendshipError(Exception):
@@ -141,6 +141,25 @@ class FriendshipService:
         await self.session.commit()
         await self.session.refresh(friendship)
 
+        # Broadcast em tempo real para o addressee
+        try:
+            await notification_manager.send_to_user(
+                addressee_id,
+                {
+                    "type": "friend_request_received",
+                    "data": {
+                        "friendship_id": friendship.id,
+                        "requester_id": current_user_id,
+                        "addressee_id": addressee_id,
+                        "requester_username": requester_username,
+                        "created_at": str(friendship.created_at) if friendship.created_at else "",
+                    },
+                },
+            )
+        except Exception:
+            # Não falhar a requisição por erro de broadcast
+            pass
+
         return self._friendship_to_read(friendship, current_user_id), True
 
     async def accept_request(self, friendship_id: int, current_user_id: int) -> FriendshipRead:
@@ -178,6 +197,24 @@ class FriendshipService:
 
         await self.session.commit()
         await self.session.refresh(accepted)
+
+        # Broadcast em tempo real para o requester
+        try:
+            await notification_manager.send_to_user(
+                friendship.requester_id,
+                {
+                    "type": "friend_request_accepted",
+                    "data": {
+                        "friendship_id": friendship.id,
+                        "requester_id": friendship.requester_id,
+                        "addressee_id": current_user_id,
+                        "addressee_username": addressee_username,
+                    },
+                },
+            )
+        except Exception:
+            # Não falhar a requisição por erro de broadcast
+            pass
 
         return self._friendship_to_read(accepted, current_user_id)
 

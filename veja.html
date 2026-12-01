@@ -206,6 +206,7 @@
         const icons = {
           chat: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>`,
           users: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/></svg>`,
+          user: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>`,
           groups: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>`,
           bell: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>`,
           settings: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>`,
@@ -333,7 +334,10 @@
           replyingTo: null,
           typingUsers: {},
           pendingFrame: null,
-          pendingProfileColor: null
+          pendingProfileColor: null,
+          categories: {},
+          categoryExpanded: {},
+          selectedCategoryId: null
         };
       }
 
@@ -557,7 +561,15 @@
 
         if (!response.ok) {
           const err = await response.json().catch(() => ({ detail: 'Erro na requisição' }));
-          throw new Error(err.detail || 'Erro inesperado');
+          const detail = err.detail;
+          const detailStr = detail !== undefined && typeof detail !== 'string'
+            ? JSON.stringify(detail)
+            : (detail || 'Erro inesperado');
+          throw new Error(detailStr);
+        }
+
+        if (response.status === 204) {
+          return null;
         }
 
         return await response.json();
@@ -602,12 +614,10 @@
                 senderName:
                   m.sender_id === currentUserId
                     ? 'Você'
-                    : m.sender_id === 'me'
-                      ? 'Você'
-                      : sender
-                        ? sender.displayName || sender.username
-                        : 'Usuário',
-                senderAvatar: sender ? sender.avatarUrl : null,
+                    : m.sender_name
+                      || (sender ? sender.displayName || sender.username : 'Usuário'),
+                senderAvatar: m.sender_avatar_url
+                  || (sender ? sender.avatarUrl : null),
                 senderFrameId: sender ? sender.frameId : (m.sender_frame_id ?? null),
                 content: m.content,
                 timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
@@ -622,6 +632,10 @@
               this.handleTypingStart(conversationId, data.data);
             } else if (data.type === 'typing:stop' && data.data) {
               this.handleTypingStop(conversationId, data.data);
+            } else if (data.type === 'group.member_removed' && data.data) {
+              this.handleGroupMemberRemoved(data.data);
+            } else if (data.type === 'group.member_left' && data.data) {
+              this.handleGroupMemberLeft(data.data);
             }
           } catch (e) {
             console.error('[WS onmessage]', e);
@@ -682,6 +696,16 @@
             const data = JSON.parse(event.data);
             if (data.type === 'unread_count' && data.data) {
               store.setState({ notificationUnreadCount: data.data.count });
+            } else if (data.type === 'friend_request_received' && data.data) {
+              this.handleFriendRequestReceived(data.data);
+            } else if (data.type === 'friend_request_accepted' && data.data) {
+              this.handleFriendRequestAccepted(data.data);
+            } else if (data.type === 'group_member_added' && data.data) {
+              this.handleGroupMemberAdded(data.data);
+            } else if (data.type === 'group.member_removed' && data.data) {
+              this.handleGroupMemberRemoved(data.data);
+            } else if (data.type === 'group.member_left' && data.data) {
+              this.handleGroupMemberLeft(data.data);
             }
           } catch (e) {
             console.error('[WS notification onmessage]', e);
@@ -782,6 +806,278 @@
           }
         }
         store.setState({ typingUsers });
+      }
+
+      /**
+       * Processa notificação de solicitação de amizade recebida em tempo real.
+       */
+      handleFriendRequestReceived(data) {
+        const currentUserId = store.state.session?.user?.id;
+        if (!currentUserId) return;
+
+        const requesterId = data.requester_id;
+        const friendshipId = data.friendship_id;
+        const requesterUsername = data.requester_username || 'Usuário';
+
+        // Buscar ou criar entrada no usersLookup para o solicitante
+        let requesterInfo = store.state.usersLookup[requesterId];
+        if (!requesterInfo) {
+          requesterInfo = {
+            id: requesterId,
+            username: requesterUsername,
+            displayName: requesterUsername,
+            status: 'online',
+            bio: '',
+            avatarColor: '#D2B48C',
+            avatarUrl: null,
+          };
+          store.setState({
+            usersLookup: { ...store.state.usersLookup, [requesterId]: requesterInfo },
+          });
+        }
+
+        // Evitar duplicatas na lista de pedidos recebidos
+        const alreadyExists = store.state.friendRequests.incoming.some(
+          (r) => r.id === friendshipId
+        );
+        if (alreadyExists) return;
+
+        store.setState({
+          friendRequests: {
+            ...store.state.friendRequests,
+            incoming: [
+              ...store.state.friendRequests.incoming,
+              {
+                id: friendshipId,
+                user: {
+                  id: requesterInfo.id,
+                  username: requesterInfo.username,
+                  displayName: requesterInfo.displayName,
+                  status: requesterInfo.status || 'online',
+                  bio: requesterInfo.bio || '',
+                  avatarColor: requesterInfo.avatarColor || '#D2B48C',
+                  avatarUrl: requesterInfo.avatarUrl || null,
+                },
+                createdAt: data.created_at || '',
+              },
+            ],
+          },
+        });
+        ToastManager.show(
+          `Nova solicitação de amizade de ${requesterInfo.displayName}!`,
+          'info'
+        );
+      }
+
+      /**
+       * Processa notificação de solicitação de amizade aceita em tempo real.
+       */
+      handleFriendRequestAccepted(data) {
+        const currentUserId = store.state.session?.user?.id;
+        if (!currentUserId) return;
+
+        const friendshipId = data.friendship_id;
+        const requesterId = data.requester_id;
+        const addresseeId = data.addressee_id;
+        const addresseeUsername = data.addressee_username || 'Usuário';
+
+        // Determinar quem é o amigo (o outro usuário)
+        const friendId = currentUserId === addresseeId ? requesterId : addresseeId;
+        const friendUsername =
+          currentUserId === addresseeId
+            ? (data.requester_username || 'Usuário')
+            : addresseeUsername;
+
+        // Buscar ou criar entrada no usersLookup para o amigo
+        let friendInfo = store.state.usersLookup[friendId];
+        if (!friendInfo) {
+          friendInfo = {
+            id: friendId,
+            username: friendUsername,
+            displayName: friendUsername,
+            status: 'online',
+            bio: '',
+            avatarColor: '#D2B48C',
+            avatarUrl: null,
+          };
+          store.setState({
+            usersLookup: { ...store.state.usersLookup, [friendId]: friendInfo },
+          });
+        }
+
+        // Evitar duplicatas na lista de amigos
+        const alreadyFriend = store.state.friends.some((f) => f.id === friendId);
+        if (!alreadyFriend) {
+          store.setState({
+            friends: [
+              ...store.state.friends,
+              {
+                id: friendInfo.id,
+                username: friendInfo.username,
+                displayName: friendInfo.displayName,
+                status: friendInfo.status || 'online',
+                bio: friendInfo.bio || '',
+                avatarColor: friendInfo.avatarColor || '#D2B48C',
+                avatarUrl: friendInfo.avatarUrl || null,
+              },
+            ],
+          });
+        }
+
+        // Remover da lista de pedidos recebidos se o usuário atual é o destinatário
+        if (currentUserId === addresseeId) {
+          store.setState({
+            friendRequests: {
+              ...store.state.friendRequests,
+              incoming: store.state.friendRequests.incoming.filter(
+                (r) => r.id !== friendshipId
+              ),
+            },
+          });
+        }
+
+        // Remover da lista de pedidos enviados se o usuário atual é o solicitante
+        if (currentUserId === requesterId) {
+          store.setState({
+            friendRequests: {
+              ...store.state.friendRequests,
+              outgoing: store.state.friendRequests.outgoing.filter(
+                (r) => r.id !== friendshipId
+              ),
+            },
+          });
+        }
+
+        ToastManager.show(
+          `${friendInfo.displayName} agora está na sua lista de amigos!`,
+          'success'
+        );
+      }
+
+      /**
+       * Processa notificação de entrada em grupo em tempo real.
+       */
+      handleGroupMemberAdded(data) {
+        const currentUserId = store.state.session?.user?.id;
+        const groupId = data.group_id;
+        const groupName = data.group_name || 'Grupo';
+        const addedBy = data.added_by;
+
+        if (!groupId) return;
+
+        // Evitar duplicatas na lista de grupos
+        const alreadyExists = store.state.groups.some((g) => g.id === groupId);
+        if (alreadyExists) return;
+
+        // Buscar info do usuário que adicionou
+        let adderInfo = store.state.usersLookup[addedBy];
+        if (!adderInfo) {
+          adderInfo = {
+            id: addedBy,
+            username: 'desconhecido',
+            displayName: 'Usuário',
+            status: 'online',
+            bio: '',
+            avatarColor: '#D2B48C',
+            avatarUrl: null,
+          };
+        }
+
+        store.setState({
+          groups: [
+            ...store.state.groups,
+            {
+              id: groupId,
+              name: groupName,
+              description: '',
+              image_url: null,
+              invite_code: null,
+              memberCount: 0,
+              myRole: 'MEMBER',
+              channels: [],
+              channelsLoaded: false,
+              members: [],
+            },
+          ],
+        });
+        ToastManager.show(
+          `Você foi adicionado ao grupo "${groupName}" por ${adderInfo.displayName}!`,
+          'info'
+        );
+      }
+
+      handleGroupMemberRemoved(data) {
+        const currentUserId = store.state.session?.user?.id;
+        const groupId = data.group_id;
+        const removedUserId = data.user_id;
+        const removedBy = data.removed_by;
+
+        if (removedUserId === currentUserId) {
+          // O usuário atual foi removido do grupo
+          ToastManager.show('Você foi removido do grupo.', 'error');
+
+          const group = store.state.groups.find(g => g.id === groupId);
+          if (group && group.channels) {
+            group.channels.forEach(ch => {
+              if (ch.conversationId) {
+                wsClient.disconnectConversation(ch.conversationId);
+              }
+            });
+          }
+
+          store.setState({
+            groups: store.state.groups.filter(g => g.id !== groupId),
+            selectedGroupId: store.state.selectedGroupId === groupId ? null : store.state.selectedGroupId,
+            selectedChannelId: null,
+          });
+        } else {
+          // Outro membro foi removido - atualizar lista de membros
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              memberCount: Math.max(1, g.memberCount - 1),
+              members: g.members.filter(m => m.user_id !== removedUserId)
+            };
+          });
+          store.setState({ groups });
+          ToastManager.show('Membro removido do grupo.', 'info');
+        }
+      }
+
+      handleGroupMemberLeft(data) {
+        const currentUserId = store.state.session?.user?.id;
+        const groupId = data.group_id;
+        const leftUserId = data.user_id;
+
+        if (leftUserId === currentUserId) {
+          ToastManager.show('Você saiu do grupo.', 'info');
+
+          const group = store.state.groups.find(g => g.id === groupId);
+          if (group && group.channels) {
+            group.channels.forEach(ch => {
+              if (ch.conversationId) {
+                wsClient.disconnectConversation(ch.conversationId);
+              }
+            });
+          }
+
+          store.setState({
+            groups: store.state.groups.filter(g => g.id !== groupId),
+            selectedGroupId: store.state.selectedGroupId === groupId ? null : store.state.selectedGroupId,
+            selectedChannelId: null,
+          });
+        } else {
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              memberCount: Math.max(1, g.memberCount - 1),
+              members: g.members.filter(m => m.user_id !== leftUserId)
+            };
+          });
+          store.setState({ groups });
+        }
       }
 
       /**
@@ -1007,7 +1303,9 @@
 
         try {
           const conversations = await api.request('/conversations/', { method: 'GET' });
-          const formatted = conversations.map(c => {
+          const formatted = conversations
+            .filter(c => !c.group_id)
+            .map(c => {
             const otherUser = c.other_user_id ? getUserInfo(c.other_user_id) : null;
             return {
               id: c.id,
@@ -1095,6 +1393,8 @@
               id: g.id,
               name: g.name,
               description: g.description || '',
+              image_url: g.image_url || null,
+              invite_code: g.invite_code || null,
               memberCount: g.members.length,
               myRole: myMember ? myMember.role : 'MEMBER',
               channels: [],
@@ -1103,10 +1403,14 @@
           });
           store.setState({ groups: formattedGroups });
 
-          // Carregar canais de cada grupo
-          for (const g of formattedGroups) {
-            await Actions.loadGroupChannels(g.id);
-          }
+          // Carregar canais de cada grupo em paralelo (não bloqueia um no outro)
+          await Promise.all(
+            formattedGroups.map(g =>
+              Actions.loadGroupChannels(g.id).catch(e =>
+                console.error(`[loadDashboardData] grupo ${g.id} canais:`, e)
+              )
+            )
+          );
         } catch (e) {
           console.error('[loadDashboardData] groups', e);
         }
@@ -1336,9 +1640,15 @@
         `);
       }
 
-      static openCreateChannelModal(groupId) {
+      static openCreateChannelModal(groupId, categoryId = null) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        const cats = (store.state.categories[groupId] || []).filter(c => !categoryId || c.id === categoryId || true);
+        const catOptions = (store.state.categories[groupId] || []).map(c => `
+          <option value="${c.id}" ${categoryId === c.id ? 'selected' : ''}>${c.name}</option>
+        `).join('');
+        const uncategorizedOpt = categoryId === null ? 'selected' : '';
         this.open(`
-          <form onsubmit="Actions.handleCreateChannel(event, '${groupId}')">
+          <form onsubmit="Actions.handleCreateChannel(event, '${groupId}', ${categoryId ? `'${categoryId}'` : 'null'})">
             <div class="p-5 border-b border-bip-border flex items-center justify-between">
               <h3 class="text-base font-semibold text-bip-text">Criar canal de texto</h3>
               <button type="button" onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
@@ -1359,6 +1669,13 @@
                 <label class="block text-xs font-medium text-bip-muted mb-1.5">Tópico do canal</label>
                 <input id="new-channel-topic" type="text" maxlength="90" placeholder="Sobre o que vamos conversar aqui?"
                   class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text placeholder-bip-subtle focus:outline-none focus:border-bip-sand transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Categoria</label>
+                <select id="new-channel-category" class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition">
+                  <option value="" ${uncategorizedOpt}>Sem categoria</option>
+                  ${catOptions}
+                </select>
               </div>
             </div>
             <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
@@ -1383,11 +1700,65 @@
           f => !group.members.some(m => m.id === f.id)
         );
 
+        // Construir HTML da foto do grupo
+        let groupImageHtml = '';
+        if (group.image_url) {
+          groupImageHtml = '<img src="' + api.baseUrl + group.image_url + '" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />';
+        } else {
+          groupImageHtml = '<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">' + group.name.charAt(0).toUpperCase() + '</div>';
+        }
+
+        // Construir HTML de upload de imagem
+        let imageUploadHtml = '';
+        if (canManage) {
+          imageUploadHtml = '<div>';
+          imageUploadHtml += '<span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Foto do grupo</span>';
+          imageUploadHtml += '<div class="mt-3 flex flex-col gap-3">';
+          imageUploadHtml += '<div class="flex items-center gap-3">';
+          imageUploadHtml += groupImageHtml;
+          imageUploadHtml += '<div class="flex-1">';
+          imageUploadHtml += '<label class="block text-xs font-medium text-bip-muted mb-1">Selecionar imagem</label>';
+          imageUploadHtml += '<input type="file" id="group-image-input" accept="image/jpeg,image/png,image/webp" class="w-full px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />';
+          imageUploadHtml += '<p class="text-[10px] text-bip-muted mt-1">Máx. 2 MB. Formatos: JPG, PNG, WEBP.</p>';
+          imageUploadHtml += '</div>';
+          imageUploadHtml += '<button onclick="Actions.uploadGroupImage(\'' + groupId + '\')" class="px-3 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">Enviar</button>';
+          imageUploadHtml += '</div>';
+          if (group.image_url) {
+            imageUploadHtml += '<button onclick="Actions.removeGroupImage(\'' + groupId + '\')" class="px-3 py-2 rounded-xl bg-bip-bg text-bip-danger border border-bip-danger/30 text-xs font-semibold hover:bg-bip-danger/10 transition">Remover foto</button>';
+          }
+          imageUploadHtml += '</div>';
+          imageUploadHtml += '</div>';
+        }
+
+        // Construir HTML de código de convite
+        let inviteCodeHtml = '';
+        if (canManage) {
+          inviteCodeHtml = '<div>';
+          inviteCodeHtml += '<span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Código de convite</span>';
+          inviteCodeHtml += '<div class="mt-3 space-y-3">';
+          inviteCodeHtml += '<div class="flex items-center gap-2 bg-bip-bg border border-bip-border rounded-xl p-2.5">';
+          if (group.invite_code) {
+            inviteCodeHtml += '<span id="invite-code-display" class="font-mono text-xs font-bold text-bip-text select-all">' + group.invite_code + '</span>';
+            inviteCodeHtml += '<button onclick="Actions.copyInviteCode(\'' + groupId + '\')" class="px-2.5 py-1 rounded-lg bg-bip-bg text-bip-text text-xs font-medium border border-bip-border hover:bg-bip-hover transition" title="Copiar código">' + Assets.icon('copy', 'w-3.5 h-3.5') + ' Copiar</button>';
+            inviteCodeHtml += '<div class="flex gap-2">';
+            inviteCodeHtml += '<button onclick="Actions.regenerateInviteCode(\'' + groupId + '\')" class="flex-1 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-xs font-medium text-bip-text hover:bg-bip-hover transition">Regenerar código</button>';
+            inviteCodeHtml += '<button onclick="Actions.revokeInviteCode(\'' + groupId + '\')" class="flex-1 px-3 py-2 rounded-xl bg-bip-bg text-bip-danger border border-bip-danger/30 text-xs font-medium hover:bg-bip-danger/10 transition">Revogar</button>';
+            inviteCodeHtml += '</div>';
+          } else {
+            inviteCodeHtml += '<span class="text-xs text-bip-muted">Nenhum código ativo</span>';
+            inviteCodeHtml += '<button onclick="Actions.generateInviteCode(\'' + groupId + '\')" class="flex-1 px-3 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">Gerar código</button>';
+          }
+          inviteCodeHtml += '</div>';
+          inviteCodeHtml += '<p class="text-[10px] text-bip-muted">Compartilhe este código para que outros entrem no grupo.</p>';
+          inviteCodeHtml += '</div>';
+          inviteCodeHtml += '</div>';
+        }
+
         this.open(`
           <div class="p-5 border-b border-bip-border flex items-center justify-between">
             <div>
               <h3 class="text-base font-semibold text-bip-text">${group.name}</h3>
-              <p class="text-xs text-bip-muted mt-0.5">Gerenciamento de membros e permissões (${group.myRole})</p>
+              <p class="text-xs text-bip-muted mt-0.5">Gerenciamento de grupo (${group.myRole})</p>
             </div>
             <button onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
               ${Assets.icon('x', 'w-4 h-4')}
@@ -1399,14 +1770,18 @@
               <p class="text-sm text-bip-text mt-1 bg-bip-bg p-3 rounded-xl border border-bip-border">${group.description || 'Sem descrição definida.'}</p>
             </div>
 
+            ${imageUploadHtml}
+
+            ${inviteCodeHtml}
+
             ${canManage && availableFriends.length > 0 ? `
               <div>
                 <span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Adicionar amigo ao grupo</span>
                 <div class="mt-2 flex gap-2">
                   <select id="add-member-select" class="flex-1 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-xs text-bip-text focus:outline-none focus:border-bip-sand">
-                    ${availableFriends.map(f => `<option value="${f.id}">${f.displayName} (@${f.username})</option>`).join('')}
+                    ${availableFriends.map(f => '<option value="' + f.id + '">' + f.displayName + ' (@' + f.username + ')</option>').join('')}
                   </select>
-                  <button onclick="Actions.addMemberToGroup('${group.id}')" class="px-3.5 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
+                  <button onclick="Actions.addMemberToGroup(\'' + groupId + '\')" class="px-3.5 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
                     Adicionar
                   </button>
                 </div>
@@ -1468,6 +1843,88 @@
               Fechar
             </button>
           </div>
+        `);
+      }
+
+      static openCreateCategoryModal(groupId) {
+        const colors = ['#3B7A57', '#7C3AED', '#B91C1C', '#D97706', '#0891B2', '#BE185D'];
+        const colorButtons = colors.map(c => `
+          <button type="button" onclick="document.getElementById('cat-color').value='${c}'; this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('ring-2','ring-bip-sand')); this.classList.add('ring-2','ring-bip-sand')"
+            class="w-8 h-8 rounded-full p-0.5 border border-bip-border transition-all hover:scale-110 ${c === '#3B7A57' ? 'ring-2 ring-bip-sand' : ''}"
+            style="background-color: ${c}"></button>
+        `).join('');
+        this.open(`
+          <form onsubmit="event.preventDefault(); Actions.createCategory('${groupId}', document.getElementById('new-category-name').value.trim(), document.getElementById('cat-color').value || null)">
+            <div class="p-5 border-b border-bip-border flex items-center justify-between">
+              <h3 class="text-base font-semibold text-bip-text">Nova categoria</h3>
+              <button type="button" onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                ${Assets.icon('x', 'w-4 h-4')}
+              </button>
+            </div>
+            <div class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome da categoria *</label>
+                <input id="new-category-name" type="text" required maxlength="100" placeholder="Ex: Roblox"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Cor (opcional)</label>
+                <div class="flex gap-2">
+                  <input type="hidden" id="cat-color" value="#3B7A57" />
+                  ${colorButtons}
+                </div>
+              </div>
+            </div>
+            <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
+              <button type="button" onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Cancelar
+              </button>
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                Criar categoria
+              </button>
+            </div>
+          </form>
+        `);
+      }
+
+      static openRenameCategoryModal(groupId, categoryId, currentName, currentColor) {
+        const colors = ['#3B7A57', '#7C3AED', '#B91C1C', '#D97706', '#0891B2', '#BE185D'];
+        const colorButtons = colors.map(c => `
+          <button type="button" onclick="document.getElementById('cat-color-edit').value='${c}'; this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('ring-2','ring-bip-sand')); this.classList.add('ring-2','ring-bip-sand')"
+            class="w-8 h-8 rounded-full p-0.5 border border-bip-border transition-all hover:scale-110 ${c === currentColor ? 'ring-2 ring-bip-sand' : ''}"
+            style="background-color: ${c}"></button>
+        `).join('');
+        this.open(`
+          <form onsubmit="event.preventDefault(); Actions.renameCategory('${groupId}', '${categoryId}', document.getElementById('rename-category-name').value.trim(), document.getElementById('cat-color-edit').value || null)">
+            <div class="p-5 border-b border-bip-border flex items-center justify-between">
+              <h3 class="text-base font-semibold text-bip-text">Renomear categoria</h3>
+              <button type="button" onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                ${Assets.icon('x', 'w-4 h-4')}
+              </button>
+            </div>
+            <div class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome da categoria *</label>
+                <input id="rename-category-name" type="text" required maxlength="100" value="${ToastManager.escape(currentName)}"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Cor (opcional)</label>
+                <div class="flex gap-2">
+                  <input type="hidden" id="cat-color-edit" value="${currentColor || '#3B7A57'}" />
+                  ${colorButtons}
+                </div>
+              </div>
+            </div>
+            <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
+              <button type="button" onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Cancelar
+              </button>
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                Salvar
+              </button>
+            </div>
+          </form>
         `);
       }
     }
@@ -1853,7 +2310,7 @@
         this.scrollMessagesToBottom();
       },
 
-      selectGroup(groupId) {
+      async selectGroup(groupId) {
         const group = store.state.groups.find(g => g.id === groupId);
         if (!group) return;
         store.setState({
@@ -1864,11 +2321,11 @@
           mobileDrawerOpen: false
         });
         this.clearAllTyping();
-        this.loadGroupChannels(groupId);
-        // Se canais já carregados, definir canal padrão imediatamente
-        // para permitir envio de mensagens sem depender do carregamento assíncrono
-        if (group.channelsLoaded && group.channels.length > 0) {
-          const defaultChannel = group.channels.find(c => c.isDefault) || group.channels[0];
+        await this.loadGroupChannels(groupId);
+        // Re-ler o grupo após carregar os canais (loadGroupChannels atualiza o estado)
+        const updatedGroup = store.state.groups.find(g => g.id === groupId);
+        if (updatedGroup && updatedGroup.channels && updatedGroup.channels.length > 0) {
+          const defaultChannel = updatedGroup.channels.find(c => c.isDefault) || updatedGroup.channels[0];
           store.setState({ selectedChannelId: defaultChannel.id });
         }
       },
@@ -1880,14 +2337,34 @@
 
         try {
           const channels = await api.request(`/groups/${groupId}/channels`, { method: 'GET' });
+          let cats = [];
+          try {
+            cats = await api.request(`/groups/${groupId}/categories`, { method: 'GET' });
+          } catch (catErr) {
+            console.warn('[loadGroupCategories] Falha ao carregar categorias, continuando sem elas:', catErr.message);
+          }
           const formatted = channels.map(c => ({
             id: c.id,
             name: c.name,
             topic: c.topic || '',
             isDefault: c.isDefault || false,
+            categoryId: c.category_id || null,
+            order: c.order || 0,
             conversationId: c.conversation_id,
             messages: []
           }));
+          // Index categories by group id
+          const categoriesByGroup = { ...store.state.categories };
+          categoriesByGroup[groupId] = cats.map(cat => ({
+            id: cat.id,
+            name: cat.name,
+            color: cat.color || null,
+            order: cat.order || 0,
+            channelCount: cat.channel_count || 0,
+            createdAt: cat.created_at || ''
+          }));
+          store.setState({ categories: categoriesByGroup });
+
           const groups = store.state.groups.map(g => {
             if (g.id !== groupId) return g;
             return { ...g, channels: formatted, channelsLoaded: true };
@@ -2082,10 +2559,13 @@
         }
       },
 
-      handleCreateChannel(event, groupId) {
+      async handleCreateChannel(event, groupId, categoryId = null) {
         event.preventDefault();
         const rawName = document.getElementById('new-channel-name')?.value.trim();
         const topic = document.getElementById('new-channel-topic')?.value.trim();
+        const catSelect = document.getElementById('new-channel-category');
+        const selectedCatId = catSelect ? catSelect.value : null;
+        const finalCategoryId = selectedCatId || categoryId || null;
         if (!rawName) return;
 
         const cleanName = rawName.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-_]/g, '');
@@ -2094,28 +2574,50 @@
           return;
         }
 
-        const newChId = 'ch-' + Date.now();
-        const groups = store.state.groups.map(g => {
-          if (g.id !== groupId) return g;
-          if (g.channels.some(c => c.name === cleanName)) {
-            ToastManager.show('Já existe um canal com esse nome.', 'error');
-            return g;
-          }
-          return {
-            ...g,
-            channels: [
-              ...g.channels,
-              { id: newChId, name: cleanName, isDefault: false, topic, messages: [] }
-            ]
-          };
-        });
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (!group) {
+          ToastManager.show('Grupo não encontrado.', 'error');
+          return;
+        }
+        if (group.channels.some(c => c.name === cleanName)) {
+          ToastManager.show('Já existe um canal com esse nome.', 'error');
+          return;
+        }
 
-        store.setState({ groups, selectedChannelId: newChId });
-        ModalManager.close();
-        ToastManager.show(`Canal #${cleanName} criado!`, 'success');
+        try {
+          const created = await api.request(`/groups/${groupId}/channels`, {
+            method: 'POST',
+            body: JSON.stringify({ name: cleanName, topic, is_default: false, category_id: finalCategoryId })
+          });
+
+          // Marcar canais como nao carregados para forcar recarga do backend
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, channelsLoaded: false };
+          });
+          store.setState({ groups });
+
+          // Recarregar canais do backend para garantir consistencia com o ID real
+          await this.loadGroupChannels(groupId);
+
+          const updatedGroup = store.state.groups.find(g => g.id === groupId);
+          const newChannel = updatedGroup?.channels.find(c => c.name === cleanName);
+          if (newChannel) {
+            store.setState({ selectedChannelId: newChannel.id });
+            await this.loadChannelMessages(newChannel.conversationId, newChannel.id);
+            wsClient.connectConversation(newChannel.conversationId);
+          }
+
+          ModalManager.close();
+          ToastManager.show(`Canal #${cleanName} criado!`, 'success');
+        } catch (e) {
+          console.error('[handleCreateChannel]', e);
+          const detail = e.detail || 'Não foi possível criar o canal.';
+          ToastManager.show(detail, 'error');
+        }
       },
 
-      deleteChannel(groupId, channelId) {
+      async deleteChannel(groupId, channelId) {
         const group = store.state.groups.find(g => g.id === groupId);
         const channel = group?.channels.find(c => c.id === channelId);
         if (!channel) return;
@@ -2124,18 +2626,198 @@
           return;
         }
 
-        const groups = store.state.groups.map(g => {
-          if (g.id !== groupId) return g;
-          const remaining = g.channels.filter(c => c.id !== channelId);
-          return { ...g, channels: remaining };
-        });
+        if (!confirm(`Excluir o canal #${channel.name}? As mensagens e histórico serão preservados.`)) {
+          return;
+        }
 
-        const updatedGroup = groups.find(g => g.id === groupId);
-        store.setState({
-          groups,
-          selectedChannelId: updatedGroup?.channels[0]?.id || null
-        });
-        ToastManager.show(`Canal #${channel.name} removido.`, 'info');
+        try {
+          await api.request(`/channels/${channelId}`, {
+            method: 'DELETE'
+          });
+
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            const remaining = g.channels.filter(c => c.id !== channelId);
+            return { ...g, channels: remaining };
+          });
+
+          const updatedGroup = groups.find(g => g.id === groupId);
+          store.setState({
+            groups,
+            selectedChannelId: updatedGroup?.channels[0]?.id || null
+          });
+          ToastManager.show(`Canal #${channel.name} excluído.`, 'success');
+        } catch (e) {
+          console.error('[deleteChannel]', e);
+          const detail = e.detail || 'Não foi possível excluir o canal.';
+          ToastManager.show(detail, 'error');
+        }
+      },
+
+      // ============================================================================
+      // CATEGORIAS DE CANAL
+      // ============================================================================
+
+      toggleCategory(groupId, categoryId) {
+        const expanded = { ...store.state.categoryExpanded };
+        const key = `${groupId}:${categoryId}`;
+        expanded[key] = !expanded[key];
+        store.setState({ categoryExpanded: expanded });
+      },
+
+      async openCreateCategoryModal(groupId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (!group) return;
+        ModalManager.openCreateCategoryModal(groupId);
+      },
+
+      async createCategory(groupId, name, color = null) {
+        if (!name || !name.trim()) {
+          ToastManager.show('Nome da categoria não pode ser vazio.', 'error');
+          return;
+        }
+        const cleanName = name.trim();
+        if (cleanName.length > 100) {
+          ToastManager.show('Nome da categoria muito longo (máximo 100 caracteres).', 'error');
+          return;
+        }
+
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (!group) return;
+
+        try {
+          const created = await api.request(`/groups/${groupId}/categories`, {
+            method: 'POST',
+            body: JSON.stringify({ name: cleanName, color })
+          });
+
+          // Atualizar categorias do grupo no estado
+          const categories = { ...store.state.categories };
+          const catList = categories[groupId] || [];
+          categories[groupId] = [
+            ...catList,
+            {
+              id: created.id,
+              name: created.name,
+              color: created.color || null,
+              order: created.order || 0,
+              channelCount: 0,
+              createdAt: created.created_at || ''
+            }
+          ];
+          store.setState({ categories });
+
+          // Recarregar canais para refletir nova categoria
+          store.setState({ categoryExpanded: { ...store.state.categoryExpanded, [`${groupId}:${created.id}`]: true } });
+
+          ModalManager.close();
+          ToastManager.show(`Categoria "${cleanName}" criada!`, 'success');
+        } catch (e) {
+          console.error('[createCategory]', e.message);
+          const detail = e.message || 'Não foi possível criar a categoria.';
+          ToastManager.show(detail, 'error');
+        }
+      },
+
+      async renameCategory(groupId, categoryId, newName, newColor = null) {
+        if (!newName || !newName.trim()) {
+          ToastManager.show('Nome da categoria não pode ser vazio.', 'error');
+          return;
+        }
+        const cleanName = newName.trim();
+
+        try {
+          const updated = await api.request(`/categories/${categoryId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ name: cleanName, color: newColor })
+          });
+
+          const categories = { ...store.state.categories };
+          const catList = categories[groupId] || [];
+          categories[groupId] = catList.map(c => {
+            if (c.id === categoryId) {
+              return { ...c, name: updated.name, color: updated.color || null };
+            }
+            return c;
+          });
+          store.setState({ categories });
+
+          ModalManager.close();
+          ToastManager.show('Categoria renomeada!', 'success');
+        } catch (e) {
+          console.error('[renameCategory]', e);
+          const detail = e.detail || 'Não foi possível renomear a categoria.';
+          ToastManager.show(detail, 'error');
+        }
+      },
+
+      async deleteCategory(groupId, categoryId) {
+        const category = (store.state.categories[groupId] || []).find(c => c.id === categoryId);
+        if (!category) return;
+
+        if (!confirm(`Excluir a categoria "${category.name}"? Os canais ficarão sem categoria.`)) {
+          return;
+        }
+
+        try {
+          await api.request(`/categories/${categoryId}`, {
+            method: 'DELETE'
+          });
+
+          const categories = { ...store.state.categories };
+          categories[groupId] = (categories[groupId] || []).filter(c => c.id !== categoryId);
+          store.setState({ categories });
+
+          // Recarregar canais para mostrar como sem categoria
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, channelsLoaded: false };
+          });
+          store.setState({ groups });
+          await this.loadGroupChannels(groupId);
+
+          ToastManager.show('Categoria excluída. Canais movidos para "Sem categoria".', 'info');
+        } catch (e) {
+          console.error('[deleteCategory]', e);
+          const detail = e.detail || 'Não foi possível excluir a categoria.';
+          ToastManager.show(detail, 'error');
+        }
+      },
+
+      async moveChannel(groupId, channelId, categoryId) {
+        const channel = (store.state.groups.find(g => g.id === groupId)?.channels || []).find(c => c.id === channelId);
+        if (!channel) return;
+        if (channel.isDefault) {
+          ToastManager.show('O canal #geral não pode ser movido.', 'error');
+          return;
+        }
+
+        try {
+          await api.request(`/channels/${channelId}/category`, {
+            method: 'PATCH',
+            body: JSON.stringify({ category_id: categoryId })
+          });
+
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              channels: g.channels.map(ch => {
+                if (ch.id === channelId) {
+                  return { ...ch, categoryId };
+                }
+                return ch;
+              })
+            };
+          });
+          store.setState({ groups });
+
+          ToastManager.show('Canal movido com sucesso!', 'success');
+        } catch (e) {
+          console.error('[moveChannel]', e);
+          const detail = e.detail || 'Não foi possível mover o canal.';
+          ToastManager.show(detail, 'error');
+        }
       },
 
       async addMemberToGroup(groupId) {
@@ -2299,6 +2981,422 @@
           groupInvites: store.state.groupInvites.filter(i => i.id !== inviteId)
         });
         ToastManager.show('Convite recusado.', 'info');
+      },
+
+      // ------------------------------------------------------------------
+      // Imagem de perfil do grupo
+      // ------------------------------------------------------------------
+
+      async uploadGroupImage(groupId) {
+        const input = document.getElementById('group-image-input');
+        if (!input || !input.files || input.files.length === 0) {
+          ToastManager.show('Selecione uma imagem primeiro.', 'error');
+          return;
+        }
+
+        const formData = new FormData();
+        formData.append('file', input.files[0]);
+
+        try {
+          store.setState({ isLoading: true });
+          const response = await fetch(`${api.baseUrl}/groups/${groupId}/image`, {
+            method: 'POST',
+            headers: {
+              ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+            },
+            body: formData
+          });
+
+          store.setState({ isLoading: false });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao enviar imagem' }));
+            ToastManager.show(err.detail || 'Erro ao enviar imagem', 'error');
+            return;
+          }
+
+          const data = await response.json();
+
+          // Atualizar o grupo na store
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, image_url: data.image_url };
+          });
+          store.setState({ groups });
+
+          // Reabrir o modal para refletir as mudanças
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show('Foto do grupo atualizada!', 'success');
+          input.value = '';
+        } catch (e) {
+          store.setState({ isLoading: false });
+          console.error('[uploadGroupImage]', e);
+          ToastManager.show('Erro ao enviar imagem do grupo.', 'error');
+        }
+      },
+
+      async removeGroupImage(groupId) {
+        if (!confirm('Deseja remover a foto do grupo?')) return;
+
+        try {
+          store.setState({ isLoading: true });
+          const response = await fetch(`${api.baseUrl}/groups/${groupId}/image`, {
+            method: 'DELETE',
+            headers: {
+              ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+            }
+          });
+
+          store.setState({ isLoading: false });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao remover imagem' }));
+            ToastManager.show(err.detail || 'Erro ao remover imagem', 'error');
+            return;
+          }
+
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, image_url: null };
+          });
+          store.setState({ groups });
+
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show('Foto do grupo removida.', 'info');
+        } catch (e) {
+          store.setState({ isLoading: false });
+          console.error('[removeGroupImage]', e);
+          ToastManager.show('Erro ao remover foto do grupo.', 'error');
+        }
+      },
+
+      // ------------------------------------------------------------------
+      // Código de convite do grupo
+      // ------------------------------------------------------------------
+
+      async generateInviteCode(groupId) {
+        try {
+          store.setState({ isLoading: true });
+          const response = await fetch(`${api.baseUrl}/groups/${groupId}/invite-code/regenerate`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+            }
+          });
+
+          store.setState({ isLoading: false });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao gerar código' }));
+            ToastManager.show(err.detail || 'Erro ao gerar código', 'error');
+            return;
+          }
+
+          const data = await response.json();
+
+          // Atualizar o grupo na store
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, invite_code: data.invite_code };
+          });
+          store.setState({ groups });
+
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show('Código de convite gerado!', 'success');
+        } catch (e) {
+          store.setState({ isLoading: false });
+          console.error('[generateInviteCode]', e);
+          ToastManager.show('Erro ao gerar código de convite.', 'error');
+        }
+      },
+
+      async regenerateInviteCode(groupId) {
+        if (!confirm('Regenerar o código de convite invalidará o código anterior. Continuar?')) return;
+
+        try {
+          store.setState({ isLoading: true });
+          const response = await fetch(`${api.baseUrl}/groups/${groupId}/invite-code/regenerate`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+            }
+          });
+
+          store.setState({ isLoading: false });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao regenerar código' }));
+            ToastManager.show(err.detail || 'Erro ao regenerar código', 'error');
+            return;
+          }
+
+          const data = await response.json();
+
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, invite_code: data.invite_code };
+          });
+          store.setState({ groups });
+
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show('Código de convite regenerado!', 'success');
+        } catch (e) {
+          store.setState({ isLoading: false });
+          console.error('[regenerateInviteCode]', e);
+          ToastManager.show('Erro ao regenerar código de convite.', 'error');
+        }
+      },
+
+      async revokeInviteCode(groupId) {
+        if (!confirm('Revogar o código de convite? Ele não funcionará mais para entrar no grupo.')) return;
+
+        try {
+          store.setState({ isLoading: true });
+          const response = await fetch(`${api.baseUrl}/groups/${groupId}/invite-code`, {
+            method: 'DELETE',
+            headers: {
+              ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+            }
+          });
+
+          store.setState({ isLoading: false });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao revogar código' }));
+            ToastManager.show(err.detail || 'Erro ao revogar código', 'error');
+            return;
+          }
+
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, invite_code: null };
+          });
+          store.setState({ groups });
+
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show('Código de convite revogado.', 'info');
+        } catch (e) {
+          store.setState({ isLoading: false });
+          console.error('[revokeInviteCode]', e);
+          ToastManager.show('Erro ao revogar código de convite.', 'error');
+        }
+      },
+
+      copyInviteCode(groupId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (!group || !group.invite_code) {
+          ToastManager.show('Não há código ativo para copiar.', 'error');
+          return;
+        }
+        navigator.clipboard.writeText(group.invite_code).then(() => {
+          ToastManager.show('Código copiado: ' + group.invite_code, 'success');
+        }).catch(() => {
+          ToastManager.show('Não foi possível copiar o código.', 'error');
+        });
+      },
+
+      viewGroupImage(groupId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (!group || !group.image_url) return;
+
+        ModalManager.open(`
+          <div class="p-5 border-b border-bip-border flex items-center justify-between">
+            <h3 class="text-base font-semibold text-bip-text">Foto do grupo</h3>
+            <button onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+              ${Assets.icon('x', 'w-4 h-4')}
+            </button>
+          </div>
+          <div class="p-5 flex flex-col items-center justify-center gap-4">
+            <div class="w-48 h-48 rounded-2xl object-cover border border-bip-border shadow-lg bg-bip-elevated">
+              <img src="${api.baseUrl}${group.image_url}" alt="${group.name}" class="w-full h-full object-cover rounded-2xl" />
+            </div>
+            <p class="text-xs text-bip-muted text-center">${group.name}</p>
+          </div>
+          <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end">
+            <button onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-elevated border border-bip-border text-bip-text hover:bg-bip-hover transition">
+              Fechar
+            </button>
+          </div>
+        `);
+      },
+
+      openJoinByCodeModal() {
+        ModalManager.open(`
+          <form onsubmit="event.preventDefault(); Actions.joinGroupByCode(document.getElementById('invite-code-input').value.trim())">
+            <div class="p-5 border-b border-bip-border flex items-center justify-between">
+              <h3 class="text-base font-semibold text-bip-text">Entrar em um grupo por código</h3>
+              <button type="button" onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                ${Assets.icon('x', 'w-4 h-4')}
+              </button>
+            </div>
+            <div class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Código de convite</label>
+                <input id="invite-code-input" type="text" maxlength="20" placeholder="Ex: BIP-7KQ4-M9TX"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text uppercase font-mono focus:outline-none focus:border-bip-sand transition" />
+                <p class="text-[10px] text-bip-muted mt-1">O código não diferencia maiúsculas de minúsculas.</p>
+              </div>
+            </div>
+            <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
+              <button type="button" onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Cancelar
+              </button>
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                Continuar
+              </button>
+            </div>
+          </form>
+        `);
+      },
+
+      async joinGroupByCode(code) {
+        if (!code) {
+          ToastManager.show('Digite um código de convite.', 'error');
+          return;
+        }
+
+        try {
+          store.setState({ isLoading: true });
+          const response = await fetch(`${api.baseUrl}/groups/validate-invite-code`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+            },
+            body: JSON.stringify({ code })
+          });
+
+          store.setState({ isLoading: false });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Código inválido' }));
+            let detail = err.detail || 'Código de convite inválido.';
+            if (detail.includes('já é membro')) detail = 'Você já é membro deste grupo.';
+            if (detail.includes('lotado')) detail = 'O grupo está lotado.';
+            ToastManager.show(detail, 'error');
+            return;
+          }
+
+          const data = await response.json();
+
+          ModalManager.close();
+          this.showGroupJoinConfirmation(data, code);
+        } catch (e) {
+          store.setState({ isLoading: false });
+          console.error('[joinGroupByCode]', e);
+          ToastManager.show('Erro ao processar código de convite.', 'error');
+        }
+      },
+
+      showGroupJoinConfirmation(groupData, code) {
+        const groupAvatar = groupData.image_url
+          ? `<img src="${api.baseUrl}${groupData.image_url}" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />`
+          : `<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">${groupData.group_name.charAt(0).toUpperCase()}</div>`;
+
+        ModalManager.open(`
+          <div class="p-5 border-b border-bip-border flex items-center justify-between">
+            <h3 class="text-base font-semibold text-bip-text">Entrar no grupo?</h3>
+            <button onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+              ${Assets.icon('x', 'w-4 h-4')}
+            </button>
+          </div>
+          <div class="p-5 space-y-4 text-center">
+            <div class="flex justify-center">
+              ${groupAvatar}
+            </div>
+            <div>
+              <h4 class="text-sm font-semibold text-bip-text">${groupData.group_name}</h4>
+              <p class="text-xs text-bip-muted mt-1">${groupData.member_count} membros</p>
+            </div>
+            <p class="text-sm text-bip-text">Você deseja entrar neste grupo?</p>
+            <div class="flex gap-3 justify-center">
+              <button onclick="Actions.confirmJoinGroupByCode('${groupData.group_id}', '${code}')"
+                class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                Entrar no grupo
+              </button>
+              <button onclick="ModalManager.close()"
+                class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Cancelar
+              </button>
+            </div>
+          </div>
+        `);
+      },
+
+      async confirmJoinGroupByCode(groupId, code) {
+        // Valida o código e adiciona o usuário ao grupo após confirmação explícita.
+        ModalManager.close();
+        try {
+          store.setState({ isLoading: true });
+          const response = await fetch(`${api.baseUrl}/groups/join-by-code`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+            },
+            body: JSON.stringify({ code })
+          });
+
+          store.setState({ isLoading: false });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Erro ao entrar no grupo' }));
+            let detail = err.detail || 'Não foi possível entrar no grupo.';
+            if (detail.includes('já é membro')) detail = 'Você já é membro deste grupo.';
+            if (detail.includes('lotado')) detail = 'O grupo está lotado.';
+            ToastManager.show(detail, 'error');
+            return;
+          }
+
+          // Recarregar a lista de grupos para mostrar o novo grupo com dados completos
+          const groupsResp = await fetch(`${api.baseUrl}/groups/`, {
+            headers: {
+              ...(store.state.session?.accessToken ? { 'Authorization': `Bearer ${store.state.session.accessToken}` } : {})
+            }
+          });
+          if (groupsResp.ok) {
+            const groups = await groupsResp.json();
+            store.setState({ groups });
+
+            // Carregar canais e categorias do grupo recém-adicionado antes de selecioná-lo
+            const group = store.state.groups.find(g => g.id === groupId);
+            if (group && !group.channelsLoaded) {
+              await this.loadGroupChannels(groupId);
+            }
+
+            // Selecionar o grupo e definir canal padrão imediatamente
+            const updatedGroup = store.state.groups.find(g => g.id === groupId);
+            if (updatedGroup && updatedGroup.channels && updatedGroup.channels.length > 0) {
+              const defaultChannel = updatedGroup.channels.find(c => c.isDefault) || updatedGroup.channels[0];
+              store.setState({
+                replyingTo: null,
+                activeNav: 'groups',
+                selectedGroupId: groupId,
+                selectedChannelId: defaultChannel.id,
+                mobileDrawerOpen: false
+              });
+              this.clearAllTyping();
+              await this.loadChannelMessages(defaultChannel.conversationId, defaultChannel.id);
+              wsClient.connectConversation(defaultChannel.conversationId);
+            } else {
+              store.setState({
+                replyingTo: null,
+                activeNav: 'groups',
+                selectedGroupId: groupId,
+                selectedChannelId: null,
+                mobileDrawerOpen: false
+              });
+              this.clearAllTyping();
+            }
+          }
+          ToastManager.show('Você entrou no grupo!', 'success');
+        } catch (e) {
+          store.setState({ isLoading: false });
+          console.error('[confirmJoinGroupByCode]', e);
+          ToastManager.show('Erro ao entrar no grupo.', 'error');
+        }
       },
 
       // Amizades
@@ -3657,29 +4755,187 @@
         if (nav === 'groups') {
           const activeGroup = state.groups.find(g => g.id === state.selectedGroupId);
           const canCreateChannel = activeGroup && (activeGroup.myRole === 'OWNER' || activeGroup.myRole === 'ADMIN');
+          const canManageCategories = activeGroup && activeGroup.myRole === 'OWNER';
+
+          // Agrupar canais por categoria
+          const channelsByCategory = {};
+          const uncategorized = [];
+          (activeGroup?.channels || []).forEach(ch => {
+            if (ch.categoryId) {
+              if (!channelsByCategory[ch.categoryId]) channelsByCategory[ch.categoryId] = [];
+              channelsByCategory[ch.categoryId].push(ch);
+            } else {
+              uncategorized.push(ch);
+            }
+          });
+
+          const categories = state.categories[activeGroup?.id] || [];
+
+          // Função auxiliar para render um canal (sem template literais aninhados)
+          const renderChannelItem = (ch, groupId, catId, isSelected, canCreate, canManage) => {
+            const moveTarget = catId || null;
+            const moveBtn = canManage ? `
+              <button onclick="event.stopPropagation(); Actions.moveChannel('${groupId}', '${ch.id}', '${moveTarget}')" title="Mover canal"
+                class="p-1 text-bip-muted hover:text-bip-sand transition">
+                ${Assets.icon('move', 'w-3 h-3')}
+              </button>
+            ` : '';
+            const delBtn = canManage && !ch.isDefault ? `
+              <button onclick="event.stopPropagation(); Actions.deleteChannel('${groupId}', '${ch.id}')" title="Excluir canal"
+                class="opacity-0 group-hover:opacity-100 p-1 text-bip-muted hover:text-bip-danger transition">
+                ${Assets.icon('trash', 'w-3 h-3')}
+              </button>
+            ` : '';
+            return `
+              <div class="group flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
+                isSelected ? 'bg-bip-sandMuted text-bip-sand font-semibold' : 'text-bip-muted hover:text-bip-text hover:bg-bip-hover/50'
+              }">
+                <button onclick="Actions.selectChannel('${ch.id}')" class="flex items-center gap-2 flex-1 min-w-0 text-left text-xs">
+                  <span class="opacity-75">#</span>
+                  <span class="truncate">${ch.name}</span>
+                </button>
+                <div class="flex gap-1 shrink-0">
+                  ${moveBtn}
+                  ${delBtn}
+                </div>
+              </div>
+            `;
+          };
+
+          // Função auxiliar para render uma categoria com seus canais
+          const renderCategoryBlock = (cat, groupId, catChannels, isExpanded, chSelected, canCreate, canManage) => {
+            const colorDiv = cat.color ? `
+              <div class="w-2 h-2 rounded-full" style="background-color: ${cat.color}"></div>
+            ` : `
+              <div class="w-2 h-2 rounded-full bg-bip-muted"></div>
+            `;
+            const chevron = isExpanded ? Assets.icon('chevronUp', 'w-4 h-4') : Assets.icon('chevronDown', 'w-4 h-4');
+            const channelsHtml = catChannels.map(ch => renderChannelItem(ch, groupId, cat.id, ch.id === state.selectedChannelId, canCreate, canManage)).join('');
+            const renameBtn = `
+              <button onclick="event.stopPropagation(); ModalManager.openRenameCategoryModal('${groupId}', '${cat.id}', '${ToastManager.escape(cat.name)}', '${cat.color || ''}')"
+                class="flex-1 py-1 rounded-lg text-[10px] text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Renomear
+              </button>
+            `;
+            const delBtn = catChannels.length === 0 ? `
+              <button onclick="event.stopPropagation(); Actions.deleteCategory('${groupId}', '${cat.id}')"
+                class="py-1 rounded-lg text-[10px] text-bip-muted hover:text-bip-danger hover:bg-bip-danger/10 transition">
+                Excluir
+              </button>
+            ` : `
+              <button onclick="event.stopPropagation(); Actions.deleteCategory('${groupId}', '${cat.id}')"
+                class="py-1 rounded-lg text-[10px] text-bip-muted hover:text-bip-danger hover:bg-bip-danger/10 transition">
+                Excluir (vazias)
+              </button>
+            `;
+            const addChannelBtn = canCreate ? `
+              <button onclick="event.stopPropagation(); ModalManager.openCreateChannelModal('${groupId}', '${cat.id}')" title="Novo canal nesta categoria"
+                class="py-1 rounded-lg text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-sandHover transition">
+                ${Assets.icon('plus', 'w-3 h-3')} Canal
+              </button>
+            ` : '';
+            const expandedContent = isExpanded ? `
+              <div class="">
+                <div class="px-2 py-1 space-y-0.5">
+                  ${channelsHtml}
+                </div>
+                <div class="flex items-center gap-2 px-2.5 py-1.5 border-t border-bip-border/30 bg-bip-bg/20">
+                  ${addChannelBtn}
+                  ${renameBtn}
+                  ${delBtn}
+                </div>
+              </div>
+            ` : '';
+            return `
+              <div class="category-block border border-bip-border/50 rounded-2xl overflow-hidden mb-1">
+                <div class="flex items-center justify-between px-2.5 py-2 bg-bip-bg/30 cursor-pointer hover:bg-bip-elevated/50 transition"
+                  onclick="event.stopPropagation(); Actions.toggleCategory('${groupId}', '${cat.id}')">
+                  <div class="flex items-center gap-2">
+                    ${colorDiv}
+                    <span class="text-xs font-semibold text-bip-text truncate flex-1">${cat.name}</span>
+                    <span class="text-[10px] text-bip-muted">${catChannels.length}</span>
+                  </div>
+                  <button class="p-1 text-bip-muted hover:text-bip-text transition shrink-0">
+                    ${chevron}
+                  </button>
+                </div>
+                ${expandedContent}
+              </div>
+            `;
+          };
+
+          // Função auxiliar para render canais sem categoria
+          const renderUncategorizedBlock = (groupId, channels, isExpanded, canCreate, canManage) => {
+            const chevron = isExpanded ? Assets.icon('chevronUp', 'w-4 h-4') : Assets.icon('chevronDown', 'w-4 h-4');
+            const channelsHtml = channels.map(ch => renderChannelItem(ch, groupId, null, ch.id === state.selectedChannelId, canCreate, canManage)).join('');
+            const addChannelBtn = canCreate ? `
+              <button onclick="event.stopPropagation(); ModalManager.openCreateChannelModal('${groupId}', null)" title="Novo canal sem categoria"
+                class="py-1 rounded-lg text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-sandHover transition">
+                ${Assets.icon('plus', 'w-3 h-3')} Canal
+              </button>
+            ` : '';
+            return `
+              <div class="category-block border border-bip-border/50 rounded-2xl overflow-hidden mb-1">
+                <div class="flex items-center justify-between px-2.5 py-2 bg-bip-bg/30 cursor-pointer"
+                  onclick="event.stopPropagation(); Actions.toggleCategory('${groupId}', 'uncategorized')">
+                  <div class="flex items-center gap-2">
+                    <div class="w-2 h-2 rounded-full bg-bip-muted"></div>
+                    <span class="text-xs font-semibold text-bip-text truncate flex-1">Sem categoria</span>
+                    <span class="text-[10px] text-bip-muted">${channels.length}</span>
+                  </div>
+                  <button class="p-1 text-bip-muted hover:text-bip-text transition shrink-0">
+                    ${chevron}
+                  </button>
+                </div>
+                <div class="">
+                  <div class="px-2 py-1 space-y-0.5">
+                    ${channelsHtml}
+                  </div>
+                  ${addChannelBtn ? `
+                  <div class="flex items-center gap-2 px-2.5 py-1.5 border-t border-bip-border/30 bg-bip-bg/20">
+                    ${addChannelBtn}
+                  </div>
+                  ` : ''}
+                </div>
+              </div>
+            `;
+          };
 
           return `
             <div class="flex flex-col h-full">
-              <div class="p-4 border-b border-bip-border flex items-center justify-between">
-                <h2 class="font-bold text-sm tracking-tight text-bip-text">Grupos</h2>
-                <button onclick="ModalManager.openCreateGroupModal()" title="Criar novo grupo"
-                  class="p-1.5 rounded-lg bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
-                  ${Assets.icon('plus', 'w-4 h-4')}
-                </button>
-              </div>
+          <div class="p-4 border-b border-bip-border flex items-center justify-between">
+            <h2 class="font-bold text-sm tracking-tight text-bip-text">Grupos</h2>
+            <div class="flex gap-1.5">
+              <button onclick="ModalManager.openCreateGroupModal()" title="Criar novo grupo"
+                class="p-1.5 rounded-lg bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                ${Assets.icon('plus', 'w-4 h-4')}
+              </button>
+              <button onclick="Actions.openJoinByCodeModal()" title="Entrar em grupo por código"
+                class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-bip-emerald/10 border border-bip-emerald/30 text-bip-emerald hover:bg-bip-emerald/20 hover:border-bip-emerald/50 transition focus:outline-none focus:ring-2 focus:ring-bip-emerald/50 focus:ring-offset-1 focus:ring-offset-bip-bg cursor-pointer">
+                ${Assets.icon('link', 'w-4 h-4')}
+                <span class="text-xs font-medium whitespace-nowrap">Entrar por código</span>
+              </button>
+            </div>
+          </div>
 
               <!-- Lista de Grupos -->
               <div class="p-2.5 space-y-1 border-b border-bip-border max-h-48 overflow-y-auto">
                 ${state.groups.map(g => {
                   const selected = g.id === state.selectedGroupId;
+                  const groupAvatar = g.image_url
+                    ? `<img src="${api.baseUrl}${g.image_url}" alt="Grupo" class="w-8 h-8 rounded-xl object-cover border border-bip-border shrink-0" />`
+                    : `<div class="w-8 h-8 rounded-xl bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${g.name.charAt(0).toUpperCase()}</div>`;
                   return `
                     <button onclick="Actions.selectGroup('${g.id}')"
                       class="w-full flex items-center justify-between p-2.5 rounded-xl text-left transition ${
                         selected ? 'bg-bip-elevated border border-bip-border' : 'hover:bg-bip-hover/60 border border-transparent'
                       }">
-                      <div class="min-w-0">
-                        <div class="text-xs font-semibold text-bip-text truncate">${g.name}</div>
-                        <div class="text-[10px] text-bip-muted">${g.memberCount} membros • ${g.myRole}</div>
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        ${groupAvatar}
+                        <div class="min-w-0">
+                          <div class="text-xs font-semibold text-bip-text truncate">${g.name}</div>
+                          <div class="text-[10px] text-bip-muted">${g.memberCount} membros • ${g.myRole}</div>
+                        </div>
                       </div>
                       ${selected ? `<span class="w-2 h-2 rounded-full bg-bip-sand shrink-0"></span>` : ''}
                     </button>
@@ -3692,33 +4948,32 @@
                 <div class="flex-1 overflow-y-auto p-3">
                   <div class="flex items-center justify-between mb-2 px-1">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-bip-muted">Canais de Texto</span>
-                    ${canCreateChannel ? `
-                      <button onclick="ModalManager.openCreateChannelModal('${activeGroup.id}')" title="Novo canal"
-                        class="text-bip-muted hover:text-bip-sand transition">
-                        ${Assets.icon('plus', 'w-3.5 h-3.5')}
-                      </button>
-                    ` : ''}
+                    <div class="flex gap-1">
+                      ${canCreateChannel ? `
+                        <button onclick="ModalManager.openCreateChannelModal('${activeGroup.id}')" title="Novo canal"
+                          class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-bip-elevated border border-bip-border text-[10px] text-bip-sand hover:bg-bip-hover transition shrink-0">
+                          ${Assets.icon('plus', 'w-3 h-3')}
+                          <span>Canal</span>
+                        </button>
+                      ` : ''}
+                      ${canManageCategories ? `
+                        <button onclick="Actions.openCreateCategoryModal('${activeGroup.id}')" title="Nova categoria"
+                          class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-bip-elevated border border-bip-border text-[10px] text-bip-sand hover:bg-bip-hover transition shrink-0">
+                          ${Assets.icon('layers', 'w-3 h-3')}
+                          <span>Criar categoria</span>
+                        </button>
+                      ` : ''}
+                    </div>
                   </div>
-                  <div class="space-y-1">
-                    ${activeGroup.channels.map(ch => {
-                      const chSelected = ch.id === state.selectedChannelId;
-                      return `
-                        <div class="group flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
-                          chSelected ? 'bg-bip-sandMuted text-bip-sand font-semibold' : 'text-bip-muted hover:text-bip-text hover:bg-bip-hover/50'
-                        }">
-                          <button onclick="Actions.selectChannel('${ch.id}')" class="flex items-center gap-2 flex-1 min-w-0 text-left text-xs">
-                            <span class="opacity-75">#</span>
-                            <span class="truncate">${ch.name}</span>
-                          </button>
-                          ${canCreateChannel && !ch.isDefault ? `
-                            <button onclick="Actions.deleteChannel('${activeGroup.id}', '${ch.id}')" title="Excluir canal"
-                              class="opacity-0 group-hover:opacity-100 p-1 text-bip-muted hover:text-bip-danger transition">
-                              ${Assets.icon('trash', 'w-3 h-3')}
-                            </button>
-                          ` : ''}
-                        </div>
-                      `;
+                  <div class="space-y-2">
+                    ${categories.map(cat => {
+                      const catChannels = (channelsByCategory[cat.id] || []).sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
+                      const isExpanded = state.categoryExpanded[`${activeGroup.id}:${cat.id}`] !== false;
+                      return renderCategoryBlock(cat, activeGroup.id, catChannels, isExpanded, false, canCreateChannel, canManageCategories);
                     }).join('')}
+
+                    <!-- Canais sem categoria -->
+                    ${uncategorized.length > 0 ? renderUncategorizedBlock(activeGroup.id, uncategorized, state.categoryExpanded[`${activeGroup.id}:uncategorized`] !== false, canCreateChannel, canManageCategories) : ''}
                   </div>
                 </div>
               ` : ''}
@@ -4213,7 +5468,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
             `;
           }
 
-          const channel = group.channels.find(c => c.id === state.selectedChannelId) || group.channels[0];
+          const channels = group.channels || [];
+          const channel = channels.find(c => c.id === state.selectedChannelId) || channels[0];
 
           return `
             <div class="flex-1 flex flex-col h-full min-w-0">
@@ -4223,6 +5479,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <button onclick="Actions.toggleMobileDrawer()" class="md:hidden p-2 -ml-2 rounded-lg text-bip-muted hover:text-bip-text">
                     ${Assets.icon('menu', 'w-5 h-5')}
                   </button>
+                  ${group.image_url
+                    ? `<img src="${api.baseUrl}${group.image_url}" alt="Grupo" class="w-7 h-7 rounded-lg object-cover border border-bip-border shrink-0" onclick="event.stopPropagation(); Actions.viewGroupImage('${group.id}')" />`
+                    : `<div class="w-7 h-7 rounded-lg bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${group.name.charAt(0).toUpperCase()}</div>`}
                   <span class="text-bip-sand font-bold text-lg">#</span>
                   <div class="min-w-0">
                     <div class="flex items-center gap-2">
@@ -4250,46 +5509,86 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     <h3 class="text-base font-bold text-bip-text mt-3">Bem-vindo a #${channel?.name || 'geral'}!</h3>
                     <p class="text-xs text-bip-muted mt-1">Este é o começo da conversa neste canal. Envie uma mensagem abaixo para iniciar.</p>
                   </div>
-                ` : channel.messages.map(m => `
-                  <div class="flex items-start gap-3 animate-msg">
+                ` : channel.messages.map(m => {
+                  const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
+                  return `
+                    <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg">
+                      ${!isMe ? `
+                        <div class="flex items-baseline gap-2 mb-1 px-1">
 ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-7 h-7 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-7 h-7 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-[10px] font-semibold">${m.senderName.charAt(0)}</div>`}
-                    <div class="flex-1 min-w-0">
-                      <div class="flex items-center gap-2">
-                        <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-xs font-semibold text-bip-text cursor-pointer hover:underline">${m.senderName}</span>
-                        ${m.role ? `
-                          <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
-                        ` : ''}
-                        <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
-                        <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
-                          ${Assets.icon('reply', 'w-3 h-3')}
-                        </button>
-                      </div>
-                      ${m.replyToId ? `
-                        <div class="mb-1 px-1">
-                          <div class="max-w-[70%] px-2.5 py-1.5 rounded-xl text-[10px] border-l-2 border-bip-sand bg-bip-sandMuted">
-                            <div class="flex items-center gap-1 mb-0.5">
-                              <span class="text-[9px] font-bold text-bip-sand uppercase">Resposta para</span>
-                              <span class="text-[9px] text-bip-muted">${m.replyToSenderName || 'Usuário'}</span>
+                          <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-2">
+                              <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-xs font-semibold text-bip-text cursor-pointer hover:underline truncate">${m.senderName}</span>
+                              ${m.role ? `
+                                <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
+                              ` : ''}
+                              <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
+                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                                ${Assets.icon('reply', 'w-3 h-3')}
+                              </button>
                             </div>
-                            <div class="text-bip-text truncate">${m.replyToContent ? ToastManager.escape(m.replyToContent) : 'Mensagem original indisponível'}</div>
+                            ${m.replyToId ? `
+                              <div class="mb-1 px-1 items-start">
+                                <div class="max-w-[70%] px-2.5 py-1.5 rounded-xl text-[10px] border-l-2 border-bip-sand bg-bip-sandMuted">
+                                  <div class="flex items-center gap-1 mb-0.5">
+                                    <span class="text-[9px] font-bold text-bip-sand uppercase">Resposta para</span>
+                                    <span class="text-[9px] text-bip-muted">${m.replyToSenderName || 'Usuário'}</span>
+                                  </div>
+                                  <div class="text-bip-text truncate">${m.replyToContent ? ToastManager.escape(m.replyToContent) : 'Mensagem original indisponível'}</div>
+                                </div>
+                              </div>
+                            ` : ''}
+                            <p class="text-sm text-bip-text/95 mt-0.5 leading-relaxed break-words max-w-[70%] ${isMe ? 'ml-auto' : ''} ${isMe ? 'bg-bip-sand text-bip-bg rounded-br-sm border-bip-sandHover' : 'bg-bip-elevated text-bip-text border border-bip-border rounded-bl-sm'} p-2.5 rounded-xl">
+                              ${ToastManager.escape(m.content)}
+                            </p>
                           </div>
                         </div>
-                      ` : ''}
-                      <p class="text-sm text-bip-text/95 mt-0.5 leading-relaxed break-words">${ToastManager.escape(m.content)}</p>
+                      ` : `
+                        <div class="flex items-baseline gap-2 mb-1 px-1 justify-end">
+                          <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-2 justify-end">
+                              <span class="text-xs font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${m.senderName}</span>
+                              ${m.role ? `
+                                <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
+                              ` : ''}
+                              <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
+                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                                ${Assets.icon('reply', 'w-3 h-3')}
+                              </button>
+                            </div>
+                            ${m.replyToId ? `
+                              <div class="mb-1 px-1 items-end">
+                                <div class="max-w-[70%] px-2.5 py-1.5 rounded-xl text-[10px] border-l-2 border-bip-sand bg-bip-sandMuted ml-auto">
+                                  <div class="flex items-center gap-1 mb-0.5">
+                                    <span class="text-[9px] font-bold text-bip-sand uppercase">Resposta para</span>
+                                    <span class="text-[9px] text-bip-muted">${m.replyToSenderName || 'Usuário'}</span>
+                                  </div>
+                                  <div class="text-bip-text truncate">${m.replyToContent ? ToastManager.escape(m.replyToContent) : 'Mensagem original indisponível'}</div>
+                                </div>
+                              </div>
+                            ` : ''}
+                            <p class="text-sm text-bip-bg mt-0.5 leading-relaxed break-words max-w-[70%] ml-auto bg-bip-sand text-bip-bg rounded-br-sm border-bip-sandHover p-2.5 rounded-xl">
+                              ${ToastManager.escape(m.content)}
+                            </p>
+                          </div>
+                        </div>
+                      `}
                     </div>
-                  </div>
-                `).join('')}
+                  `;
+                }).join('')}
               </div>
 
               <!-- Indicador de digitação (canal) -->
               ${(function() {
-                const typing = state.typingUsers[channel.conversationId] || {};
+                const ch = channel;
+                if (!ch) return '';
+                const typing = state.typingUsers[ch.conversationId] || {};
                 const typingIds = Object.keys(typing);
                 if (typingIds.length === 0) return '';
                 const names = typingIds.map(id => typing[id].name).join(', ');
                 const label = typingIds.length === 1 ? `${names} está digitando` : `${names} estão digitando`;
                 return `
-                  <div id="typing-indicator-channel-${channel.conversationId}"
+                  <div id="typing-indicator-channel-${ch.conversationId}"
                     class="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl rounded-bl-sm bg-bip-elevated border border-bip-sand/30 shadow-md mb-2 ml-2"
                     role="status" aria-live="polite" aria-label="${label}">
                     <svg viewBox="0 0 140 84" fill="none" xmlns="http://www.w3.org/2000/svg"
@@ -4337,8 +5636,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <input id="channel-message-input" type="text" autocomplete="off"
                     placeholder="Enviar mensagem em #${channel?.name || 'geral'}..."
                     class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0"
-                    oninput="Actions.startTyping(${channel.conversationId})"
-                    onblur="Actions.stopTyping(${channel.conversationId})" />
+                    ${channel ? `oninput="Actions.startTyping(${channel.conversationId})" onblur="Actions.stopTyping(${channel.conversationId})"` : ''} />
                   <button type="submit"
                     class="px-4 py-1.5 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-xs transition flex items-center gap-1.5 shrink-0">
                     <span>Enviar</span>
@@ -4804,201 +6102,262 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
         const friendshipStatus = profileData?.friendshipStatus || (lookupUser?.friendshipStatus || 'none');
         const friendshipId = profileData?.friendshipId || lookupUser?.friendshipId || null;
 
+        const hasBanner = user.bannerUrl;
+        const hasAvatar = user.avatarUrl;
+
         return `
-          <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onclick="if (event.target.id === 'profile-backdrop') Actions.closeProfile()">
+          <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onclick="if (event.target.id === 'profile-backdrop') Actions.closeProfile()">
             <div id="profile-backdrop" class="fixed inset-0"></div>
-            <div class="bg-bip-panel border border-bip-border rounded-3xl w-full max-w-md mx-4 shadow-2xl transform transition-all duration-200 animate-in fade-in zoom-in"
+            <div class="bg-bip-panel border border-bip-border rounded-3xl w-full max-w-3xl shadow-2xl transform transition-all duration-200 animate-in fade-in zoom-in max-h-[90vh] flex flex-col overflow-hidden"
               ${profileColor ? `style="background-color: ${profileColor}; color: #FFFFFF"` : ''}>
-              <div class="p-6 border-b border-bip-border flex items-center justify-between">
+
+              <!-- Header: título e fechar -->
+              <div class="p-5 border-b border-bip-border flex items-center justify-between shrink-0">
                 <h3 class="text-lg font-bold text-bip-text">${isOwn ? 'Seu Perfil' : 'Perfil do Usuário'}</h3>
                 <button onclick="Actions.closeProfile()" class="p-2 rounded-xl text-bip-muted hover:text-bip-text hover:bg-bip-elevated transition">
                   ${Assets.icon('x', 'w-5 h-5')}
                 </button>
               </div>
 
-              <div class="p-6 space-y-5">
-                ${user.bannerUrl ? `
-                  <div class="relative h-32 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50">
+              <div class="flex-1 overflow-y-auto p-6 space-y-6">
+
+                <!-- 1. BANNER (largura total, topo) -->
+                ${hasBanner ? `
+                  <div class="relative h-40 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50">
                     ${user.bannerIsVideo ? `
                       <video src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-full object-cover" autoplay muted loop playsinline></video>
                     ` : `
                       <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-full object-cover" />
                     `}
                     ${isOwn ? `
-                      <div class="absolute top-2 right-2">
+                      <div class="absolute top-2 right-2 flex flex-col gap-1.5">
                         <button onclick="event.stopPropagation(); Actions.uploadBanner(event)"
-                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
+                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs shadow-lg">
                           ${Assets.icon('image', 'w-4 h-4')}
                         </button>
                         <button onclick="event.stopPropagation(); Actions.removeBanner()"
-                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
+                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs shadow-lg">
                           ${Assets.icon('trash', 'w-4 h-4')}
                         </button>
                       </div>
                     ` : ''}
                   </div>
                 ` : isOwn ? `
-                  <div class="relative h-24 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50 flex items-center justify-center text-[11px] text-bip-muted">
+                  <div class="relative h-32 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50 flex items-center justify-center text-[11px] text-bip-muted group">
                     Sem banner
-                    <button onclick="event.stopPropagation(); Actions.uploadBanner(event)"
-                      class="absolute top-2 right-2 p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
-                      ${Assets.icon('image', 'w-4 h-4')}
-                    </button>
+                    <div class="absolute top-2 right-2 flex flex-col gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onclick="event.stopPropagation(); Actions.uploadBanner(event)"
+                        class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs shadow-lg">
+                        ${Assets.icon('image', 'w-4 h-4')}
+                      </button>
+                    </div>
+                    <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
+                      onchange="Actions.selectBannerFile(event)" />
                   </div>
                 ` : `
-                  <div class="h-24 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50"></div>
+                  <div class="h-32 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50"></div>
                 `}
 
-                <div class="relative -mt-12">
-                  <div class="flex justify-center">
-                    ${Components.avatarWithFrame(user, 'lg')}
-                  </div>
-                  ${isOwn ? `
-                    ${store.state.pendingAvatar ? `
-                      <div class="absolute bottom-0 right-0 ml-2 flex flex-col gap-1">
-                        <img src="${store.state.pendingAvatar}" alt="Prévia do avatar" class="w-10 h-10 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
-                        <div class="flex gap-1">
-                          <button onclick="event.stopPropagation(); Actions.confirmAvatarUpload()"
-                            class="p-1.5 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-[10px]">
-                            Salvar
+                <!-- 2. ÁREA PRINCIPAL DE IDENTIFICAÇÃO (horizontal) -->
+                <div class="relative -mt-16 flex flex-col lg:flex-row gap-6 items-start">
+
+                  <!-- Avatar à esquerda, sobreposto ao banner -->
+                  <div class="flex justify-center shrink-0">
+                    <div class="relative">
+                      ${Components.avatarWithFrame(user, 'xl')}
+                      ${isOwn && hasAvatar ? `
+                        <div class="absolute bottom-0 right-0 ml-2 flex flex-col gap-1">
+                          <button onclick="event.stopPropagation(); document.getElementById('profile-avatar-input').click()"
+                            class="p-2 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-xs">
+                            ${Assets.icon('image', 'w-4 h-4')}
                           </button>
-                          <button onclick="event.stopPropagation(); Actions.cancelAvatarUpload()"
-                            class="p-1.5 rounded-full bg-bip-danger/15 text-bip-danger hover:bg-bip-danger hover:text-white transition shadow-lg text-[10px]">
-                            Cancelar
+                          <button onclick="event.stopPropagation(); Actions.removeAvatar()"
+                            class="p-2 rounded-full bg-bip-danger/15 text-bip-danger hover:bg-bip-danger hover:text-white transition shadow-lg text-xs">
+                            ${Assets.icon('trash', 'w-4 h-4')}
+                          </button>
+                          <input type="file" id="profile-avatar-input" accept="image/*" class="hidden"
+                            onchange="Actions.selectAvatarFile(event)" />
+                        </div>
+                      ` : isOwn && !hasAvatar ? `
+                        <div class="absolute bottom-0 right-0 ml-2 flex flex-col gap-1 opacity-0 group-hover:opacity-100 transition-opacity group">
+                          <button onclick="event.stopPropagation(); document.getElementById('profile-avatar-input').click()"
+                            class="p-2 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-xs">
+                            ${Assets.icon('image', 'w-4 h-4')}
+                          </button>
+                          <input type="file" id="profile-avatar-input" accept="image/*" class="hidden"
+                            onchange="Actions.selectAvatarFile(event)" />
+                        </div>
+                      ` : ''}
+                      ${isOwn && store.state.pendingAvatar ? `
+                        <div class="absolute bottom-0 right-0 ml-2 flex flex-col gap-1">
+                          <img src="${store.state.pendingAvatar}" alt="Prévia do avatar" class="w-10 h-10 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
+                          <div class="flex gap-1">
+                            <button onclick="event.stopPropagation(); Actions.confirmAvatarUpload()"
+                              class="p-1.5 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-[10px]">
+                              Salvar
+                            </button>
+                            <button onclick="event.stopPropagation(); Actions.cancelAvatarUpload()"
+                              class="p-1.5 rounded-full bg-bip-danger/15 text-bip-danger hover:bg-bip-danger hover:text-white transition shadow-lg text-[10px]">
+                              Cancelar
+                            </button>
+                          </div>
+                          <input type="file" id="profile-avatar-input" accept="image/*" class="hidden"
+                            onchange="Actions.selectAvatarFile(event)" />
+                        </div>
+                      ` : ''}
+                    </div>
+                  </div>
+
+                  <!-- Informações ao lado do avatar -->
+                  <div class="flex-1 min-w-0 space-y-2">
+                    <div class="flex items-baseline gap-2">
+                      <div class="text-xl font-bold text-bip-text truncate">${displayName}</div>
+                    </div>
+                    <div class="text-sm text-bip-muted truncate">@${username}</div>
+                    ${customStatus ? `<div class="text-xs text-bip-sand mt-0.5">${customStatus}</div>` : ''}
+                    <div class="flex items-center gap-2 mt-1">
+                      <span class="w-2 h-2 rounded-full ${userStatus === 'online' ? 'bg-bip-emerald' : 'bg-bip-muted'}"></span>
+                      <span class="text-xs text-bip-muted">${userStatus === 'online' ? 'Online' : userStatus === 'idle' ? 'Ausente' : 'Offline'}</span>
+                    </div>
+
+                    <!-- 3. ESPAÇO RESERVADO PARA CARGOS (não implementar lógica) -->
+                    <div class="mt-3 flex flex-wrap gap-1.5" id="profile-roles-container">
+                      <!-- Área reservada para etiquetas de cargos. -->
+                      <!-- Os cargos pertencem à associação usuário×grupo e serão -->
+                      <!-- preenchidos futuramente apenas quando o perfil for aberto -->
+                      <!-- no contexto de um grupo específico. Nunca aqui no perfil global. -->
+                    </div>
+                    <div class="h-px w-full bg-bip-border/40 my-3"></div>
+
+                    <!-- 4. BIOGRAFIA -->
+                    ${user.bio ? `
+                      <div class="space-y-1.5">
+                        <div class="text-xs font-bold text-bip-text/70 uppercase tracking-wider">Sobre mim</div>
+                        <div class="text-[13px] text-bip-text/90 leading-relaxed bg-bip-bg/40 rounded-xl p-3 border border-bip-border/40">
+                          ${user.bio}
+                        </div>
+                      </div>
+                    ` : ''}
+                  </div>
+
+                  <!-- Ações à direita -->
+                  <div class="shrink-0 flex flex-col gap-2 min-w-[180px]">
+                    ${!isOwn ? `
+                      ${friendshipStatus === 'none' ? `
+                        <button onclick="Actions.sendFriendRequest(${user.id}); Actions.closeProfile();"
+                          class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg">
+                          Adicionar como amigo
+                        </button>
+                      ` : friendshipStatus === 'pending_sent' ? `
+                        <button class="w-full py-3 rounded-xl bg-bip-bg text-bip-muted font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
+                          Solicitação enviada
+                        </button>
+                      ` : friendshipStatus === 'pending_received' ? `
+                        <div class="flex flex-col gap-1.5 w-full">
+                          <button onclick="Actions.acceptFriendRequest(${friendshipId || ''}); Actions.closeProfile();"
+                            class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg">
+                            Aceitar solicitação
+                          </button>
+                          <button onclick="Actions.rejectFriendRequest(${friendshipId || ''}); Actions.closeProfile();"
+                            class="w-full py-3 rounded-xl bg-bip-bg text-bip-muted font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
+                            Recusar solicitação
                           </button>
                         </div>
-                        <input type="file" id="profile-avatar-input" accept="image/*" class="hidden"
-                          onchange="Actions.selectAvatarFile(event)" />
-                      </div>
-                    ` : user.avatarUrl ? `
-                      <div class="absolute bottom-0 right-0 ml-2 flex flex-col gap-1">
-                        <button onclick="event.stopPropagation(); document.getElementById('profile-avatar-input').click()"
-                          class="p-2 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-xs">
-                          ${Assets.icon('image', 'w-4 h-4')}
-                        </button>
-                        <button onclick="event.stopPropagation(); Actions.removeAvatar()"
-                          class="p-2 rounded-full bg-bip-danger/15 text-bip-danger hover:bg-bip-danger hover:text-white transition shadow-lg text-xs">
-                          ${Assets.icon('trash', 'w-4 h-4')}
-                        </button>
-                        <input type="file" id="profile-avatar-input" accept="image/*" class="hidden"
-                          onchange="Actions.selectAvatarFile(event)" />
+                      ` : friendshipStatus === 'accepted' ? `
+                        <div class="flex flex-col gap-1.5 w-full">
+                          <button onclick="Actions.startDmWithUser(${user.id}); Actions.closeProfile();"
+                            class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg flex items-center justify-center gap-2">
+                            ${Assets.icon('chat', 'w-4 h-4')}
+                            Iniciar conversa
+                          </button>
+                          <button onclick="Actions.removeFriend(${user.id}); Actions.closeProfile();"
+                            class="w-full py-3 rounded-xl bg-bip-bg text-bip-danger font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
+                            Remover amizade
+                          </button>
+                        </div>
+                      ` : ''}
+                    ` : ''}
+                    ${isOwn ? `
+                      <div class="flex flex-col gap-1.5 w-full">
+                        ${store.state.pendingBanner ? `
+                          <div class="relative group">
+                            ${store.state.pendingBannerIsVideo ? `
+                              <video src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-20 object-cover rounded-xl border border-bip-border" autoplay muted loop playsinline></video>
+                            ` : `
+                              <img src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-20 object-cover rounded-xl border border-bip-border" />
+                            `}
+                            <div class="flex gap-2 mt-2">
+                              <button onclick="event.stopPropagation(); Actions.confirmBannerUpload()"
+                                class="flex-1 py-2 rounded-xl bg-bip-sand text-bip-bg font-semibold text-xs hover:bg-bip-sandHover transition">
+                                Salvar banner
+                              </button>
+                              <button onclick="event.stopPropagation(); Actions.cancelBannerUpload()"
+                                class="flex-1 py-2 rounded-xl bg-bip-bg text-bip-muted border border-bip-border hover:bg-bip-elevated transition text-xs">
+                                Cancelar
+                              </button>
+                            </div>
+                            <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
+                              onchange="Actions.selectBannerFile(event)" />
+                          </div>
+                        ` : user.bannerUrl ? `
+                          <div class="relative group">
+                            ${user.bannerIsVideo ? `
+                              <video src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-20 object-cover rounded-xl border border-bip-border/50" autoplay muted loop playsinline></video>
+                            ` : `
+                              <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-20 object-cover rounded-xl border border-bip-border/50" />
+                            `}
+                            <div class="absolute top-2 right-2 flex gap-1">
+                              <button onclick="event.stopPropagation(); document.getElementById('profile-banner-input').click()"
+                                class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs shadow-lg">
+                                ${Assets.icon('image', 'w-4 h-4')}
+                              </button>
+                              <button onclick="event.stopPropagation(); Actions.removeBanner()"
+                                class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs shadow-lg">
+                                ${Assets.icon('trash', 'w-4 h-4')}
+                              </button>
+                            </div>
+                            <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
+                              onchange="Actions.selectBannerFile(event)" />
+                          </div>
+                        ` : `
+                          <div class="relative h-20 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50 flex items-center justify-center text-[11px] text-bip-muted group">
+                            Sem banner
+                            <div class="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                              <button onclick="event.stopPropagation(); document.getElementById('profile-banner-input').click()"
+                                class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs shadow-lg">
+                                ${Assets.icon('image', 'w-4 h-4')}
+                              </button>
+                            </div>
+                            <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
+                              onchange="Actions.selectBannerFile(event)" />
+                          </div>
+                        `}
                       </div>
                     ` : ''}
-                  ` : ''}
+                  </div>
                 </div>
 
-                <div class="mt-2 flex flex-col items-center gap-0.5">
-                  <div class="text-lg font-bold text-bip-text truncate max-w-xs mx-auto">${displayName}</div>
-                  <div class="text-sm text-bip-muted">@${username}</div>
-                  ${customStatus ? `<div class="text-xs text-bip-sand mt-1">${customStatus}</div>` : ''}
-                  <div class="flex items-center justify-center gap-2 mt-3">
-                    <span class="w-2 h-2 rounded-full ${userStatus === 'online' ? 'bg-bip-emerald' : 'bg-bip-muted'}"></span>
-                    <span class="text-xs text-bip-muted">${userStatus === 'online' ? 'Online' : userStatus === 'idle' ? 'Ausente' : 'Offline'}</span>
+                <!-- 5. INFORMAÇÕES ADICIONAIS (blocos horizontais) -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div class="p-3 rounded-xl bg-bip-bg/40 border border-bip-border/40">
+                    <div class="text-[10px] font-bold text-bip-text/60 uppercase tracking-wider mb-1">Nome de usuário</div>
+                    <div class="text-[12px] text-bip-text truncate">@${username}</div>
                   </div>
-                  ${user.bio ? `
-                    <div class="mt-2 px-3 py-2 rounded-xl bg-bip-bg/50 border border-bip-border/50 text-[12px] text-bip-text/90 max-w-xs leading-relaxed">
-                      ${user.bio}
+                  <div class="p-3 rounded-xl bg-bip-bg/40 border border-bip-border/40">
+                    <div class="text-[10px] font-bold text-bip-text/60 uppercase tracking-wider mb-1">Status</div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-2 h-2 rounded-full ${userStatus === 'online' ? 'bg-bip-emerald' : 'bg-bip-muted'}"></span>
+                      <div class="text-[12px] text-bip-text">${userStatus === 'online' ? 'Online' : userStatus === 'idle' ? 'Ausente' : 'Offline'}</div>
                     </div>
-                  ` : ''}
-                </div>
-
-                ${!isOwn ? `
-                  <div class="space-y-2">
-                    ${friendshipStatus === 'none' ? `
-                      <button onclick="Actions.sendFriendRequest(${user.id}); Actions.closeProfile();"
-                        class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg">
-                        Adicionar como amigo
-                      </button>
-                    ` : friendshipStatus === 'pending_sent' ? `
-                      <button class="w-full py-3 rounded-xl bg-bip-bg text-bip-muted font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
-                        Solicitação enviada
-                      </button>
-                    ` : friendshipStatus === 'pending_received' ? `
-                      <div class="space-y-2">
-                        <button onclick="Actions.acceptFriendRequest(${friendshipId || ''}); Actions.closeProfile();"
-                          class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg">
-                          Aceitar solicitação
-                        </button>
-                        <button onclick="Actions.rejectFriendRequest(${friendshipId || ''}); Actions.closeProfile();"
-                          class="w-full py-3 rounded-xl bg-bip-bg text-bip-muted font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
-                          Recusar solicitação
-                        </button>
-                      </div>
-                    ` : friendshipStatus === 'accepted' ? `
-                      <button onclick="Actions.startDmWithUser(${user.id}); Actions.closeProfile();"
-                        class="w-full py-3 rounded-xl bg-bip-sand text-bip-bg font-semibold text-sm hover:bg-bip-sandHover transition shadow-lg flex items-center justify-center gap-2">
-                        ${Assets.icon('chat', 'w-4 h-4')}
-                        Iniciar conversa
-                      </button>
-                      <button onclick="Actions.removeFriend(${user.id}); Actions.closeProfile();"
-                        class="w-full py-3 rounded-xl bg-bip-bg text-bip-danger font-semibold text-sm border border-bip-border hover:bg-bip-elevated transition">
-                        Remover amizade
-                      </button>
-                    ` : ''}
                   </div>
-                ` : ''}
+                  <div class="p-3 rounded-xl bg-bip-bg/40 border border-bip-border/40">
+                    <div class="text-[10px] font-bold text-bip-text/60 uppercase tracking-wider mb-1">Moldura</div>
+                    <div class="text-[12px] text-bip-text">${user.frameId ? user.frameId.charAt(0).toUpperCase() + user.frameId.slice(1) : 'Nenhuma'}</div>
+                  </div>
+                </div>
               </div>
-
-              ${isOwn ? `
-                <div class="p-4 rounded-xl bg-bip-bg/30 border border-bip-border/50 space-y-3">
-                  ${store.state.pendingBanner ? `
-                    <div class="relative group">
-                      ${store.state.pendingBannerIsVideo ? `
-                        <video src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-24 object-cover rounded-xl border border-bip-border" autoplay muted loop playsinline></video>
-                      ` : `
-                        <img src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-24 object-cover rounded-xl border border-bip-border" />
-                      `}
-                      <div class="flex gap-2 mt-2">
-                        <button onclick="event.stopPropagation(); Actions.confirmBannerUpload()"
-                          class="flex-1 py-2 rounded-xl bg-bip-sand text-bip-bg font-semibold text-xs hover:bg-bip-sandHover transition">
-                          Salvar banner
-                        </button>
-                        <button onclick="event.stopPropagation(); Actions.cancelBannerUpload()"
-                          class="flex-1 py-2 rounded-xl bg-bip-bg text-bip-muted border border-bip-border hover:bg-bip-elevated transition text-xs">
-                          Cancelar
-                        </button>
-                      </div>
-                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
-                        onchange="Actions.selectBannerFile(event)" />
-                    </div>
-                  ` : user.bannerUrl ? `
-                    <div class="relative group">
-                      ${user.bannerIsVideo ? `
-                        <video src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-24 object-cover rounded-xl border border-bip-border/50" autoplay muted loop playsinline></video>
-                      ` : `
-                        <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-24 object-cover rounded-xl border border-bip-border/50" />
-                      `}
-                      <div class="absolute top-2 right-2 flex gap-1">
-                        <button onclick="event.stopPropagation(); document.getElementById('profile-banner-input').click()"
-                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
-                          ${Assets.icon('image', 'w-4 h-4')}
-                        </button>
-                        <button onclick="event.stopPropagation(); Actions.removeBanner()"
-                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
-                          ${Assets.icon('trash', 'w-4 h-4')}
-                        </button>
-                      </div>
-                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" class="hidden"
-                        onchange="Actions.selectBannerFile(event)" />
-                    </div>
-                  ` : `
-                    <div class="relative h-24 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50 flex items-center justify-center text-[11px] text-bip-muted">
-                      Sem banner
-                      <div class="absolute top-2 right-2">
-                        <button onclick="event.stopPropagation(); document.getElementById('profile-banner-input').click()"
-                          class="p-2 rounded-xl bg-black/50 text-white hover:bg-black/70 transition text-xs">
-                          ${Assets.icon('image', 'w-4 h-4')}
-                        </button>
-                      </div>
-                      <input type="file" id="profile-banner-input" accept="image/jpeg,image/png,image/webp" class="hidden"
-                        onchange="Actions.selectBannerFile(event)" />
-                    </div>
-                  `}
-                </div>
-              ` : ''}
             </div>
           </div>
-        </div>
         `;
       }
     };
@@ -5034,6 +6393,13 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
         return;
       }
 
+      let profileOverlayHtml = '';
+      try {
+        profileOverlayHtml = Views.renderProfileOverlay(state);
+      } catch (e) {
+        console.error('[renderProfileOverlay]', e);
+      }
+
       app.innerHTML = `
         <div class="h-screen w-screen flex overflow-hidden bg-bip-bg relative">
           <!-- Global Sidebar -->
@@ -5065,7 +6431,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
             ${Views.renderMainContent(state)}
           </main>
         </div>
-        ${Views.renderProfileOverlay(state)}
+        ${profileOverlayHtml}
       `;
     }
 

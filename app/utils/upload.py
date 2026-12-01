@@ -11,6 +11,7 @@ from PIL import Image
 UPLOAD_DIR = Path("uploads")
 AVATARS_DIR = UPLOAD_DIR / "avatars"
 BANNERS_DIR = UPLOAD_DIR / "banners"
+GROUPS_DIR = UPLOAD_DIR / "groups"
 
 # Configurações
 MAX_AVATAR_SIZE = 2 * 1024 * 1024  # 2 MB
@@ -38,6 +39,7 @@ def ensure_directories() -> None:
     """Criar diretórios de upload se não existirem."""
     AVATARS_DIR.mkdir(parents=True, exist_ok=True)
     BANNERS_DIR.mkdir(parents=True, exist_ok=True)
+    GROUPS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _validate_image_file(file: UploadFile, max_size: int) -> None:
@@ -247,6 +249,28 @@ def save_banner(file: UploadFile, user_id: int) -> str:
 
     file_path.write_bytes(content)
     return f"/uploads/banners/{filename}"
+
+
+def save_group_image(file: UploadFile, group_id: uuid.UUID) -> str:
+    """Salvar imagem de perfil do grupo e retornar a URL relativa."""
+    ensure_directories()
+    _validate_image_file(file, MAX_AVATAR_SIZE)
+
+    content = file.file.read()
+    if len(content) > MAX_AVATAR_SIZE:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Arquivo muito grande. Limite: {MAX_AVATAR_SIZE // (1024 * 1024)} MB",
+        )
+
+    ext = Path(file.filename).suffix.lower()
+    _validate_image_content(content, ext)
+
+    filename = f"{group_id.hex}{ext}"
+    file_path = GROUPS_DIR / filename
+
+    file_path.write_bytes(content)
+    return f"/uploads/groups/{filename}"
 
 
 def remove_file(url: str | None) -> None:

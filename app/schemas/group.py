@@ -35,6 +35,7 @@ class GroupRead(BaseModel):
     name: str
     description: Optional[str] = None
     image_url: Optional[str] = None
+    invite_code: Optional[str] = None
     owner_id: Optional[int] = None
     created_at: str
     updated_at: str
@@ -49,3 +50,31 @@ class GroupMemberAdd(BaseModel):
 
 class GroupRoleChange(BaseModel):
     role: str
+
+
+# ------------------------------------------------------------------
+# Schemas para código de convite de grupo
+# ------------------------------------------------------------------
+
+
+class GroupInviteCodeRead(BaseModel):
+    group_id: uuid.UUID
+    invite_code: Optional[str] = None
+    is_active: bool = False
+
+
+class GroupInviteCodeGenerate(BaseModel):
+    pass
+
+
+class GroupJoinByCodeRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=20)
+
+
+class GroupJoinByCodeResponse(BaseModel):
+    group_id: uuid.UUID
+    group_name: str
+    image_url: Optional[str] = None
+    member_count: int = 0
+
+    model_config = ConfigDict(from_attributes=True)

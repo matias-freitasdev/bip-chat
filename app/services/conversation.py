@@ -132,7 +132,12 @@ class ConversationService:
         self,
         current_user: User,
     ) -> list[ConversationRead]:
-        """Listar conversas do usuário autenticado, ordenadas por última atividade."""
+        """Listar conversas do usuário autenticado, ordenadas por última atividade.
+
+        Retorna tanto conversas privadas (DMs) quanto conversas de grupo.
+        Para conversas de grupo (group_id definido), other_user_id é None
+        para evitar que apareçam como DMs na lista de conversas privadas.
+        """
         conversations_data = await self.repository.get_user_conversations_with_last_message(
             current_user.id
         )
@@ -144,18 +149,29 @@ class ConversationService:
             participant_reads = []
             other_user_id = None
             other_username = None
-            for p in participants:
-                participant_reads.append(
-                    ConversationParticipantRead(
-                        user_id=p.user_id,
-                        joined_at=str(p.joined_at) if p.joined_at else "",
+            # Apenas definir other_user_id para conversas privadas (sem grupo)
+            # Conversas de grupo são listadas na tela de grupos, não como DMs
+            if conversation.group_id is None:
+                for p in participants:
+                    participant_reads.append(
+                        ConversationParticipantRead(
+                            user_id=p.user_id,
+                            joined_at=str(p.joined_at) if p.joined_at else "",
+                        )
                     )
-                )
-                if p.user_id != current_user.id:
-                    other_user_id = p.user_id
-                    user = await self.repository.session.get(User, p.user_id)
-                    if user:
-                        other_username = user.username
+                    if p.user_id != current_user.id:
+                        other_user_id = p.user_id
+                        user = await self.repository.session.get(User, p.user_id)
+                        if user:
+                            other_username = user.username
+            else:
+                for p in participants:
+                    participant_reads.append(
+                        ConversationParticipantRead(
+                            user_id=p.user_id,
+                            joined_at=str(p.joined_at) if p.joined_at else "",
+                        )
+                    )
 
             last_message_created_at = conv_data["last_message_created_at"]
             last_message_content = conv_data["last_message_content"]
@@ -359,6 +375,8 @@ class ConversationService:
             conversation_id=message.conversation_id,
             content=message.content,
             created_at=str(message.created_at) if message.created_at else "",
+            sender_name=current_user.display_name or current_user.username,
+            sender_avatar_url=current_user.avatar_url,
             reply_to_id=message.reply_to_id,
             reply_to_content=reply_to_content,
             reply_to_sender_id=reply_to_sender_id,
@@ -425,6 +443,15 @@ class ConversationService:
                             sender_name = sender.display_name or sender.username
                     reply_lookup[reply_id] = (rm.content, rm.sender_id, sender_name)
 
+        # Carregar dados do remetente de cada mensagem
+        sender_lookup: dict[int, tuple[str, str | None]] = {}
+        sender_ids = list({m.sender_id for m in messages})
+        if sender_ids:
+            sender_stmt = select(User).where(User.id.in_(sender_ids))
+            sender_result = await self.repository.session.exec(sender_stmt)
+            for s in sender_result.all():
+                sender_lookup[s.id] = (s.display_name or s.username, s.avatar_url)
+
         return [
             MessageRead(
                 id=m.id,
@@ -432,6 +459,8 @@ class ConversationService:
                 conversation_id=m.conversation_id,
                 content=m.content,
                 created_at=str(m.created_at) if m.created_at else "",
+                sender_name=sender_lookup.get(m.sender_id, (None, None))[0],
+                sender_avatar_url=sender_lookup.get(m.sender_id, (None, None))[1],
                 reply_to_id=m.reply_to_id,
                 reply_to_content=reply_lookup.get(m.reply_to_id, (None, None, None))[0]
                 if m.reply_to_id

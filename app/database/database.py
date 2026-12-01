@@ -16,6 +16,12 @@ if TESTING:
     # NullPool evita conexões persistentes no pool que podem causar
     # "Event loop is closed" no teardown do TestClient (Starlette/anyio)
     _engine_kwargs["poolclass"] = NullPool
+else:
+    # Pool maior para produção/dev: evita exaustão de conexões quando o
+    # frontend faz várias requisições concorrentes (mensagens, categorias,
+    # canais, perfil, etc.) após carregar a página.
+    _engine_kwargs["pool_size"] = 20
+    _engine_kwargs["max_overflow"] = 30
 
 engine = create_async_engine(db_url, **_engine_kwargs)
 

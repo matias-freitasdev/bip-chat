@@ -1,12 +1,14 @@
 from datetime import UTC, datetime
 from fastapi import HTTPException, status
 from sqlmodel import select, delete
+import uuid
 
-from app.models.channel import Channel
+from app.models.channel import Channel, ChannelCategory
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.group import Group, GroupMember
 from app.repository.channel import ChannelRepository
+from app.repository.channel_category import ChannelCategoryRepository
 from app.repository.conversation import ConversationRepository
 from app.repository.group import GroupMemberRepository
 from app.models.user import User
@@ -19,11 +21,13 @@ class ChannelService:
         self,
         session,
         channel_repo: ChannelRepository | None = None,
+        category_repo: ChannelCategoryRepository | None = None,
         conversation_repo: ConversationRepository | None = None,
         member_repo: GroupMemberRepository | None = None,
     ) -> None:
         self.session = session
         self.channel_repo = channel_repo or ChannelRepository(session)
+        self.category_repo = category_repo or ChannelCategoryRepository(session)
         self.conversation_repo = conversation_repo or ConversationRepository(session)
         self.member_repo = member_repo or GroupMemberRepository(session)
 
@@ -75,6 +79,35 @@ class ChannelService:
         await self._require_membership(channel.group_id, user_id)
         return channel
 
+    async def _get_category_or_404(self, category_id) -> ChannelCategory:
+        category = await self.category_repo.get_by_id(category_id)
+        if not category:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Categoria não encontrada",
+            )
+        return category
+
+    async def _require_category_access(self, category_id, user_id: int) -> ChannelCategory:
+        """Verifica que o usuário é membro do grupo ao qual a categoria pertence."""
+        category = await self._get_category_or_404(category_id)
+        await self._require_membership(category.group_id, user_id)
+        return category
+
+    async def _validate_category_belongs_to_group(self, category_id, group_id) -> None:
+        """Valida que a categoria pertence ao grupo especificado."""
+        category = await self.category_repo.get_by_id(category_id)
+        if not category:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Categoria não encontrada",
+            )
+        if category.group_id != group_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A categoria não pertence a este grupo",
+            )
+
     # ------------------------------------------------------------------
     # Canais
     # ------------------------------------------------------------------
@@ -94,6 +127,8 @@ class ChannelService:
                 is_default=c.is_default,
                 created_by=c.created_by,
                 created_at=str(c.created_at) if c.created_at else "",
+                category_id=c.category_id,
+                order=c.order,
             )
             for c in channels
         ]
@@ -110,6 +145,8 @@ class ChannelService:
             is_default=channel.is_default,
             created_by=channel.created_by,
             created_at=str(channel.created_at) if channel.created_at else "",
+            category_id=channel.category_id,
+            order=channel.order,
         )
 
     async def create_channel(
@@ -125,6 +162,10 @@ class ChannelService:
         """
         group = await self._get_group_or_404(group_id)
         await self._require_owner(group_id, current_user.id)
+
+        # Validar categoria se fornecida
+        if data.category_id is not None:
+            await self._validate_category_belongs_to_group(data.category_id, group_id)
 
         # Verificar nome duplicado dentro do grupo
         existing = await self.channel_repo.list_by_group(group_id)
@@ -160,6 +201,8 @@ class ChannelService:
                 topic=data.topic,
                 created_by=current_user.id,
                 is_default=data.is_default,
+                category_id=data.category_id,
+                order=data.order,
             )
             self.session.add(channel)
 
@@ -180,12 +223,14 @@ class ChannelService:
             is_default=channel.is_default,
             created_by=channel.created_by,
             created_at=str(channel.created_at) if channel.created_at else "",
+            category_id=channel.category_id,
+            order=channel.order,
         )
 
     async def update_channel(
         self, channel_id, current_user: User, data: ChannelUpdate
     ) -> ChannelRead:
-        """Atualizar nome e tópico de um canal (apenas OWNER).
+        """Atualizar nome, tópico e categoria de um canal (apenas OWNER).
 
         O canal padrão ("geral") não pode ser renomeado.
         Apenas campos fornecidos são atualizados (semântica PATCH).
@@ -200,6 +245,10 @@ class ChannelService:
                 detail="O canal padrão não pode ser renomeado",
             )
 
+        # Validar nova categoria se fornecida
+        if data.category_id is not None:
+            await self._validate_category_belongs_to_group(data.category_id, channel.group_id)
+
         # Verificar nome duplicado dentro do grupo (excluindo o próprio canal)
         if data.name is not None:
             existing = await self.channel_repo.list_by_group(channel.group_id)
@@ -212,6 +261,9 @@ class ChannelService:
 
         if data.topic is not None:
             channel.topic = data.topic
+
+        if data.category_id is not None:
+            channel.category_id = data.category_id
 
         self.session.add(channel)
         await self.session.commit()
@@ -226,6 +278,46 @@ class ChannelService:
             is_default=channel.is_default,
             created_by=channel.created_by,
             created_at=str(channel.created_at) if channel.created_at else "",
+            category_id=channel.category_id,
+            order=channel.order,
+        )
+
+    async def move_channel(
+        self, channel_id, category_id: uuid.UUID | None, current_user: User
+    ) -> ChannelRead:
+        """Mover um canal para outra categoria (ou remover da categoria).
+
+        Apenas OWNER pode mover canais. A categoria deve pertencer ao mesmo grupo.
+        """
+        channel = await self._require_channel_access(channel_id, current_user.id)
+        group = await self._get_group_or_404(channel.group_id)
+        await self._require_owner(channel.group_id, current_user.id)
+
+        if channel.is_default:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="O canal padrão não pode ser movido",
+            )
+
+        if category_id is not None:
+            await self._validate_category_belongs_to_group(category_id, channel.group_id)
+
+        channel.category_id = category_id
+        self.session.add(channel)
+        await self.session.commit()
+        await self.session.refresh(channel)
+
+        return ChannelRead(
+            id=channel.id,
+            group_id=channel.group_id,
+            conversation_id=channel.conversation_id,
+            name=channel.name,
+            topic=channel.topic,
+            is_default=channel.is_default,
+            created_by=channel.created_by,
+            created_at=str(channel.created_at) if channel.created_at else "",
+            category_id=channel.category_id,
+            order=channel.order,
         )
 
     async def delete_channel(self, channel_id, current_user: User) -> None:

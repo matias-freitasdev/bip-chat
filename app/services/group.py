@@ -1,5 +1,6 @@
 from fastapi import HTTPException, status
 from sqlmodel import select, and_, delete
+from datetime import UTC, datetime
 import uuid
 
 from app.models.group import Group, GroupMember
@@ -12,7 +13,7 @@ from app.repository.group import GroupRepository, GroupMemberRepository
 from app.repository.user import UserRepository
 from app.repository.friendship import FriendshipRepository
 from app.repository.conversation import ConversationRepository
-from app.websocket.connection_manager import manager
+from app.websocket.connection_manager import manager, notification_manager
 from app.schemas.group import (
     GroupCreate,
     GroupUpdate,
@@ -20,6 +21,10 @@ from app.schemas.group import (
     GroupMemberAdd,
     GroupRoleChange,
     GroupMemberRead,
+    GroupInviteCodeRead,
+    GroupInviteCodeGenerate,
+    GroupJoinByCodeRequest,
+    GroupJoinByCodeResponse,
 )
 
 
@@ -98,6 +103,7 @@ class GroupService:
             name=group.name,
             description=group.description,
             image_url=group.image_url,
+            invite_code=group.invite_code,
             owner_id=group.owner_id,
             created_at=str(group.created_at) if group.created_at else "",
             updated_at=str(group.updated_at) if group.updated_at else "",
@@ -346,6 +352,24 @@ class GroupService:
                 self.session.add(participant)
         await self.session.commit()
 
+        # Broadcast em tempo real para o novo membro sobre a entrada no grupo
+        try:
+            await notification_manager.send_to_user(
+                target_id,
+                {
+                    "type": "group_member_added",
+                    "data": {
+                        "group_id": str(group.id),
+                        "group_name": group.name,
+                        "added_by": current_user.id,
+                        "added_at": str(member.joined_at) if member.joined_at else "",
+                    },
+                },
+            )
+        except Exception:
+            # Não falhar a requisição por erro de broadcast
+            pass
+
         return GroupMemberRead(
             id=member.id,
             group_id=member.group_id,
@@ -400,6 +424,22 @@ class GroupService:
 
         await self.session.commit()
         await self.member_repo.remove_member(target_member)
+
+        # Notificar o usuário removido em tempo real
+        try:
+            await notification_manager.send_to_user(
+                target_user_id,
+                {
+                    "type": "group.member_removed",
+                    "data": {
+                        "group_id": str(group_id),
+                        "user_id": target_user_id,
+                        "removed_by": current_user.id,
+                    },
+                },
+            )
+        except Exception:
+            pass
 
     async def leave_group(self, group_id, current_user: User) -> None:
         """Sair do grupo. Owner não pode sair sem transferir propriedade."""
@@ -491,3 +531,192 @@ class GroupService:
     async def can_send_message(self, group_id, user_id: int) -> bool:
         """Verifica se o usuário pode enviar mensagens no grupo (membro ativo)."""
         return await self.member_repo.is_member(group_id, user_id)
+
+    # ------------------------------------------------------------------
+    # Código de convite do grupo
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _generate_invite_code() -> str:
+        """Gerar código de convite aleatório no formato BIP-XXXX-XXXX.
+
+        Caracteres ambíguos (0, O, 1, I) são excluídos para evitar
+        confusão visual ao digitar o código.
+        """
+        import random
+        import string
+
+        allowed_chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+        parts = []
+        for _ in range(2):
+            parts.append("".join(random.choice(allowed_chars) for _ in range(4)))
+        return f"BIP-{parts[0]}-{parts[1]}"
+
+    async def get_invite_code(self, group_id, current_user: User) -> GroupInviteCodeRead:
+        """Obter o código de convite atual do grupo (apenas owner/admin)."""
+        group = await self._get_group_or_404(group_id)
+        await self._require_owner_or_admin(group_id, current_user.id)
+
+        return GroupInviteCodeRead(
+            group_id=group.id,
+            invite_code=group.invite_code,
+            is_active=group.invite_code is not None,
+        )
+
+    async def regenerate_invite_code(self, group_id, current_user: User) -> GroupInviteCodeRead:
+        """Gerar um novo código de convite para o grupo (apenas owner/admin).
+
+        O código anterior é imediatamente invalidado.
+        """
+        group = await self._get_group_or_404(group_id)
+        await self._require_owner_or_admin(group_id, current_user.id)
+
+        # Garantir unicidade do novo código
+        for _ in range(10):
+            new_code = self._generate_invite_code()
+            existing = await self.group_repo.get_by_invite_code(new_code)
+            if existing is None:
+                break
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Não foi possível gerar um código de convite único",
+            )
+
+        group.invite_code = new_code
+        group.updated_at = datetime.now(UTC)
+        self.session.add(group)
+        await self.session.commit()
+        await self.session.refresh(group)
+
+        return GroupInviteCodeRead(
+            group_id=group.id,
+            invite_code=group.invite_code,
+            is_active=True,
+        )
+
+    async def revoke_invite_code(self, group_id, current_user: User) -> None:
+        """Revogar o código de convite do grupo (apenas owner/admin)."""
+        group = await self._get_group_or_404(group_id)
+        await self._require_owner_or_admin(group_id, current_user.id)
+
+        group.invite_code = None
+        group.updated_at = datetime.now(UTC)
+        self.session.add(group)
+        await self.session.commit()
+
+    async def join_group_by_code(self, code: str, current_user: User) -> GroupJoinByCodeResponse:
+        """Entrar em um grupo usando o código de convite.
+
+        Valida o código, verifica se o usuário já é membro, verifica o
+        limite de membros e adiciona o usuário ao grupo em transação única.
+        Só deve ser chamado após confirmação explícita do usuário.
+        """
+        # Normalizar código: remover espaços e converter para maiúsculas
+        normalized_code = code.strip().upper()
+
+        group = await self.group_repo.get_by_invite_code(normalized_code)
+        if not group:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Código de convite inválido ou revogado",
+            )
+
+        # Verificar se o usuário já é membro
+        if await self.member_repo.is_member(group.id, current_user.id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Você já é membro deste grupo",
+            )
+
+        # Verificar limite de membros (se definido no grupo)
+        members_count = len(await self.member_repo.list_members(group.id))
+        # TODO: Implementar verificação de limite de membros quando o campo
+        # max_members for adicionado ao model Group.
+
+        # Adicionar o usuário como membro
+        member = await self.member_repo.add_member(
+            group_id=group.id,
+            user_id=current_user.id,
+            role="MEMBER",
+        )
+
+        # Adicionar como participante de TODAS as conversas (canais) do grupo
+        statement = select(Conversation).where(Conversation.group_id == group.id)
+        result = await self.session.exec(statement)
+        conversations = result.all()
+        for conversation in conversations:
+            existing = await self.session.exec(
+                select(ConversationParticipant).where(
+                    and_(
+                        ConversationParticipant.conversation_id == conversation.id,
+                        ConversationParticipant.user_id == current_user.id,
+                    )
+                )
+            )
+            if existing.first() is None:
+                participant = ConversationParticipant(
+                    user_id=current_user.id,
+                    conversation_id=conversation.id,
+                )
+                self.session.add(participant)
+        await self.session.commit()
+
+        members_count = len(await self.member_repo.list_members(group.id))
+
+        # Broadcast para notificar os membros do grupo sobre a nova entrada
+        try:
+            await notification_manager.send_to_user(
+                current_user.id,
+                {
+                    "type": "group_member_added",
+                    "data": {
+                        "group_id": str(group.id),
+                        "group_name": group.name,
+                        "added_by": current_user.id,
+                        "added_at": str(member.joined_at) if member.joined_at else "",
+                    },
+                },
+            )
+        except Exception:
+            pass
+
+        return GroupJoinByCodeResponse(
+            group_id=group.id,
+            group_name=group.name,
+            image_url=group.image_url,
+            member_count=members_count,
+        )
+
+    async def validate_invite_code(self, code: str, current_user: User) -> GroupJoinByCodeResponse:
+        """Validar código de convite e retornar dados do grupo.
+
+        NÃO adiciona o usuário ao grupo. Apenas verifica se o código é válido,
+        se o grupo existe e se o usuário já é membro.
+        Usado antes da confirmação explícita de entrada.
+        """
+        # Normalizar código: remover espaços e converter para maiúsculas
+        normalized_code = code.strip().upper()
+
+        group = await self.group_repo.get_by_invite_code(normalized_code)
+        if not group:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Código de convite inválido ou revogado",
+            )
+
+        # Verificar se o usuário já é membro
+        if await self.member_repo.is_member(group.id, current_user.id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Você já é membro deste grupo",
+            )
+
+        members_count = len(await self.member_repo.list_members(group.id))
+
+        return GroupJoinByCodeResponse(
+            group_id=group.id,
+            group_name=group.name,
+            image_url=group.image_url,
+            member_count=members_count,
+        )

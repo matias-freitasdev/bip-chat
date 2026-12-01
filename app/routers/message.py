@@ -42,6 +42,8 @@ async def send_message(
             "id": response.id,
             "conversation_id": response.conversation_id,
             "sender_id": response.sender_id,
+            "sender_name": response.sender_name,
+            "sender_avatar_url": response.sender_avatar_url,
             "content": response.content,
             "created_at": response.created_at if response.created_at else "",
             "reply_to_id": response.reply_to_id,

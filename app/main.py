@@ -17,6 +17,7 @@ from app.routers.group import router as group_router
 from app.routers.notification import router as notification_router
 from app.routers.group_invitation import router as group_invitation_router
 from app.routers.channel import router as channel_router
+from app.routers.category import router as category_router
 from app.routers.profile import router as profile_router
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
@@ -48,6 +49,7 @@ app.include_router(group_router)
 app.include_router(notification_router)
 app.include_router(group_invitation_router)
 app.include_router(channel_router)
+app.include_router(category_router)
 app.include_router(profile_router)
 
 # Arquivos estáticos de upload (avatar e banner)
