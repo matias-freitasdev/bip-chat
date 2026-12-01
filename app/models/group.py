@@ -11,6 +11,7 @@ class Group(SQLModel, table=True):
     name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=500)
     image_url: str | None = Field(default=None, max_length=500)
+    invite_code: str | None = Field(default=None, max_length=20, unique=True, index=True)
     owner_id: int | None = Field(default=None, foreign_key="users.id")
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))

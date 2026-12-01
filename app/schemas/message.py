@@ -12,6 +12,8 @@ class MessageRead(BaseModel):
     conversation_id: int
     content: str
     created_at: str
+    sender_name: str | None = None
+    sender_avatar_url: str | None = None
     reply_to_id: int | None = None
     reply_to_content: str | None = None
     reply_to_sender_id: int | None = None

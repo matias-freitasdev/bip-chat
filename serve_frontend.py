@@ -1,79 +1,116 @@
-import http.server
+"""Servidor frontal dedicado para o Bip Chat.
+
+Sirve APENAS veja.html na raiz ("/"). Bloqueia todo o restante, incluindo
+arquivos sensíveis (.env, .git/, bip_chat.db, app/, tests/, alembic/, .venv/).
+Nunca habilita listagem de diretório.
+"""
+
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
-import posixpath
-import urllib.parse
+
 
 FRONTEND_FILE = "veja.html"
-PORT = 8080
 HOST = "127.0.0.1"
+PORT = 8080
 
-# Caminhos que nunca podem ser servidos pela porta 8080
-FORBIDDEN_PREFIXES = (
+# Caminhos que nunca devem ser servidos, mesmo que existam.
+BLOCKED_PREFIXES = (
     ".env",
     ".git",
-    ".venv",
-    "app/",
-    "alembic/",
-    "tests/",
     "bip_chat.db",
-    "docker-compose.yml",
-    "kilo.json",
-    "AGENTS.md",
-    "bip-chat-redesign/",
-    "indicador.html",
+    "app/",
+    "tests/",
+    "alembic/",
+    ".venv/",
     "static/",
     "uploads/",
+    "bip-chat-redesign/",
+    "indicador.html",
+    "serve_frontend.py",
+    "kilo.json",
+    "AGENTS.md",
+    ".kilo/",
 )
 
+# Arquivos explicitamente permitidos (além de veja.html na raiz).
+ALLOWED_FILES = {
+    "/": FRONTEND_FILE,
+}
 
-class SecureFrontendHandler(http.server.SimpleHTTPRequestHandler):
-    """Servidor HTTP seguro que expõe apenas veja.html na raiz."""
 
-    def list_directory(self, path):
-        """Desabilita listagem de diretórios."""
-        self.send_error(404, "Not Found")
-
-    def do_GET(self):
-        # Bloquear caminhos proibidos
-        for prefix in FORBIDDEN_PREFIXES:
-            if self.path == "/" + prefix or self.path.startswith("/" + prefix + "/") or self.path.startswith("/" + prefix):
-                self.send_error(403, "Forbidden")
-                return
-
-        # Caminhos permitidos: apenas raiz e veja.html
-        if self.path != "/" and self.path != "/" + FRONTEND_FILE:
-            self.send_error(404, "Not Found")
-            return
-
-        # Servir veja.html
-        try:
-            with open(FRONTEND_FILE, "rb") as f:
-                content = f.read()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(content)))
-            self.end_headers()
-            self.wfile.write(content)
-        except FileNotFoundError:
-            self.send_error(404, "Frontend not found")
-
-    def do_HEAD(self):
-        if self.path != "/" and self.path != "/" + FRONTEND_FILE:
-            self.send_error(404, "Not Found")
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.end_headers()
+class FrontendHandler(BaseHTTPRequestHandler):
+    """Handler que serve apenas veja.html e recusa tudo o mais."""
 
     def log_message(self, format, *args):
-        pass
+        # Silenciar logs de acesso para reduzir ruído.
+        return
+
+    def _send_file(self, path, status=200, content_type="text/html; charset=utf-8"):
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            self._send_error(404, "Not Found")
+            return
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_error(self, status, message):
+        body = f"<html><body><h1>{status} {message}</h1></body></html>".encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _is_blocked(self, path):
+        """Retorna True se o caminho expõe arquivos internos do projeto."""
+        # Normalizar: remover query string e fragments.
+        clean = path.split("?", 1)[0].split("#", 1)[0]
+        # Resolver traversal de diretorio.
+        normalized = os.path.normpath(clean)
+        # Qualquer coisa que nao seja exatamente "/" ou "/veja.html" e bloqueada.
+        if normalized in ("/", "/" + FRONTEND_FILE, os.path.normpath(FRONTEND_FILE)):
+            return False
+        for prefix in BLOCKED_PREFIXES:
+            if normalized.startswith(os.path.normpath(prefix)) or normalized == os.path.normpath(prefix.rstrip("/")):
+                return True
+        return True
+
+    def do_GET(self):
+        if self._is_blocked(self.path):
+            self._send_error(404, "Not Found")
+            return
+
+        clean = self.path.split("?", 1)[0].split("#", 1)[0]
+        if clean == "/":
+            self._send_file(FRONTEND_FILE)
+        elif clean == "/" + FRONTEND_FILE:
+            self._send_file(FRONTEND_FILE)
+        else:
+            self._send_error(404, "Not Found")
+
+    def do_POST(self):
+        self._send_error(404, "Not Found")
+
+    def do_PUT(self):
+        self._send_error(404, "Not Found")
+
+    def do_DELETE(self):
+        self._send_error(404, "Not Found")
+
+    def do_OPTIONS(self):
+        self._send_error(404, "Not Found")
 
 
 def main():
-    server_dir = os.path.dirname(os.path.abspath(__file__)) or os.getcwd()
-    os.chdir(server_dir)
-    server = http.server.HTTPServer((HOST, PORT), SecureFrontendHandler)
-    print(f"Servindo frontend seguro em http://{HOST}:{PORT}/ (apenas {FRONTEND_FILE})")
+    server = HTTPServer((HOST, PORT), FrontendHandler)
+    print(f"Servindo {FRONTEND_FILE} em http://{HOST}:{PORT}/")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -52,6 +52,7 @@ async def create_channel(
         name=data.name,
         topic=data.topic,
         is_default=data.is_default,
+        category_id=data.category_id,
     )
     return await service.create_channel(
         group_id=group_id, current_user=current_user, data=channel_create
@@ -83,9 +84,26 @@ async def update_channel(
     current_user: User = Depends(get_current_user),
     service: ChannelService = Depends(get_channel_service),
 ) -> ChannelRead:
-    """Atualizar nome e tópico de um canal (apenas OWNER)."""
+    """Atualizar nome, tópico e categoria de um canal (apenas OWNER)."""
     return await service.update_channel(
         channel_id=channel_id, current_user=current_user, data=data
+    )
+
+
+@router.patch(
+    "/channels/{channel_id}/category",
+    response_model=ChannelRead,
+    status_code=status.HTTP_200_OK,
+)
+async def move_channel(
+    channel_id: uuid.UUID,
+    category_id: uuid.UUID | None = None,
+    current_user: User = Depends(get_current_user),
+    service: ChannelService = Depends(get_channel_service),
+) -> ChannelRead:
+    """Mover um canal para outra categoria (ou remover da categoria). Apenas OWNER."""
+    return await service.move_channel(
+        channel_id=channel_id, category_id=category_id, current_user=current_user
     )
 
 

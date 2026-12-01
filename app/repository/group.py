@@ -27,6 +27,12 @@ class GroupRepository:
         result = await self.session.exec(statement)
         return result.first()
 
+    async def get_by_invite_code(self, invite_code: str) -> Group | None:
+        """Buscar grupo pelo código de convite."""
+        statement = select(Group).where(Group.invite_code == invite_code)
+        result = await self.session.exec(statement)
+        return result.first()
+
     async def list_by_user(self, user_id: int) -> list[Group]:
         """Lista grupos dos quais o usuário é membro."""
         statement = (

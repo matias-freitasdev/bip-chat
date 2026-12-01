@@ -1,5 +1,5 @@
 import uuid
-from sqlmodel import select
+from sqlmodel import select, func
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.models.channel import Channel
@@ -27,7 +27,20 @@ class ChannelRepository:
         return result.first()
 
     async def list_by_group(self, group_id: uuid.UUID) -> list[Channel]:
-        statement = select(Channel).where(Channel.group_id == group_id)
+        statement = (
+            select(Channel)
+            .where(Channel.group_id == group_id)
+            .order_by(Channel.category_id.is_(None), Channel.category_id, Channel.order, Channel.name)
+        )
+        result = await self.session.exec(statement)
+        return result.all()
+
+    async def list_by_category(self, group_id: uuid.UUID, category_id: uuid.UUID | None) -> list[Channel]:
+        statement = (
+            select(Channel)
+            .where(Channel.group_id == group_id, Channel.category_id == category_id)
+            .order_by(Channel.order, Channel.name)
+        )
         result = await self.session.exec(statement)
         return result.all()
 
