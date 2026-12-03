@@ -29,6 +29,8 @@ from app.models.message import Message  # noqa: F401
 from app.models.friendship import Friendship  # noqa: F401
 from app.models.group import Group  # noqa: F401
 from app.models.group import GroupMember  # noqa: F401
+from app.models.group import GroupRole  # noqa: F401
+from app.models.group import GroupMemberRole  # noqa: F401
 from app.models.group_invitation import GroupInvitation  # noqa: F401
 from app.models.channel import Channel  # noqa: F401
 from app.models.channel import ChannelCategory  # noqa: F401

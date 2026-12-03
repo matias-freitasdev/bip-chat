@@ -15,6 +15,10 @@ from app.schemas.group import (
     GroupInviteCodeGenerate,
     GroupJoinByCodeRequest,
     GroupJoinByCodeResponse,
+    GroupRoleCreate,
+    GroupRoleUpdate,
+    GroupRoleRead,
+    GroupRoleAssign,
 )
 from app.services.group import GroupService
 from app.routers.websocket import manager
@@ -322,3 +326,179 @@ async def validate_invite_code(
     client_ip = request.client.host if request.client else "unknown"
     check_invite_code_rate_limit(f"validate:{client_ip}")
     return await service.validate_invite_code(code=data.code, current_user=current_user)
+
+
+# ------------------------------------------------------------------
+# Cargos personalizados de grupo
+# ------------------------------------------------------------------
+
+
+@router.get("/{group_id}/roles", response_model=list[GroupRoleRead])
+async def list_roles(
+    group_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    service: GroupService = Depends(get_group_service),
+):
+    """Listar cargos de um grupo (apenas membros)."""
+    return await service.list_roles(group_id=group_id, current_user=current_user)
+
+
+@router.post("/{group_id}/roles", response_model=GroupRoleRead, status_code=status.HTTP_201_CREATED)
+async def create_role(
+    group_id: uuid.UUID,
+    data: GroupRoleCreate,
+    current_user: User = Depends(get_current_user),
+    service: GroupService = Depends(get_group_service),
+):
+    """Criar cargo (apenas owner/admin)."""
+    result = await service.create_role(group_id=group_id, current_user=current_user, data=data)
+    conv_id = await service.get_group_conversation_id(group_id)
+    if conv_id:
+        await manager.broadcast_to_conversation(
+            conv_id,
+            {
+                "type": "group.role_created",
+                "data": {
+                    "group_id": str(group_id),
+                    "role": result.model_dump(mode="json"),
+                    "created_by": current_user.id,
+                },
+            },
+        )
+    return result
+
+
+@router.patch("/{group_id}/roles/{role_id}", response_model=GroupRoleRead)
+async def update_role(
+    group_id: uuid.UUID,
+    role_id: uuid.UUID,
+    data: GroupRoleUpdate,
+    current_user: User = Depends(get_current_user),
+    service: GroupService = Depends(get_group_service),
+):
+    """Editar cargo (apenas owner/admin)."""
+    result = await service.update_role(
+        group_id=group_id, current_user=current_user, role_id=role_id, data=data
+    )
+    conv_id = await service.get_group_conversation_id(group_id)
+    if conv_id:
+        await manager.broadcast_to_conversation(
+            conv_id,
+            {
+                "type": "group.role_updated",
+                "data": {
+                    "group_id": str(group_id),
+                    "role": result.model_dump(mode="json"),
+                    "updated_by": current_user.id,
+                },
+            },
+        )
+    return result
+
+
+@router.delete("/{group_id}/roles/{role_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_role(
+    group_id: uuid.UUID,
+    role_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    service: GroupService = Depends(get_group_service),
+):
+    """Excluir cargo (apenas owner/admin)."""
+    await service.delete_role(group_id=group_id, current_user=current_user, role_id=role_id)
+    conv_id = await service.get_group_conversation_id(group_id)
+    if conv_id:
+        await manager.broadcast_to_conversation(
+            conv_id,
+            {
+                "type": "group.role_deleted",
+                "data": {
+                    "group_id": str(group_id),
+                    "role_id": str(role_id),
+                    "deleted_by": current_user.id,
+                },
+            },
+        )
+    return None
+
+
+@router.post(
+    "/{group_id}/members/{user_id}/roles",
+    response_model=GroupMemberRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_role_to_member(
+    group_id: uuid.UUID,
+    user_id: int,
+    data: GroupRoleAssign,
+    current_user: User = Depends(get_current_user),
+    service: GroupService = Depends(get_group_service),
+):
+    """Adicionar um cargo a um membro (apenas owner/admin)."""
+    result = await service.add_role_to_member(
+        group_id=group_id, current_user=current_user, target_user_id=user_id, data=data
+    )
+    conv_id = await service.get_group_conversation_id(group_id)
+    if conv_id:
+        await manager.broadcast_to_conversation(
+            conv_id,
+            {
+                "type": "group.member_role_added",
+                "data": {
+                    "group_id": str(group_id),
+                    "user_id": user_id,
+                    "role_id": str(data.role_id),
+                    "roles": [r.model_dump(mode="json") for r in result.roles],
+                    "assigned_by": current_user.id,
+                },
+            },
+        )
+    return result
+
+
+@router.delete(
+    "/{group_id}/members/{user_id}/roles/{role_id}",
+    response_model=GroupMemberRead,
+)
+async def remove_role_from_member(
+    group_id: uuid.UUID,
+    user_id: int,
+    role_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    service: GroupService = Depends(get_group_service),
+):
+    """Remover um cargo específico de um membro (apenas owner/admin)."""
+    result = await service.remove_role_from_member(
+        group_id=group_id, current_user=current_user, target_user_id=user_id, role_id=role_id
+    )
+    conv_id = await service.get_group_conversation_id(group_id)
+    if conv_id:
+        await manager.broadcast_to_conversation(
+            conv_id,
+            {
+                "type": "group.member_role_removed",
+                "data": {
+                    "group_id": str(group_id),
+                    "user_id": user_id,
+                    "role_id": str(role_id),
+                    "roles": [r.model_dump(mode="json") for r in result.roles],
+                    "removed_by": current_user.id,
+                },
+            },
+        )
+    return result
+
+
+@router.get("/{group_id}/members/{user_id}/roles", response_model=list[GroupRoleRead])
+async def get_member_roles(
+    group_id: uuid.UUID,
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    service: GroupService = Depends(get_group_service),
+):
+    """Consultar os cargos personalizados de um membro dentro de um grupo.
+
+    Retorna lista (vazia se não tiver cargos).
+    Usado para exibição contextual no perfil.
+    """
+    await service._require_membership(group_id, current_user.id)
+    return await service.get_member_roles_in_group(group_id=group_id, user_id=user_id)

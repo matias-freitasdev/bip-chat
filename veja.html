@@ -284,6 +284,9 @@
       constructor() {
         this.listeners = [];
         this.state = this.loadInitialState();
+        this._readingNotificationIds = new Set();
+        this._readingAllNotifications = false;
+        this._deletingNotificationIds = new Set();
       }
 
       loadInitialState() {
@@ -326,6 +329,8 @@
           searchLoading: false,
           profileView: null,
           profileViewData: null,
+          profileViewRoles: [],
+          groupSettingsTab: 'info',
           pendingAvatar: null,
           pendingAvatarFile: null,
           pendingBanner: null,
@@ -621,7 +626,10 @@
                 senderFrameId: sender ? sender.frameId : (m.sender_frame_id ?? null),
                 content: m.content,
                 timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
+                createdAt: m.created_at,
                 type: 'text',
+                isDeleted: m.is_deleted ?? false,
+                deletedAt: m.deleted_at ?? null,
                 replyToId: m.reply_to_id ?? null,
                 replyToContent: m.reply_to_content ?? null,
                 replyToSenderId: m.reply_to_sender_id ?? null,
@@ -636,6 +644,18 @@
               this.handleGroupMemberRemoved(data.data);
             } else if (data.type === 'group.member_left' && data.data) {
               this.handleGroupMemberLeft(data.data);
+            } else if (data.type === 'message.deleted' && data.data) {
+              this.handleMessageDeleted(data.data);
+            } else if (data.type === 'group.role_created' && data.data) {
+              this.handleRoleCreated(data.data);
+            } else if (data.type === 'group.role_updated' && data.data) {
+              this.handleRoleUpdated(data.data);
+            } else if (data.type === 'group.role_deleted' && data.data) {
+              this.handleRoleDeleted(data.data);
+            } else if (data.type === 'group.member_role_added' && data.data) {
+              this.handleMemberRoleAdded(data.data);
+            } else if (data.type === 'group.member_role_removed' && data.data) {
+              this.handleMemberRoleRemoved(data.data);
             }
           } catch (e) {
             console.error('[WS onmessage]', e);
@@ -1080,6 +1100,112 @@
         }
       }
 
+      handleMessageDeleted(data) {
+        const messageId = data.message_id;
+        const conversationId = data.conversation_id;
+
+        // Atualizar conversas privadas/DMs
+        const conversations = store.state.conversations.map(conv => {
+          if (conv.id !== conversationId) return conv;
+          return {
+            ...conv,
+            messages: conv.messages.map(m => {
+              if (m.id === messageId) {
+                return { ...m, isDeleted: true, content: 'Esta mensagem foi excluída' };
+              }
+              return m;
+            })
+          };
+        });
+
+        // Atualizar canais de grupo
+        const groups = store.state.groups.map(g => ({
+          ...g,
+          channels: g.channels.map(ch => {
+            if (ch.conversationId !== conversationId) return ch;
+            return {
+              ...ch,
+              messages: ch.messages.map(m => {
+                if (m.id === messageId) {
+                  return { ...m, isDeleted: true, content: 'Esta mensagem foi excluída' };
+                }
+                return m;
+              })
+            };
+          })
+        }));
+
+        store.setState({ conversations, groups });
+      }
+
+      handleRoleCreated(data) {
+        const groupId = data.group_id;
+        if (!groupId || !data.role) return;
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          if ((g.roles || []).some(r => r.id === data.role.id)) return g;
+          return { ...g, roles: [...(g.roles || []), data.role] };
+        });
+        store.setState({ groups });
+      }
+
+      handleRoleUpdated(data) {
+        const groupId = data.group_id;
+        if (!groupId || !data.role) return;
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          return { ...g, roles: (g.roles || []).map(r => r.id === data.role.id ? data.role : r) };
+        });
+        store.setState({ groups });
+      }
+
+      handleRoleDeleted(data) {
+        const groupId = data.group_id;
+        const roleId = data.role_id;
+        if (!groupId || !roleId) return;
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          return {
+            ...g,
+            roles: (g.roles || []).filter(r => r.id !== roleId),
+            members: g.members.map(m => ({ ...m, roles: (m.roles || []).filter(r => r.id !== roleId) }))
+          };
+        });
+        store.setState({ groups });
+      }
+
+      handleMemberRoleAdded(data) {
+        const groupId = data.group_id;
+        const userId = data.user_id;
+        const roles = data.roles || [];
+        if (!groupId || !userId) return;
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          return {
+            ...g,
+            members: g.members.map(m => m.id === userId ? { ...m, roles } : m)
+          };
+        });
+        store.setState({ groups });
+        if (ModalManager.isOpen) ModalManager.openManageGroupModal(groupId);
+      }
+
+      handleMemberRoleRemoved(data) {
+        const groupId = data.group_id;
+        const userId = data.user_id;
+        const roles = data.roles || [];
+        if (!groupId || !userId) return;
+        const groups = store.state.groups.map(g => {
+          if (g.id !== groupId) return g;
+          return {
+            ...g,
+            members: g.members.map(m => m.id === userId ? { ...m, roles } : m)
+          };
+        });
+        store.setState({ groups });
+        if (ModalManager.isOpen) ModalManager.openManageGroupModal(groupId);
+      }
+
       /**
        * Envia evento de digitação via WebSocket para a conversa especificada.
        */
@@ -1246,6 +1372,38 @@
         }
       }
 
+      static formatGroups(groups, usersLookup, currentUserId) {
+        return groups.map(g => {
+          const myMember = (g.members || []).find(m => m.user_id === currentUserId);
+          const formattedMembers = (g.members || []).map(m => {
+            const u = usersLookup[m.user_id];
+            return {
+              id: m.user_id,
+              displayName: u ? (u.displayName || u.username) : 'Usuário',
+              username: u ? u.username : 'desconhecido',
+              role: m.role,
+              roles: m.roles || [],
+              status: 'online',
+              avatarColor: u ? u.avatarColor : '#D2B48C',
+              avatarUrl: u ? u.avatarUrl : null
+            };
+          });
+          return {
+            id: g.id,
+            name: g.name,
+            description: g.description || '',
+            image_url: g.image_url || null,
+            invite_code: g.invite_code || null,
+            owner_id: g.owner_id,
+            memberCount: (g.members || []).length,
+            myRole: myMember ? myMember.role : 'MEMBER',
+            channels: [],
+            members: formattedMembers,
+            roles: []
+          };
+        });
+      }
+
       static async loadDashboardData() {
         const currentUserId = store.state.session?.user?.id;
         if (!currentUserId) return;
@@ -1375,32 +1533,7 @@
 
         try {
           const groups = await api.request('/groups/', { method: 'GET' });
-          const formattedGroups = groups.map(g => {
-            const myMember = g.members.find(m => m.user_id === currentUserId);
-            const formattedMembers = g.members.map(m => {
-              const u = usersLookup[m.user_id];
-              return {
-                id: m.user_id,
-                displayName: u ? (u.displayName || u.username) : 'Usuário',
-                username: u ? u.username : 'desconhecido',
-                role: m.role,
-                status: 'online',
-                avatarColor: u ? u.avatarColor : '#D2B48C',
-                avatarUrl: u ? u.avatarUrl : null
-              };
-            });
-            return {
-              id: g.id,
-              name: g.name,
-              description: g.description || '',
-              image_url: g.image_url || null,
-              invite_code: g.invite_code || null,
-              memberCount: g.members.length,
-              myRole: myMember ? myMember.role : 'MEMBER',
-              channels: [],
-              members: formattedMembers
-            };
-          });
+          const formattedGroups = this.formatGroups(groups, usersLookup, currentUserId);
           store.setState({ groups: formattedGroups });
 
           // Carregar canais de cada grupo em paralelo (não bloqueia um no outro)
@@ -1423,7 +1556,8 @@
             title: n.title,
             body: n.content,
             timestamp: n.created_at,
-            read: n.read
+            read: n.read,
+            actorId: n.actor_id
           }));
           store.setState({ notifications: formatted });
         } catch (e) {
@@ -1558,18 +1692,22 @@
     // 7. MODAL MANAGER (Modais para Novo DM, Criar Grupo, Canais, Gerenciar Grupo)
     // ============================================================================
     class ModalManager {
+      static isOpen = false;
+
       static open(htmlContent) {
         const backdrop = document.getElementById('modal-backdrop');
         const content = document.getElementById('modal-content');
         content.innerHTML = htmlContent;
         backdrop.classList.remove('hidden');
         backdrop.classList.add('flex');
+        this.isOpen = true;
       }
 
       static close() {
         const backdrop = document.getElementById('modal-backdrop');
         backdrop.classList.add('hidden');
         backdrop.classList.remove('flex');
+        this.isOpen = false;
       }
 
       static openNewDmModal() {
@@ -1690,155 +1828,226 @@
         `);
       }
 
-      static openManageGroupModal(groupId) {
+      static async openManageGroupModal(groupId) {
+        await Actions.loadGroupRoles(groupId);
         const group = store.state.groups.find(g => g.id === groupId);
         if (!group) return;
         const canManage = group.myRole === 'OWNER' || group.myRole === 'ADMIN';
         const isOwner = group.myRole === 'OWNER';
+        const tab = store.state.groupSettingsTab || 'info';
 
         const availableFriends = store.state.friends.filter(
           f => !group.members.some(m => m.id === f.id)
         );
 
-        // Construir HTML da foto do grupo
-        let groupImageHtml = '';
+        // Construir HTML da foto atual
+        let currentImageHtml = '';
         if (group.image_url) {
-          groupImageHtml = '<img src="' + api.baseUrl + group.image_url + '" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />';
+          currentImageHtml = '<img src="' + api.baseUrl + group.image_url + '" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />';
         } else {
-          groupImageHtml = '<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">' + group.name.charAt(0).toUpperCase() + '</div>';
+          currentImageHtml = '<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">' + group.name.charAt(0).toUpperCase() + '</div>';
         }
 
-        // Construir HTML de upload de imagem
-        let imageUploadHtml = '';
+        // Construir HTML do seletor de imagem customizado
+        let imageSelectorHtml = '';
         if (canManage) {
-          imageUploadHtml = '<div>';
-          imageUploadHtml += '<span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Foto do grupo</span>';
-          imageUploadHtml += '<div class="mt-3 flex flex-col gap-3">';
-          imageUploadHtml += '<div class="flex items-center gap-3">';
-          imageUploadHtml += groupImageHtml;
-          imageUploadHtml += '<div class="flex-1">';
-          imageUploadHtml += '<label class="block text-xs font-medium text-bip-muted mb-1">Selecionar imagem</label>';
-          imageUploadHtml += '<input type="file" id="group-image-input" accept="image/jpeg,image/png,image/webp" class="w-full px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />';
-          imageUploadHtml += '<p class="text-[10px] text-bip-muted mt-1">Máx. 2 MB. Formatos: JPG, PNG, WEBP.</p>';
-          imageUploadHtml += '</div>';
-          imageUploadHtml += '<button onclick="Actions.uploadGroupImage(\'' + groupId + '\')" class="px-3 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">Enviar</button>';
-          imageUploadHtml += '</div>';
+          imageSelectorHtml = '<div class="flex items-center gap-3">';
+          imageSelectorHtml += '<div id="group-image-preview">' + currentImageHtml + '</div>';
+          imageSelectorHtml += '<div class="flex-1 space-y-2">';
+          imageSelectorHtml += '<input type="file" id="group-image-input" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="Actions.handleGroupImageSelect(this)" />';
+          imageSelectorHtml += '<button onclick="document.getElementById(\'group-image-input\').click()" class="flex items-center gap-2 px-3 py-2 rounded-xl bg-bip-elevated border border-bip-border text-xs text-bip-text hover:bg-bip-hover transition">';
+          imageSelectorHtml += Assets.icon('image', 'w-4 h-4');
+          imageSelectorHtml += ' Escolher imagem';
+          imageSelectorHtml += '</button>';
+          imageSelectorHtml += '<p id="group-image-filename" class="text-[10px] text-bip-muted truncate max-w-[200px]"></p>';
+          imageSelectorHtml += '<p class="text-[10px] text-bip-subtle">Máx. 2 MB. JPG, PNG, WEBP.</p>';
+          imageSelectorHtml += '<div id="group-image-actions" class="hidden flex gap-2">';
+          imageSelectorHtml += '<button onclick="Actions.cancelGroupImage()" class="px-3 py-1.5 rounded-lg bg-bip-bg border border-bip-border text-[11px] text-bip-muted hover:text-bip-text transition">Cancelar</button>';
+          imageSelectorHtml += '<button onclick="Actions.confirmGroupImage(\'' + groupId + '\')" class="px-3 py-1.5 rounded-lg bg-bip-sand text-bip-bg text-[11px] font-semibold hover:bg-bip-sandHover transition">Confirmar</button>';
+          imageSelectorHtml += '</div>';
+          imageSelectorHtml += '</div>';
+          imageSelectorHtml += '</div>';
           if (group.image_url) {
-            imageUploadHtml += '<button onclick="Actions.removeGroupImage(\'' + groupId + '\')" class="px-3 py-2 rounded-xl bg-bip-bg text-bip-danger border border-bip-danger/30 text-xs font-semibold hover:bg-bip-danger/10 transition">Remover foto</button>';
+            imageSelectorHtml += '<button onclick="Actions.removeGroupImage(\'' + groupId + '\')" class="mt-2 px-3 py-1.5 rounded-lg bg-bip-bg text-bip-danger border border-bip-danger/30 text-[11px] font-semibold hover:bg-bip-danger/10 transition">Remover foto</button>';
           }
-          imageUploadHtml += '</div>';
-          imageUploadHtml += '</div>';
         }
 
         // Construir HTML de código de convite
         let inviteCodeHtml = '';
         if (canManage) {
-          inviteCodeHtml = '<div>';
-          inviteCodeHtml += '<span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Código de convite</span>';
-          inviteCodeHtml += '<div class="mt-3 space-y-3">';
-          inviteCodeHtml += '<div class="flex items-center gap-2 bg-bip-bg border border-bip-border rounded-xl p-2.5">';
+          inviteCodeHtml = '<div class="bg-bip-elevated border border-bip-border rounded-xl p-3 space-y-2">';
           if (group.invite_code) {
-            inviteCodeHtml += '<span id="invite-code-display" class="font-mono text-xs font-bold text-bip-text select-all">' + group.invite_code + '</span>';
-            inviteCodeHtml += '<button onclick="Actions.copyInviteCode(\'' + groupId + '\')" class="px-2.5 py-1 rounded-lg bg-bip-bg text-bip-text text-xs font-medium border border-bip-border hover:bg-bip-hover transition" title="Copiar código">' + Assets.icon('copy', 'w-3.5 h-3.5') + ' Copiar</button>';
+            inviteCodeHtml += '<div class="flex items-center justify-between">';
+            inviteCodeHtml += '<span class="font-mono text-sm font-bold text-bip-text select-all">' + group.invite_code + '</span>';
+            inviteCodeHtml += '<button onclick="Actions.copyInviteCode(\'' + groupId + '\')" class="px-2.5 py-1 rounded-lg bg-bip-bg text-bip-text text-[11px] font-medium border border-bip-border hover:bg-bip-hover transition">' + Assets.icon('copy', 'w-3.5 h-3.5') + ' Copiar</button>';
+            inviteCodeHtml += '</div>';
             inviteCodeHtml += '<div class="flex gap-2">';
-            inviteCodeHtml += '<button onclick="Actions.regenerateInviteCode(\'' + groupId + '\')" class="flex-1 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-xs font-medium text-bip-text hover:bg-bip-hover transition">Regenerar código</button>';
-            inviteCodeHtml += '<button onclick="Actions.revokeInviteCode(\'' + groupId + '\')" class="flex-1 px-3 py-2 rounded-xl bg-bip-bg text-bip-danger border border-bip-danger/30 text-xs font-medium hover:bg-bip-danger/10 transition">Revogar</button>';
+            inviteCodeHtml += '<button onclick="Actions.regenerateInviteCode(\'' + groupId + '\')" class="flex-1 px-3 py-1.5 rounded-lg bg-bip-bg border border-bip-border text-[11px] text-bip-text hover:bg-bip-hover transition">Regenerar</button>';
+            inviteCodeHtml += '<button onclick="Actions.revokeInviteCode(\'' + groupId + '\')" class="flex-1 px-3 py-1.5 rounded-lg bg-bip-bg text-bip-danger border border-bip-danger/30 text-[11px] hover:bg-bip-danger/10 transition">Revogar</button>';
             inviteCodeHtml += '</div>';
           } else {
-            inviteCodeHtml += '<span class="text-xs text-bip-muted">Nenhum código ativo</span>';
-            inviteCodeHtml += '<button onclick="Actions.generateInviteCode(\'' + groupId + '\')" class="flex-1 px-3 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">Gerar código</button>';
+            inviteCodeHtml += '<p class="text-xs text-bip-muted">Nenhum código ativo.</p>';
+            inviteCodeHtml += '<button onclick="Actions.generateInviteCode(\'' + groupId + '\')" class="w-full px-3 py-1.5 rounded-lg bg-bip-sand text-bip-bg text-[11px] font-semibold hover:bg-bip-sandHover transition">Gerar código</button>';
           }
           inviteCodeHtml += '</div>';
-          inviteCodeHtml += '<p class="text-[10px] text-bip-muted">Compartilhe este código para que outros entrem no grupo.</p>';
-          inviteCodeHtml += '</div>';
-          inviteCodeHtml += '</div>';
         }
+
+        // Construir HTML de cargos
+        let rolesHtml = '';
+        if (canManage) {
+          const groupRoles = group.roles || [];
+          rolesHtml = '<div class="space-y-2">';
+          if (groupRoles.length === 0) {
+            rolesHtml += '<p class="text-xs text-bip-muted py-2">Nenhum cargo criado.</p>';
+          } else {
+            groupRoles.forEach(r => {
+              rolesHtml += '<div class="flex items-center justify-between p-2.5 rounded-xl bg-bip-elevated border border-bip-border">';
+              rolesHtml += '<div class="flex items-center gap-2 min-w-0">';
+              rolesHtml += '<span class="w-3 h-3 rounded-full shrink-0" style="background-color: ' + r.color + '"></span>';
+              rolesHtml += '<span class="text-xs text-bip-text truncate">' + ToastManager.escape(r.name) + '</span>';
+              rolesHtml += '<span class="text-[9px] text-bip-subtle">(#{r.order})</span>';
+              rolesHtml += '</div>';
+              rolesHtml += '<div class="flex items-center gap-1 shrink-0">';
+              rolesHtml += '<button onclick="ModalManager.openEditRoleModal(\'' + groupId + '\', \'' + r.id + '\')" class="p-1 rounded text-bip-muted hover:text-bip-sand hover:bg-bip-bg transition" title="Editar">' + Assets.icon('edit', 'w-3 h-3') + '</button>';
+              rolesHtml += '<button onclick="ModalManager.confirmDeleteRole(\'' + groupId + '\', \'' + r.id + '\', \'' + ToastManager.escape(r.name) + '\')" class="p-1 rounded text-bip-muted hover:text-bip-danger hover:bg-bip-bg transition" title="Excluir">' + Assets.icon('trash', 'w-3 h-3') + '</button>';
+              rolesHtml += '</div>';
+              rolesHtml += '</div>';
+            });
+          }
+          rolesHtml += '<button onclick="ModalManager.openCreateRoleModal(\'' + groupId + '\')" class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-xs text-bip-sand hover:bg-bip-hover transition">';
+          rolesHtml += Assets.icon('plus', 'w-3.5 h-3.5');
+          rolesHtml += ' Criar cargo';
+          rolesHtml += '</button>';
+          rolesHtml += '</div>';
+        }
+
+        // Construir HTML da lista de membros
+        let membersHtml = '';
+        try {
+          if (!group.members || group.members.length === 0) {
+          membersHtml = '<p class="text-xs text-bip-muted py-3 text-center">Nenhum membro encontrado.</p>';
+        } else {
+          membersHtml = '<div class="space-y-2">';
+          membersHtml += group.members.map(m => {
+          const roleBadge = {
+            OWNER: 'bg-bip-sand/20 text-bip-sand border-bip-sand/30',
+            ADMIN: 'bg-bip-emerald/15 text-bip-emerald border-bip-emerald/30',
+            MEMBER: 'bg-bip-bg text-bip-muted border-bip-border'
+          }[m.role];
+          const canEditThisMember = isOwner && m.id !== group.owner_id;
+          const canKickThisMember = (isOwner && m.id !== group.owner_id) || (group.myRole === 'ADMIN' && m.role === 'MEMBER');
+          let html = '<div class="flex items-center justify-between p-2.5 rounded-xl bg-bip-elevated border border-bip-border">';
+          html += '<div class="flex items-center gap-2.5 min-w-0">';
+          html += Components.avatarWithFrame(m, 'sm');
+          html += '<div class="truncate">';
+          html += '<div class="text-xs font-semibold text-bip-text truncate">' + ToastManager.escape(m.displayName) + '</div>';
+          html += '<div class="text-[11px] text-bip-muted truncate">@' + ToastManager.escape(m.username) + '</div>';
+          html += '</div>';
+          html += '</div>';
+          html += '<div class="flex items-center gap-1 shrink-0">';
+          if (canEditThisMember) {
+            html += '<select onchange="event.stopPropagation(); Actions.changeMemberRole(\'' + group.id + '\', \'' + m.id + '\', this.value)" class="px-2 py-0.5 rounded-lg bg-bip-bg border border-bip-border text-[10px] text-bip-text focus:outline-none">';
+            html += '<option value="ADMIN" ' + (m.role === 'ADMIN' ? 'selected' : '') + '>ADMIN</option>';
+            html += '<option value="MEMBER" ' + (m.role === 'MEMBER' ? 'selected' : '') + '>MEMBER</option>';
+            html += '</select>';
+          } else {
+            html += '<span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ' + roleBadge + '">' + m.role + '</span>';
+          }
+          if (canManage && (group.roles || []).length > 0) {
+            html += '<div class="flex items-center gap-1 flex-wrap max-w-[160px]">';
+            html += (m.roles || []).map(r => '<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold border" style="background-color: ' + r.color + '20; color: ' + r.color + '; border-color: ' + r.color + '40">' + ToastManager.escape(r.name) + '<button onclick="event.stopPropagation(); Actions.removeRoleFromMember(\'' + group.id + '\', \'' + m.id + '\', \'' + r.id + '\')" class="hover:opacity-70 ml-0.5">×</button></span>').join('');
+            html += '<select onchange="event.stopPropagation(); if(this.value){ Actions.addRoleToMember(\'' + group.id + '\', \'' + m.id + '\', this.value); this.value=\'\'; }" class="px-1 py-0.5 rounded bg-bip-bg border border-bip-border text-[9px] text-bip-muted focus:outline-none max-w-[60px]">';
+            html += '<option value="">+</option>';
+            html += (group.roles || []).filter(r => !(m.roles || []).some(mr => mr.id === r.id)).map(r => '<option value="' + r.id + '">' + ToastManager.escape(r.name) + '</option>').join('');
+            html += '</select>';
+            html += '</div>';
+          }
+          if (canKickThisMember) {
+            html += '<button onclick="event.stopPropagation(); Actions.removeMemberFromGroup(\'' + group.id + '\', \'' + m.id + '\')" class="p-1 rounded text-bip-muted hover:text-bip-danger hover:bg-bip-bg transition" title="Remover">' + Assets.icon('trash', 'w-3.5 h-3.5') + '</button>';
+          }
+          html += '</div>';
+          html += '</div>';
+          return html;
+        }).join('');
+          membersHtml += '</div>';
+          }
+        } catch (err) {
+          console.error('[openManageGroupModal] membersHtml', err);
+          membersHtml = '<p class="text-xs text-bip-danger py-3 text-center">Erro ao carregar membros.</p>';
+        }
+
+        // Construir conteúdo da aba
+        let tabContent = '';
+        if (tab === 'info') {
+          tabContent = '<div class="space-y-4">';
+          tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Nome do grupo</label><p class="text-sm text-bip-text bg-bip-bg p-3 rounded-xl border border-bip-border">' + ToastManager.escape(group.name) + '</p></div>';
+          tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Descrição</label><p class="text-sm text-bip-text bg-bip-bg p-3 rounded-xl border border-bip-border">' + ToastManager.escape(group.description || 'Sem descrição definida.') + '</p></div>';
+          if (canManage) {
+            tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Foto do grupo</label>' + imageSelectorHtml + '</div>';
+          } else {
+            tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Foto do grupo</label>' + currentImageHtml + '</div>';
+          }
+          tabContent += '</div>';
+        } else if (tab === 'members') {
+          tabContent = '<div class="space-y-4">';
+          if (canManage) {
+            tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Código de convite</label>' + inviteCodeHtml + '</div>';
+            if (availableFriends.length > 0) {
+              tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Adicionar amigo</label>';
+              tabContent += '<div class="flex gap-2">';
+              tabContent += '<select id="add-member-select" class="flex-1 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-xs text-bip-text focus:outline-none focus:border-bip-sand">';
+              tabContent += availableFriends.map(f => '<option value="' + f.id + '">' + ToastManager.escape(f.displayName) + ' (@' + ToastManager.escape(f.username) + ')</option>').join('');
+              tabContent += '</select>';
+              tabContent += '<button onclick="Actions.addMemberToGroup(\'' + groupId + '\')" class="px-3.5 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">Adicionar</button>';
+              tabContent += '</div></div>';
+            }
+          }
+          tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Membros (' + group.members.length + ')</label>' + membersHtml + '</div>';
+          tabContent += '</div>';
+        } else if (tab === 'roles') {
+          tabContent = '<div class="space-y-4">';
+          if (canManage) {
+            tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Cargos personalizados</label>' + rolesHtml + '</div>';
+            tabContent += '<div><label class="block text-xs font-medium text-bip-muted mb-1.5">Atribuir cargos a membros</label>' + membersHtml + '</div>';
+          } else {
+            tabContent += '<p class="text-xs text-bip-muted">Apenas proprietários e administradores podem gerenciar cargos.</p>';
+          }
+          tabContent += '</div>';
+        }
+
+        const tabs = [
+          { id: 'info', label: 'Informações', icon: 'info' },
+          { id: 'members', label: 'Membros', icon: 'users' },
+          { id: 'roles', label: 'Cargos', icon: 'shield' },
+        ];
 
         this.open(`
           <div class="p-5 border-b border-bip-border flex items-center justify-between">
             <div>
-              <h3 class="text-base font-semibold text-bip-text">${group.name}</h3>
+              <h3 class="text-base font-semibold text-bip-text">${ToastManager.escape(group.name)}</h3>
               <p class="text-xs text-bip-muted mt-0.5">Gerenciamento de grupo (${group.myRole})</p>
             </div>
             <button onclick="ModalManager.close()" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
               ${Assets.icon('x', 'w-4 h-4')}
             </button>
           </div>
-          <div class="p-5 space-y-5 max-h-[72vh] overflow-y-auto">
-            <div>
-              <span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Descrição</span>
-              <p class="text-sm text-bip-text mt-1 bg-bip-bg p-3 rounded-xl border border-bip-border">${group.description || 'Sem descrição definida.'}</p>
-            </div>
-
-            ${imageUploadHtml}
-
-            ${inviteCodeHtml}
-
-            ${canManage && availableFriends.length > 0 ? `
-              <div>
-                <span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Adicionar amigo ao grupo</span>
-                <div class="mt-2 flex gap-2">
-                  <select id="add-member-select" class="flex-1 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-xs text-bip-text focus:outline-none focus:border-bip-sand">
-                    ${availableFriends.map(f => '<option value="' + f.id + '">' + f.displayName + ' (@' + f.username + ')</option>').join('')}
-                  </select>
-                  <button onclick="Actions.addMemberToGroup(\'' + groupId + '\')" class="px-3.5 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
-                    Adicionar
-                  </button>
-                </div>
-              </div>
-            ` : ''}
-
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-xs font-semibold uppercase tracking-wider text-bip-muted">Membros (${group.members.length})</span>
-              </div>
-              <div class="space-y-2">
-                ${group.members.map(m => {
-                  const roleBadge = {
-                    OWNER: 'bg-bip-sand/20 text-bip-sand border-bip-sand/30',
-                    ADMIN: 'bg-bip-emerald/15 text-bip-emerald border-bip-emerald/30',
-                    MEMBER: 'bg-bip-bg text-bip-muted border-bip-border'
-                  }[m.role];
-
-                  const canEditThisMember = isOwner && m.id !== 'me';
-                  const canKickThisMember = (isOwner && m.id !== 'me') || (group.myRole === 'ADMIN' && m.role === 'MEMBER');
-
-                  return `
-                    <div class="flex items-center justify-between p-2.5 rounded-xl bg-bip-elevated border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile('${m.id}')">
-                      <div class="flex items-center gap-2.5 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
-                        ${Components.avatarWithFrame(m, 'sm')}
-                        <div class="truncate">
-                          <div class="text-xs font-semibold text-bip-text truncate">${m.displayName}</div>
-                          <div class="text-[11px] text-bip-muted truncate">@${m.username}</div>
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-1.5 shrink-0">
-                        ${canEditThisMember ? `
-                          <select onchange="event.stopPropagation(); Actions.changeMemberRole('${group.id}', '${m.id}', this.value)" class="px-2 py-1 rounded-lg bg-bip-bg border border-bip-border text-[11px] text-bip-text focus:outline-none">
-                            <option value="ADMIN" ${m.role === 'ADMIN' ? 'selected' : ''}>ADMIN</option>
-                            <option value="MEMBER" ${m.role === 'MEMBER' ? 'selected' : ''}>MEMBER</option>
-                          </select>
-                        ` : `
-                          <span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ${roleBadge}">${m.role}</span>
-                        `}
-                        ${canKickThisMember ? `
-                          <button onclick="event.stopPropagation(); Actions.removeMemberFromGroup('${group.id}', '${m.id}')" title="Remover membro" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-danger hover:bg-bip-bg transition">
-                            ${Assets.icon('trash', 'w-3.5 h-3.5')}
-                          </button>
-                        ` : ''}
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            </div>
+          <div class="flex border-b border-bip-border">
+            ${tabs.map(t => `
+              <button onclick="Actions.setGroupSettingsTab('${group.id}', '${t.id}')" class="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium transition border-b-2 ${tab === t.id ? 'border-bip-sand text-bip-sand bg-bip-sand/5' : 'border-transparent text-bip-muted hover:text-bip-text hover:bg-bip-hover'}">
+                ${Assets.icon(t.icon, 'w-3.5 h-3.5')}
+                ${t.label}
+              </button>
+            `).join('')}
+          </div>
+          <div class="p-5 max-h-[60vh] overflow-y-auto">
+            ${tabContent}
           </div>
           <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex items-center justify-between">
             ${!isOwner ? `
               <button onclick="Actions.leaveGroup('${group.id}')" class="px-3.5 py-2 rounded-xl text-xs font-medium text-bip-danger hover:bg-bip-danger/10 transition">
                 Sair do grupo
               </button>
-            ` : `<span class="text-[11px] text-bip-subtle">Você é o proprietário deste grupo</span>`}
+            ` : `<span class="text-[11px] text-bip-subtle">Você é o proprietário</span>`}
             <button onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-elevated border border-bip-border text-bip-text hover:bg-bip-hover transition">
               Fechar
             </button>
@@ -1884,6 +2093,124 @@
               </button>
             </div>
           </form>
+        `);
+      }
+
+      static openCreateRoleModal(groupId) {
+        const colors = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#6366F1', '#14B8A6'];
+        const colorButtons = colors.map(c => `
+          <button type="button" onclick="document.getElementById('role-color').value='${c}'; this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('ring-2','ring-bip-sand')); this.classList.add('ring-2','ring-bip-sand')"
+            class="w-8 h-8 rounded-full p-0.5 border border-bip-border transition-all hover:scale-110 ${c === '#3B82F6' ? 'ring-2 ring-bip-sand' : ''}"
+            style="background-color: ${c}"></button>
+        `).join('');
+        this.open(`
+          <form onsubmit="event.preventDefault(); Actions.createGroupRole('${groupId}', document.getElementById('role-name').value.trim(), document.getElementById('role-color').value, parseInt(document.getElementById('role-order').value) || 0)">
+            <div class="p-5 border-b border-bip-border flex items-center justify-between">
+              <h3 class="text-base font-semibold text-bip-text">Novo cargo</h3>
+              <button type="button" onclick="ModalManager.close(); ModalManager.openManageGroupModal('${groupId}')" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                ${Assets.icon('x', 'w-4 h-4')}
+              </button>
+            </div>
+            <div class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome do cargo *</label>
+                <input id="role-name" type="text" required maxlength="50" placeholder="Ex: Desenvolvedor"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Cor</label>
+                <div class="flex gap-2 flex-wrap">
+                  <input type="hidden" id="role-color" value="#3B82F6" />
+                  ${colorButtons}
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Ordem de exibição</label>
+                <input id="role-order" type="number" min="0" value="0"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition" />
+              </div>
+            </div>
+            <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
+              <button type="button" onclick="ModalManager.openManageGroupModal('${groupId}')" class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Cancelar
+              </button>
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                Criar cargo
+              </button>
+            </div>
+          </form>
+        `);
+      }
+
+      static openEditRoleModal(groupId, roleId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        const role = (group?.roles || []).find(r => r.id === roleId);
+        if (!role) return;
+        const colors = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#6366F1', '#14B8A6', role.color];
+        const uniqueColors = [...new Set(colors)];
+        const colorButtons = uniqueColors.map(c => `
+          <button type="button" onclick="document.getElementById('role-color').value='${c}'; this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('ring-2','ring-bip-sand')); this.classList.add('ring-2','ring-bip-sand')"
+            class="w-8 h-8 rounded-full p-0.5 border border-bip-border transition-all hover:scale-110 ${c === role.color ? 'ring-2 ring-bip-sand' : ''}"
+            style="background-color: ${c}"></button>
+        `).join('');
+        this.open(`
+          <form onsubmit="event.preventDefault(); Actions.updateGroupRole('${groupId}', '${roleId}', { name: document.getElementById('role-name').value.trim(), color: document.getElementById('role-color').value, order: parseInt(document.getElementById('role-order').value) || 0 })">
+            <div class="p-5 border-b border-bip-border flex items-center justify-between">
+              <h3 class="text-base font-semibold text-bip-text">Editar cargo</h3>
+              <button type="button" onclick="ModalManager.openManageGroupModal('${groupId}')" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                ${Assets.icon('x', 'w-4 h-4')}
+              </button>
+            </div>
+            <div class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome do cargo *</label>
+                <input id="role-name" type="text" required maxlength="50" value="${ToastManager.escape(role.name)}"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Cor</label>
+                <div class="flex gap-2 flex-wrap">
+                  <input type="hidden" id="role-color" value="${role.color}" />
+                  ${colorButtons}
+                </div>
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-bip-muted mb-1.5">Ordem de exibição</label>
+                <input id="role-order" type="number" min="0" value="${role.order || 0}"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition" />
+              </div>
+            </div>
+            <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
+              <button type="button" onclick="ModalManager.openManageGroupModal('${groupId}')" class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+                Cancelar
+              </button>
+              <button type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition">
+                Salvar
+              </button>
+            </div>
+          </form>
+        `);
+      }
+
+      static confirmDeleteRole(groupId, roleId, roleName) {
+        this.open(`
+          <div class="p-5 border-b border-bip-border flex items-center justify-between">
+            <h3 class="text-base font-semibold text-bip-text">Excluir cargo</h3>
+            <button onclick="ModalManager.openManageGroupModal('${groupId}')" class="p-1.5 rounded-lg text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+              ${Assets.icon('x', 'w-4 h-4')}
+            </button>
+          </div>
+          <div class="p-5">
+            <p class="text-sm text-bip-text">Tem certeza que deseja excluir o cargo <span class="font-semibold">"${ToastManager.escape(roleName)}"</span>? Os membros com este cargo ficarão sem cargo. Os membros não serão removidos do grupo.</p>
+          </div>
+          <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end gap-2.5">
+            <button onclick="ModalManager.openManageGroupModal('${groupId}')" class="px-4 py-2 rounded-xl text-xs font-medium text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
+              Cancelar
+            </button>
+            <button onclick="Actions.deleteGroupRole('${groupId}', '${roleId}'); ModalManager.openManageGroupModal('${groupId}')" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-danger text-white hover:bg-bip-danger/80 transition">
+              Excluir
+            </button>
+          </div>
         `);
       }
 
@@ -1953,16 +2280,27 @@
       },
 
       closeProfile() {
-        store.setState({ profileView: null, profileViewData: null });
+        store.setState({ profileView: null, profileViewData: null, profileViewRoles: [] });
       },
 
       async viewProfile(userId) {
         const currentUserId = store.state.session?.user?.id;
+        const groupId = store.state.activeNav === 'groups' ? store.state.selectedGroupId : null;
         if (userId === currentUserId) {
-          store.setState({ profileView: userId, profileViewData: null });
+          store.setState({ profileView: userId, profileViewData: null, profileViewRoles: [] });
+          if (groupId) {
+            try {
+              const roles = await api.request(`/groups/${groupId}/members/${userId}/roles`, { method: 'GET' });
+              if (store.state.profileView === userId && store.state.selectedGroupId === groupId) {
+                store.setState({ profileViewRoles: roles || [] });
+              }
+            } catch (e) {
+              console.error('[viewProfile roles]', e);
+            }
+          }
           return;
         }
-        store.setState({ profileView: userId, profileViewData: null });
+        store.setState({ profileView: userId, profileViewData: null, profileViewRoles: [] });
         try {
           const [profile, friendship] = await Promise.all([
             AuthService.loadUserProfile(userId),
@@ -2000,6 +2338,16 @@
               profileColor: profile.profileColor || null
             };
             store.setState({ usersLookup });
+          }
+          if (groupId) {
+            try {
+              const roles = await api.request(`/groups/${groupId}/members/${userId}/roles`, { method: 'GET' });
+              if (store.state.profileView === userId && store.state.selectedGroupId === groupId) {
+                store.setState({ profileViewRoles: roles || [] });
+              }
+            } catch (e) {
+              console.error('[viewProfile roles]', e);
+            }
           }
         } catch (e) {
           console.error('[viewProfile]', e);
@@ -2069,7 +2417,10 @@
               senderFrameId: sender ? sender.frameId : null,
               content: m.content,
               timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
+              createdAt: m.created_at,
               type: 'text',
+              isDeleted: m.is_deleted ?? false,
+              deletedAt: m.deleted_at ?? null,
               replyToId: m.reply_to_id ?? null,
               replyToContent: m.reply_to_content ?? null,
               replyToSenderId: m.reply_to_sender_id ?? null,
@@ -2257,7 +2608,10 @@
             senderFrameId: currentUser ? currentUser.frameId : null,
             content: created.content,
             timestamp: new Date(created.created_at).toTimeString().slice(0, 5),
+            createdAt: created.created_at,
             type: 'text',
+            isDeleted: false,
+            deletedAt: null,
             replyToId: created.reply_to_id ?? (replying?.messageId ?? null),
             replyToContent: replying?.content ?? null,
             replyToSenderId: replying?.senderId ?? null,
@@ -2322,6 +2676,7 @@
         });
         this.clearAllTyping();
         await this.loadGroupChannels(groupId);
+        await this.loadGroupRoles(groupId);
         // Re-ler o grupo após carregar os canais (loadGroupChannels atualiza o estado)
         const updatedGroup = store.state.groups.find(g => g.id === groupId);
         if (updatedGroup && updatedGroup.channels && updatedGroup.channels.length > 0) {
@@ -2382,6 +2737,124 @@
         }
       },
 
+      setGroupSettingsTab(groupId, tab) {
+        store.setState({ groupSettingsTab: tab });
+        if (groupId) ModalManager.openManageGroupModal(groupId);
+      },
+
+      async loadGroupRoles(groupId) {
+        try {
+          const roles = await api.request(`/groups/${groupId}/roles`, { method: 'GET' });
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, roles: roles || [] };
+          });
+          store.setState({ groups });
+        } catch (e) {
+          console.error('[loadGroupRoles]', e);
+        }
+      },
+
+      async createGroupRole(groupId, name, color, order) {
+        try {
+          const role = await api.request(`/groups/${groupId}/roles`, {
+            method: 'POST',
+            body: JSON.stringify({ name, color, order: order || 0 })
+          });
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, roles: [...(g.roles || []), role] };
+          });
+          store.setState({ groups });
+          ToastManager.show('Cargo criado!', 'success');
+          return role;
+        } catch (e) {
+          console.error('[createGroupRole]', e);
+          ToastManager.show('Erro ao criar cargo.', 'error');
+        }
+      },
+
+      async updateGroupRole(groupId, roleId, data) {
+        try {
+          const role = await api.request(`/groups/${groupId}/roles/${roleId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(data)
+          });
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return { ...g, roles: (g.roles || []).map(r => r.id === roleId ? role : r) };
+          });
+          store.setState({ groups });
+          ToastManager.show('Cargo atualizado!', 'success');
+          return role;
+        } catch (e) {
+          console.error('[updateGroupRole]', e);
+          ToastManager.show('Erro ao atualizar cargo.', 'error');
+        }
+      },
+
+      async deleteGroupRole(groupId, roleId) {
+        try {
+          await api.request(`/groups/${groupId}/roles/${roleId}`, { method: 'DELETE' });
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              roles: (g.roles || []).filter(r => r.id !== roleId),
+              members: g.members.map(m => ({ ...m, roles: (m.roles || []).filter(r => r.id !== roleId) }))
+            };
+          });
+          store.setState({ groups });
+          ToastManager.show('Cargo excluído.', 'info');
+        } catch (e) {
+          console.error('[deleteGroupRole]', e);
+          ToastManager.show('Erro ao excluir cargo.', 'error');
+        }
+      },
+
+      async addRoleToMember(groupId, userId, roleId) {
+        try {
+          const member = await api.request(`/groups/${groupId}/members/${userId}/roles`, {
+            method: 'POST',
+            body: JSON.stringify({ role_id: roleId })
+          });
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              members: g.members.map(m => m.id === userId ? { ...m, roles: member.roles } : m)
+            };
+          });
+          store.setState({ groups });
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show('Cargo atribuído!', 'success');
+        } catch (e) {
+          console.error('[addRoleToMember]', e);
+          ToastManager.show(e.detail || 'Erro ao atribuir cargo.', 'error');
+        }
+      },
+
+      async removeRoleFromMember(groupId, userId, roleId) {
+        try {
+          const member = await api.request(`/groups/${groupId}/members/${userId}/roles/${roleId}`, {
+            method: 'DELETE'
+          });
+          const groups = store.state.groups.map(g => {
+            if (g.id !== groupId) return g;
+            return {
+              ...g,
+              members: g.members.map(m => m.id === userId ? { ...m, roles: member.roles } : m)
+            };
+          });
+          store.setState({ groups });
+          ModalManager.openManageGroupModal(groupId);
+          ToastManager.show('Cargo removido!', 'info');
+        } catch (e) {
+          console.error('[removeRoleFromMember]', e);
+          ToastManager.show(e.detail || 'Erro ao remover cargo.', 'error');
+        }
+      },
+
       async loadChannelMessages(conversationId, channelId) {
         try {
           const messages = await api.request(`/conversations/${conversationId}/messages`, { method: 'GET' });
@@ -2395,7 +2868,10 @@
               senderAvatar: sender ? sender.avatarUrl : null,
               content: m.content,
               timestamp: new Date(m.created_at).toTimeString().slice(0, 5),
+              createdAt: m.created_at,
               type: 'text',
+              isDeleted: m.is_deleted ?? false,
+              deletedAt: m.deleted_at ?? null,
               conversationId: m.conversation_id,
               replyToId: m.reply_to_id ?? null,
               replyToContent: m.reply_to_content ?? null,
@@ -2478,7 +2954,10 @@
             senderFrameId: sender ? sender.frameId : null,
             content: created.content,
             timestamp: new Date(created.created_at).toTimeString().slice(0, 5),
+            createdAt: created.created_at,
             type: 'text',
+            isDeleted: false,
+            deletedAt: null,
             conversationId: created.conversation_id,
             replyToId: created.reply_to_id ?? (replying?.messageId ?? null),
             replyToContent: replying?.content ?? null,
@@ -2526,6 +3005,7 @@
               displayName: store.state.session?.user?.displayName || 'Você',
               username: store.state.session?.user?.username || 'voce',
               role: 'OWNER',
+              roles: [],
               status: 'online',
               avatarColor: store.state.session?.user?.avatarColor || '#D2B48C',
               avatarUrl: store.state.session?.user?.avatarUrl || null
@@ -2536,10 +3016,14 @@
             id: created.id,
             name: created.name,
             description: created.description || '',
+            image_url: created.image_url || null,
+            invite_code: created.invite_code || null,
+            owner_id: created.owner_id ?? userId,
             memberCount: 1,
             myRole: 'OWNER',
             channels: [],
-            members: formattedMembers
+            members: formattedMembers,
+            roles: []
           };
 
           store.setState({
@@ -2846,6 +3330,7 @@
                   displayName: friend.displayName,
                   username: friend.username,
                   role: 'MEMBER',
+                  roles: [],
                   status: friend.status,
                   avatarColor: friend.avatarColor,
                   avatarUrl: friend.avatarUrl
@@ -2879,6 +3364,7 @@
           });
 
           store.setState({ groups });
+          ModalManager.openManageGroupModal(groupId);
           ToastManager.show(`Papel atualizado para ${newRole}.`, 'success');
         } catch (e) {
           console.error('[changeMemberRole]', e);
@@ -2986,6 +3472,57 @@
       // ------------------------------------------------------------------
       // Imagem de perfil do grupo
       // ------------------------------------------------------------------
+
+      handleGroupImageSelect(input) {
+        if (!input.files || input.files.length === 0) return;
+        const file = input.files[0];
+        const validTypes = ['image/jpeg', 'image/png', 'image/webp'];
+        if (!validTypes.includes(file.type)) {
+          ToastManager.show('Formato inválido. Use JPG, PNG ou WEBP.', 'error');
+          input.value = '';
+          return;
+        }
+        if (file.size > 2 * 1024 * 1024) {
+          ToastManager.show('Arquivo muito grande. Máx. 2 MB.', 'error');
+          input.value = '';
+          return;
+        }
+        const filename = document.getElementById('group-image-filename');
+        if (filename) filename.textContent = file.name;
+        const actions = document.getElementById('group-image-actions');
+        if (actions) actions.classList.remove('hidden');
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const preview = document.getElementById('group-image-preview');
+          if (preview) preview.innerHTML = '<img src="' + e.target.result + '" alt="Preview" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />';
+        };
+        reader.readAsDataURL(file);
+      },
+
+      cancelGroupImage() {
+        const input = document.getElementById('group-image-input');
+        if (input) input.value = '';
+        const filename = document.getElementById('group-image-filename');
+        if (filename) filename.textContent = '';
+        const actions = document.getElementById('group-image-actions');
+        if (actions) actions.classList.add('hidden');
+        const groupId = store.state.selectedGroupId;
+        const group = store.state.groups.find(g => g.id === groupId);
+        if (group) {
+          let html = '';
+          if (group.image_url) {
+            html = '<img src="' + api.baseUrl + group.image_url + '" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />';
+          } else {
+            html = '<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">' + group.name.charAt(0).toUpperCase() + '</div>';
+          }
+          const preview = document.getElementById('group-image-preview');
+          if (preview) preview.innerHTML = html;
+        }
+      },
+
+      async confirmGroupImage(groupId) {
+        await this.uploadGroupImage(groupId);
+      },
 
       async uploadGroupImage(groupId) {
         const input = document.getElementById('group-image-input');
@@ -3358,7 +3895,9 @@
           });
           if (groupsResp.ok) {
             const groups = await groupsResp.json();
-            store.setState({ groups });
+            const currentUserId = store.state.session?.user?.id;
+            const formattedGroups = AuthService.formatGroups(groups, store.state.usersLookup || {}, currentUserId);
+            store.setState({ groups: formattedGroups });
 
             // Carregar canais e categorias do grupo recém-adicionado antes de selecioná-lo
             const group = store.state.groups.find(g => g.id === groupId);
@@ -3667,22 +4206,58 @@
 
       // Notificações
       markNotificationRead(id) {
-        store.setState({
-          notifications: store.state.notifications.map(n => n.id === id ? { ...n, read: true } : n)
-        });
+        if (this._readingNotificationIds.has(id)) return;
+        this._readingNotificationIds.add(id);
+        api.request(`/notifications/${id}/read`, { method: 'PATCH' })
+          .then(() => {
+            store.setState({
+              notifications: store.state.notifications.map(n => n.id === id ? { ...n, read: true } : n)
+            });
+          })
+          .catch(error => {
+            console.error('[markNotificationRead]', error);
+            ToastManager.show(error.message || 'Não foi possível marcar como lida.', 'error');
+          })
+          .finally(() => {
+            this._readingNotificationIds.delete(id);
+          });
       },
 
       markAllNotificationsRead() {
-        store.setState({
-          notifications: store.state.notifications.map(n => ({ ...n, read: true }))
-        });
-        ToastManager.show('Todas as notificações marcadas como lidas.', 'success');
+        if (this._readingAllNotifications) return;
+        this._readingAllNotifications = true;
+        api.request('/notifications/read-all', { method: 'PATCH' })
+          .then(() => {
+            store.setState({
+              notifications: store.state.notifications.map(n => ({ ...n, read: true }))
+            });
+            ToastManager.show('Todas as notificações marcadas como lidas.', 'success');
+          })
+          .catch(error => {
+            console.error('[markAllNotificationsRead]', error);
+            ToastManager.show(error.message || 'Não foi possível marcar todas como lidas.', 'error');
+          })
+          .finally(() => {
+            this._readingAllNotifications = false;
+          });
       },
 
       deleteNotification(id) {
-        store.setState({
-          notifications: store.state.notifications.filter(n => n.id !== id)
-        });
+        if (this._deletingNotificationIds.has(id)) return;
+        this._deletingNotificationIds.add(id);
+        api.request(`/notifications/${id}`, { method: 'DELETE' })
+          .then(() => {
+            store.setState({
+              notifications: store.state.notifications.filter(n => n.id !== id)
+            });
+          })
+          .catch(error => {
+            console.error('[deleteNotification]', error);
+            ToastManager.show(error.message || 'Não foi possível excluir a notificação.', 'error');
+          })
+          .finally(() => {
+            this._deletingNotificationIds.delete(id);
+          });
       },
 
       // Configurações & Perfil
@@ -4294,6 +4869,155 @@
         const el = document.getElementById('messages-scroll-area');
         if (el) {
           el.scrollTop = el.scrollHeight;
+        }
+      },
+
+      // ========================================================================
+      // Menu de contexto de mensagem (clique direito)
+      // ========================================================================
+      openContextMenu(event, messageId, senderId, isMe, isDeleted) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeContextMenu();
+
+        const menu = document.getElementById('message-context-menu');
+        const btnCopy = document.getElementById('ctx-copy');
+        const btnDelete = document.getElementById('ctx-delete');
+        if (!menu || !btnCopy || !btnDelete) return;
+
+        const currentUserId = store.state.session?.user?.id;
+
+        // Encontrar a mensagem para verificar prazo de 60s
+        let messageCreatedAt = null;
+        for (const conv of store.state.conversations) {
+          const m = conv.messages.find(m => m.id === messageId);
+          if (m) { messageCreatedAt = m.createdAt; break; }
+        }
+        if (!messageCreatedAt) {
+          for (const g of store.state.groups) {
+            for (const ch of g.channels) {
+              const m = ch.messages.find(m => m.id === messageId);
+              if (m) { messageCreatedAt = m.createdAt; break; }
+            }
+            if (messageCreatedAt) break;
+          }
+        }
+
+        const now = new Date();
+        const created = messageCreatedAt ? new Date(messageCreatedAt) : null;
+        const elapsedSeconds = created ? (now - created) / 1000 : 0;
+        const withinTimeLimit = created && elapsedSeconds <= 60;
+        const canDelete = isMe && !isDeleted && senderId === currentUserId && withinTimeLimit;
+
+        // Configurar ações
+        btnCopy.onclick = (e) => {
+          e.stopPropagation();
+          this.closeContextMenu();
+          this.copyMessageById(messageId);
+        };
+
+        if (canDelete) {
+          btnDelete.style.display = 'block';
+          btnDelete.onclick = (e) => {
+            e.stopPropagation();
+            this.closeContextMenu();
+            // Encontrar a conversa da mensagem
+            const conv = store.state.conversations.find(c =>
+              c.messages.some(m => m.id === messageId)
+            );
+            const conversationId = conv ? conv.id : null;
+            if (conversationId) {
+              this.deleteMessage(messageId, conversationId);
+            }
+          };
+        } else {
+          btnDelete.style.display = 'none';
+        }
+
+        // Posicionar o menu considerando todos os lados da janela
+        // Forçar reflow para obter dimensões reais do menu
+        menu.style.visibility = 'hidden';
+        menu.classList.remove('hidden');
+        menu.classList.add('flex');
+        const rect = menu.getBoundingClientRect();
+
+        // Margem de segurança em relação às bordas da janela
+        const margin = 8;
+        const viewportWidth = window.innerWidth;
+        const viewportHeight = window.innerHeight;
+        const scrollX = window.pageXOffset || document.documentElement.scrollLeft;
+        const scrollY = window.pageYOffset || document.documentElement.scrollTop;
+
+        // Posição base: próximo ao local do clique (coordenadas da viewport)
+        let left = event.clientX;
+        let top = event.clientY;
+
+        // Se não couber à direita, posicionar à esquerda do clique
+        if (left + rect.width > viewportWidth - margin) {
+          left = event.clientX - rect.width - 4;
+        }
+        // Garantir que não ultrapasse a borda esquerda
+        if (left < margin) {
+          left = margin;
+        }
+
+        // Se não couber abaixo, posicionar acima do clique
+        if (top + rect.height > viewportHeight - margin) {
+          top = event.clientY - rect.height - 4;
+        }
+        // Garantir que não ultrapasse a borda superior
+        if (top < margin) {
+          top = margin;
+        }
+
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+        menu.style.visibility = '';
+
+        // Armazenar para fechar ao clicar fora
+        this._contextMenuOpen = true;
+      },
+
+      closeContextMenu() {
+        const menu = document.getElementById('message-context-menu');
+        if (menu) {
+          menu.classList.add('hidden');
+          menu.classList.remove('flex');
+        }
+        this._contextMenuOpen = false;
+      },
+
+      async copyMessageById(messageId) {
+        // Procurar a mensagem nas conversas e grupos
+        let content = null;
+        for (const conv of store.state.conversations) {
+          const m = conv.messages.find(m => m.id === messageId);
+          if (m) { content = m.content; break; }
+        }
+        if (!content) {
+          for (const g of store.state.groups) {
+            for (const ch of g.channels) {
+              const m = ch.messages.find(m => m.id === messageId);
+              if (m) { content = m.content; break; }
+            }
+            if (content) break;
+          }
+        }
+        if (content) {
+          await navigator.clipboard.writeText(content);
+          ToastManager.show('Mensagem copiada.', 'info');
+        }
+      },
+
+      async deleteMessage(messageId, conversationId) {
+        try {
+          await api.request(`/conversations/${conversationId}/messages/${messageId}`, {
+            method: 'DELETE'
+          });
+          ToastManager.show('Mensagem excluída.', 'info');
+        } catch (e) {
+          console.error('[deleteMessage]', e);
+          ToastManager.show('Não foi possível excluir a mensagem.', 'error');
         }
       },
     };
@@ -5127,23 +5851,27 @@
                 ` : conv.messages.map(m => {
                   const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
                   return `
-                    <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg">
+                    <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg" oncontextmenu="Actions.openContextMenu(event, ${m.id}, ${m.senderId}, ${isMe}, ${m.isDeleted})">
                       ${!isMe ? `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
 ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-8 h-8 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-xs font-semibold">${m.senderName.charAt(0)}</div>`}
                           <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-[11px] font-semibold text-bip-text cursor-pointer hover:underline">${m.senderName}</span>
                           <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
-                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                          ${!m.isDeleted ? `
+                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content || '')}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
                             ${Assets.icon('reply', 'w-3 h-3')}
                           </button>
+                          ` : ''}
                         </div>
                       ` : `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
                           <span class="text-[11px] font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${m.senderName}</span>
                           <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
-                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                          ${!m.isDeleted ? `
+                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content || '')}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
                             ${Assets.icon('reply', 'w-3 h-3')}
                           </button>
+                          ` : ''}
                         </div>
                       `}
                       ${m.replyToId ? `
@@ -5172,6 +5900,14 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                           </div>
                           <span class="text-xs font-semibold ml-1">${m.duration || '0:12'}</span>
                         </div>
+                      ` : m.isDeleted ? `
+                        <div class="max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
+                          isMe
+                            ? 'bg-bip-sand text-bip-text/60 font-medium italic rounded-br-sm'
+                            : 'bg-bip-elevated text-bip-text/60 border border-bip-border/40 italic rounded-bl-sm'
+                        }">
+                          Esta mensagem foi excluída
+                        </div>
                       ` : `
                         <div class="max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
                           isMe
@@ -5192,33 +5928,17 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 const typingIds = Object.keys(typing);
                 if (typingIds.length === 0) return '';
                 const names = typingIds.map(id => typing[id].name).join(', ');
-                const label = typingIds.length === 1 ? `${names} está digitando` : `${names} estão digitando`;
+                const label = typingIds.length === 1 ? `${names} está digitando` : 'Várias pessoas estão digitando';
                 return `
                   <div id="typing-indicator-dm-${conv.id}"
-                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl rounded-bl-sm bg-bip-elevated border border-bip-sand/30 shadow-md mb-2 ml-2"
+                    class="flex items-center gap-2 px-4 py-1.5 bg-bip-panel/40 border-t border-bip-border/50"
                     role="status" aria-live="polite" aria-label="${label}">
-                    <svg viewBox="0 0 140 84" fill="none" xmlns="http://www.w3.org/2000/svg"
-                      aria-hidden="true"
-                      class="w-7 h-4 shrink-0 bip-gator-nudge">
-                      <path d="M104 52C116 52 128 45 134 36C129 49 121 60 104 62V52Z"
-                            fill="#3B7A57" stroke="#181715" stroke-width="3" stroke-linejoin="round" />
-                      <path d="M16 46C16 36 28 30 48 30H84C98 30 108 38 108 50C108 58 100 62 88 62H26C18 62 16 54 16 46Z"
-                            fill="#4E9A6E" stroke="#181715" stroke-width="3" />
-                      <path d="M22 54H96C94 59 88 61 80 61H28C24 61 22 58 22 54Z"
-                            fill="#A3D9B5" />
-                      <circle cx="34" cy="29" r="7" fill="#4E9A6E" stroke="#181715" stroke-width="3" />
-                      <circle cx="34" cy="29" r="3.8" fill="#F3EFEA" />
-                      <circle cx="33" cy="28" r="2" fill="#181715" />
-                      <circle cx="46" cy="30" r="6" fill="#4E9A6E" stroke="#181715" stroke-width="3" />
-                      <circle cx="46" cy="30" r="3.2" fill="#F3EFEA" />
-                      <circle cx="45" cy="29" r="1.8" fill="#181715" />
-                    </svg>
-                    <div class="flex items-center gap-1 pt-1" aria-hidden="true">
+                    <div class="flex items-center gap-1" aria-hidden="true">
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-1"></span>
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-emerald bip-typing-dot-2"></span>
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-3"></span>
                     </div>
-                    <span class="text-[10px] text-bip-muted ml-1">${ToastManager.escape(label)}</span>
+                    <span class="text-[11px] text-bip-muted">${ToastManager.escape(label)}...</span>
                   </div>
                 `;
               })()}
@@ -5512,7 +6232,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 ` : channel.messages.map(m => {
                   const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
                   return `
-                    <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg">
+                    <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg" oncontextmenu="Actions.openContextMenu(event, ${m.id}, ${m.senderId}, ${isMe}, ${m.isDeleted})">
                       ${!isMe ? `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
 ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-7 h-7 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-7 h-7 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-[10px] font-semibold">${m.senderName.charAt(0)}</div>`}
@@ -5522,10 +6242,12 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                               ${m.role ? `
                                 <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
                               ` : ''}
-                              <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
-                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                               <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
+                              ${!m.isDeleted ? `
+                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content || '')}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
                                 ${Assets.icon('reply', 'w-3 h-3')}
                               </button>
+                              ` : ''}
                             </div>
                             ${m.replyToId ? `
                               <div class="mb-1 px-1 items-start">
@@ -5539,7 +6261,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                               </div>
                             ` : ''}
                             <p class="text-sm text-bip-text/95 mt-0.5 leading-relaxed break-words max-w-[70%] ${isMe ? 'ml-auto' : ''} ${isMe ? 'bg-bip-sand text-bip-bg rounded-br-sm border-bip-sandHover' : 'bg-bip-elevated text-bip-text border border-bip-border rounded-bl-sm'} p-2.5 rounded-xl">
-                              ${ToastManager.escape(m.content)}
+                              ${m.isDeleted ? 'Esta mensagem foi excluída' : ToastManager.escape(m.content)}
                             </p>
                           </div>
                         </div>
@@ -5552,9 +6274,11 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                                 <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
                               ` : ''}
                               <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
-                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content)}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                              ${!m.isDeleted ? `
+                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content || '')}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
                                 ${Assets.icon('reply', 'w-3 h-3')}
                               </button>
+                              ` : ''}
                             </div>
                             ${m.replyToId ? `
                               <div class="mb-1 px-1 items-end">
@@ -5568,7 +6292,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                               </div>
                             ` : ''}
                             <p class="text-sm text-bip-bg mt-0.5 leading-relaxed break-words max-w-[70%] ml-auto bg-bip-sand text-bip-bg rounded-br-sm border-bip-sandHover p-2.5 rounded-xl">
-                              ${ToastManager.escape(m.content)}
+                              ${m.isDeleted ? 'Esta mensagem foi excluída' : ToastManager.escape(m.content)}
                             </p>
                           </div>
                         </div>
@@ -5586,33 +6310,17 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 const typingIds = Object.keys(typing);
                 if (typingIds.length === 0) return '';
                 const names = typingIds.map(id => typing[id].name).join(', ');
-                const label = typingIds.length === 1 ? `${names} está digitando` : `${names} estão digitando`;
+                const label = typingIds.length === 1 ? `${names} está digitando` : 'Várias pessoas estão digitando';
                 return `
                   <div id="typing-indicator-channel-${ch.conversationId}"
-                    class="inline-flex items-center gap-2 px-3 py-1.5 rounded-2xl rounded-bl-sm bg-bip-elevated border border-bip-sand/30 shadow-md mb-2 ml-2"
+                    class="flex items-center gap-2 px-4 py-1.5 bg-bip-panel/40 border-t border-bip-border/50"
                     role="status" aria-live="polite" aria-label="${label}">
-                    <svg viewBox="0 0 140 84" fill="none" xmlns="http://www.w3.org/2000/svg"
-                      aria-hidden="true"
-                      class="w-7 h-4 shrink-0 bip-gator-nudge">
-                      <path d="M104 52C116 52 128 45 134 36C129 49 121 60 104 62V52Z"
-                            fill="#3B7A57" stroke="#181715" stroke-width="3" stroke-linejoin="round" />
-                      <path d="M16 46C16 36 28 30 48 30H84C98 30 108 38 108 50C108 58 100 62 88 62H26C18 62 16 54 16 46Z"
-                            fill="#4E9A6E" stroke="#181715" stroke-width="3" />
-                      <path d="M22 54H96C94 59 88 61 80 61H28C24 61 22 58 22 54Z"
-                            fill="#A3D9B5" />
-                      <circle cx="34" cy="29" r="7" fill="#4E9A6E" stroke="#181715" stroke-width="3" />
-                      <circle cx="34" cy="29" r="3.8" fill="#F3EFEA" />
-                      <circle cx="33" cy="28" r="2" fill="#181715" />
-                      <circle cx="46" cy="30" r="6" fill="#4E9A6E" stroke="#181715" stroke-width="3" />
-                      <circle cx="46" cy="30" r="3.2" fill="#F3EFEA" />
-                      <circle cx="45" cy="29" r="1.8" fill="#181715" />
-                    </svg>
-                    <div class="flex items-center gap-1 pt-1" aria-hidden="true">
+                    <div class="flex items-center gap-1" aria-hidden="true">
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-1"></span>
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-emerald bip-typing-dot-2"></span>
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-3"></span>
                     </div>
-                    <span class="text-[10px] text-bip-muted ml-1">${ToastManager.escape(label)}</span>
+                    <span class="text-[11px] text-bip-muted">${ToastManager.escape(label)}...</span>
                   </div>
                 `;
               })()}
@@ -5672,7 +6380,11 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   </div>
                 ` : `
                   <div class="space-y-2.5">
-                    ${state.notifications.map(n => `
+                    ${state.notifications.map(n => {
+                      const actor = n.actorId != null ? (store.state.usersLookup[n.actorId] || {}) : null;
+                      const actorName = actor ? (actor.displayName || actor.username || 'Usuário') : '';
+                      const isFriendRequest = n.type === 'friend_request_received';
+                      return `
                       <div class="flex items-start justify-between gap-4 p-4 rounded-2xl border transition ${
                         n.read ? 'bg-bip-panel border-bip-border opacity-75' : 'bg-bip-elevated border-bip-sand/40'
                       }">
@@ -5680,6 +6392,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                           <span class="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${n.read ? 'bg-bip-subtle' : 'bg-bip-sand'}"></span>
                           <div>
                             <div class="text-xs font-bold text-bip-text">${n.title}</div>
+                            ${isFriendRequest && actorName ? `<div class="text-xs text-bip-muted mt-0.5">${actorName} enviou uma solicitação de amizade.</div>` : ''}
                             <p class="text-xs text-bip-muted mt-0.5">${n.body}</p>
                             <span class="text-[10px] text-bip-subtle mt-1.5 inline-block">${n.timestamp}</span>
                           </div>
@@ -5691,13 +6404,19 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                               ${Assets.icon('check', 'w-3.5 h-3.5')}
                             </button>
                           ` : ''}
+                          ${isFriendRequest && n.actorId != null ? `
+                            <button onclick="Actions.viewProfile('${n.actorId}')" title="Ver perfil"
+                              class="p-2 rounded-xl bg-bip-bg hover:text-bip-sand text-bip-muted border border-bip-border transition">
+                              ${Assets.icon('user', 'w-3.5 h-3.5')}
+                            </button>
+                          ` : ''}
                           <button onclick="Actions.deleteNotification('${n.id}')" title="Excluir"
                             class="p-2 rounded-xl bg-bip-bg hover:text-bip-danger text-bip-muted border border-bip-border transition">
                             ${Assets.icon('trash', 'w-3.5 h-3.5')}
                           </button>
                         </div>
                       </div>
-                    `).join('')}
+                    `}).join('')}
                   </div>
                 `}
               </div>
@@ -6220,12 +6939,15 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                       <span class="text-xs text-bip-muted">${userStatus === 'online' ? 'Online' : userStatus === 'idle' ? 'Ausente' : 'Offline'}</span>
                     </div>
 
-                    <!-- 3. ESPAÇO RESERVADO PARA CARGOS (não implementar lógica) -->
+                    <!-- 3. CARGOS NO CONTEXTO DO GRUPO -->
                     <div class="mt-3 flex flex-wrap gap-1.5" id="profile-roles-container">
-                      <!-- Área reservada para etiquetas de cargos. -->
-                      <!-- Os cargos pertencem à associação usuário×grupo e serão -->
-                      <!-- preenchidos futuramente apenas quando o perfil for aberto -->
-                      <!-- no contexto de um grupo específico. Nunca aqui no perfil global. -->
+                      ${(state.profileViewRoles || []).map(r => `
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border"
+                          style="background-color: ${r.color}20; color: ${r.color}; border-color: ${r.color}40">
+                          <span class="w-2 h-2 rounded-full" style="background-color: ${r.color}"></span>
+                          ${ToastManager.escape(r.name)}
+                        </span>
+                      `).join('')}
                     </div>
                     <div class="h-px w-full bg-bip-border/40 my-3"></div>
 
@@ -6464,6 +7186,31 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
         renderApp(store.state);
       }
     };
+
+  // Fechar menu de contexto ao clicar fora ou pressionar Escape
+  document.addEventListener('click', (event) => {
+    const menu = document.getElementById('message-context-menu');
+    if (menu && !menu.classList.contains('hidden') && !menu.contains(event.target)) {
+      Actions.closeContextMenu();
+    }
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      Actions.closeContextMenu();
+    }
+  });
   </script>
+
+  <!-- Menu de contexto de mensagem (clique direito) -->
+  <div id="message-context-menu" class="hidden fixed z-[60] bg-bip-panel border border-bip-border rounded-xl shadow-2xl min-w-[160px]">
+    <button id="ctx-copy" class="w-full text-left px-4 py-2 text-sm text-bip-text hover:bg-bip-elevated transition">
+      Copiar mensagem
+    </button>
+    <button id="ctx-delete" class="w-full text-left px-4 py-2 text-sm text-bip-danger hover:bg-bip-danger/10 hover:text-bip-danger transition border-t border-bip-border/50">
+      Excluir mensagem
+    </button>
+  </div>
+
 </body>
 </html>

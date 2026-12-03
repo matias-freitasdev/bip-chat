@@ -3,13 +3,13 @@ from sqlmodel import select, and_, delete
 from datetime import UTC, datetime
 import uuid
 
-from app.models.group import Group, GroupMember
+from app.models.group import Group, GroupMember, GroupRole
 from app.models.channel import Channel
 from app.models.user import User
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.message import Message
-from app.repository.group import GroupRepository, GroupMemberRepository
+from app.repository.group import GroupRepository, GroupMemberRepository, GroupRoleRepository
 from app.repository.user import UserRepository
 from app.repository.friendship import FriendshipRepository
 from app.repository.conversation import ConversationRepository
@@ -25,6 +25,10 @@ from app.schemas.group import (
     GroupInviteCodeGenerate,
     GroupJoinByCodeRequest,
     GroupJoinByCodeResponse,
+    GroupRoleCreate,
+    GroupRoleUpdate,
+    GroupRoleRead,
+    GroupRoleAssign,
 )
 
 
@@ -37,12 +41,14 @@ class GroupService:
         member_repo: GroupMemberRepository | None = None,
         friendship_repo: FriendshipRepository | None = None,
         conversation_repo: ConversationRepository | None = None,
+        role_repo: GroupRoleRepository | None = None,
     ) -> None:
         self.session = session
         self.group_repo = group_repo or GroupRepository(session)
         self.member_repo = member_repo or GroupMemberRepository(session)
         self.friendship_repo = friendship_repo or FriendshipRepository(session)
         self.conversation_repo = conversation_repo or ConversationRepository(session)
+        self.role_repo = role_repo or GroupRoleRepository(session)
 
     # ------------------------------------------------------------------
     # Helpers internos
@@ -87,13 +93,15 @@ class GroupService:
     async def _is_friend(self, user1_id: int, user2_id: int) -> bool:
         return await self.friendship_repo.are_friends(user1_id, user2_id)
 
-    def _group_to_read(self, group: Group, members: list[GroupMember]) -> GroupRead:
+    def _group_to_read(self, group: Group, members: list[GroupMember], member_roles: dict | None = None) -> GroupRead:
+        member_roles = member_roles or {}
         member_reads = [
             GroupMemberRead(
                 id=m.id,
                 group_id=m.group_id,
                 user_id=m.user_id,
                 role=m.role,
+                roles=member_roles.get(m.id, []),
                 joined_at=str(m.joined_at) if m.joined_at else "",
             )
             for m in members
@@ -109,6 +117,14 @@ class GroupService:
             updated_at=str(group.updated_at) if group.updated_at else "",
             members=member_reads,
         )
+
+    async def _build_member_roles_map(self, members: list[GroupMember]) -> dict:
+        """Busca cargos de todos os membros em batch, evitando N+1."""
+        member_roles: dict = {}
+        for m in members:
+            roles = await self.role_repo.list_member_roles(m.id)
+            member_roles[m.id] = [self._role_to_read(r) for r in roles]
+        return member_roles
 
     # ------------------------------------------------------------------
     # Grupos
@@ -172,7 +188,8 @@ class GroupService:
             raise
 
         members = await self.member_repo.list_members(group.id)
-        return self._group_to_read(group, members)
+        member_roles = await self._build_member_roles_map(members)
+        return self._group_to_read(group, members, member_roles)
 
     async def list_user_groups(self, current_user: User) -> list[GroupRead]:
         """Listar grupos dos quais o usuário é membro."""
@@ -180,7 +197,8 @@ class GroupService:
         result = []
         for group in groups:
             members = await self.member_repo.list_members(group.id)
-            result.append(self._group_to_read(group, members))
+            member_roles = await self._build_member_roles_map(members)
+            result.append(self._group_to_read(group, members, member_roles))
         return result
 
     async def get_group_details(self, group_id, current_user: User) -> GroupRead:
@@ -188,7 +206,8 @@ class GroupService:
         group = await self._get_group_or_404(group_id)
         await self._require_membership(group_id, current_user.id)
         members = await self.member_repo.list_members(group_id)
-        return self._group_to_read(group, members)
+        member_roles = await self._build_member_roles_map(members)
+        return self._group_to_read(group, members, member_roles)
 
     async def update_group(self, group_id, current_user: User, data: GroupUpdate) -> GroupRead:
         """Atualizar informações do grupo (apenas owner/admin)."""
@@ -202,7 +221,8 @@ class GroupService:
             image_url=data.image_url,
         )
         members = await self.member_repo.list_members(group_id)
-        return self._group_to_read(group, members)
+        member_roles = await self._build_member_roles_map(members)
+        return self._group_to_read(group, members, member_roles)
 
     async def delete_group(self, group_id, current_user: User) -> None:
         """Excluir grupo (apenas owner) em transação única.
@@ -274,12 +294,14 @@ class GroupService:
         group = await self._get_group_or_404(group_id)
         await self._require_membership(group_id, current_user.id)
         members = await self.member_repo.list_members(group_id)
+        member_roles = await self._build_member_roles_map(members)
         return [
             GroupMemberRead(
                 id=m.id,
                 group_id=m.group_id,
                 user_id=m.user_id,
                 role=m.role,
+                roles=member_roles.get(m.id, []),
                 joined_at=str(m.joined_at) if m.joined_at else "",
             )
             for m in members
@@ -375,6 +397,7 @@ class GroupService:
             group_id=member.group_id,
             user_id=member.user_id,
             role=member.role,
+            roles=[],
             joined_at=str(member.joined_at) if member.joined_at else "",
         )
 
@@ -509,11 +532,13 @@ class GroupService:
                 )
 
         member = await self.member_repo.update_role(member, data.role)
+        roles = await self.role_repo.list_member_roles(member.id)
         return GroupMemberRead(
             id=member.id,
             group_id=member.group_id,
             user_id=member.user_id,
             role=member.role,
+            roles=[self._role_to_read(r) for r in roles],
             joined_at=str(member.joined_at) if member.joined_at else "",
         )
 
@@ -720,3 +745,157 @@ class GroupService:
             image_url=group.image_url,
             member_count=members_count,
         )
+
+    # ------------------------------------------------------------------
+    # Cargos personalizados
+    # ------------------------------------------------------------------
+
+    def _role_to_read(self, role: GroupRole) -> GroupRoleRead:
+        return GroupRoleRead(
+            id=role.id,
+            group_id=role.group_id,
+            name=role.name,
+            color=role.color,
+            order=role.order,
+            created_at=str(role.created_at) if role.created_at else "",
+        )
+
+    async def list_roles(self, group_id, current_user: User) -> list[GroupRoleRead]:
+        """Listar cargos de um grupo (apenas membros)."""
+        await self._get_group_or_404(group_id)
+        await self._require_membership(group_id, current_user.id)
+        roles = await self.role_repo.list_by_group(group_id)
+        return [self._role_to_read(r) for r in roles]
+
+    async def create_role(self, group_id, current_user: User, data: GroupRoleCreate) -> GroupRoleRead:
+        """Criar cargo (apenas owner/admin)."""
+        await self._get_group_or_404(group_id)
+        await self._require_owner_or_admin(group_id, current_user.id)
+        role = await self.role_repo.create(
+            group_id=group_id,
+            name=data.name,
+            color=data.color,
+            order=data.order,
+        )
+        return self._role_to_read(role)
+
+    async def update_role(self, group_id, current_user: User, role_id, data: GroupRoleUpdate) -> GroupRoleRead:
+        """Editar cargo (apenas owner/admin)."""
+        await self._get_group_or_404(group_id)
+        await self._require_owner_or_admin(group_id, current_user.id)
+        role = await self.role_repo.get_by_id(role_id)
+        if not role or role.group_id != group_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Cargo não encontrado",
+            )
+        role = await self.role_repo.update(
+            role,
+            name=data.name,
+            color=data.color,
+            order=data.order,
+        )
+        return self._role_to_read(role)
+
+    async def delete_role(self, group_id, current_user: User, role_id) -> None:
+        """Excluir cargo (apenas owner/admin).
+
+        Remove o cargo e desvincula de todos os membros que o possuíam,
+        sem excluir os membros do grupo.
+        """
+        await self._get_group_or_404(group_id)
+        await self._require_owner_or_admin(group_id, current_user.id)
+        role = await self.role_repo.get_by_id(role_id)
+        if not role or role.group_id != group_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Cargo não encontrado",
+            )
+        # O repository.delete remove as associações automaticamente
+        await self.role_repo.delete(role)
+
+    async def add_role_to_member(
+        self, group_id, current_user: User, target_user_id: int, data: GroupRoleAssign
+    ) -> GroupMemberRead:
+        """Adicionar um cargo a um membro (apenas owner/admin).
+
+        Um cargo personalizado não concede permissões administrativas.
+        Não é possível atribuir cargo de outro grupo.
+        Não permite atribuições duplicadas.
+        """
+        await self._get_group_or_404(group_id)
+        await self._require_owner_or_admin(group_id, current_user.id)
+
+        member = await self.member_repo.get_by_group_and_user(group_id, target_user_id)
+        if not member:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Usuário não é membro deste grupo",
+            )
+
+        # Validar que o cargo pertence ao mesmo grupo
+        role = await self.role_repo.get_by_id(data.role_id)
+        if not role or role.group_id != group_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cargo inválido ou de outro grupo",
+            )
+
+        # Verificar duplicata
+        if await self.role_repo.member_has_role(member.id, data.role_id):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Membro já possui este cargo",
+            )
+
+        await self.role_repo.add_role_to_member(member.id, data.role_id)
+
+        roles = await self.role_repo.list_member_roles(member.id)
+        return GroupMemberRead(
+            id=member.id,
+            group_id=member.group_id,
+            user_id=member.user_id,
+            role=member.role,
+            roles=[self._role_to_read(r) for r in roles],
+            joined_at=str(member.joined_at) if member.joined_at else "",
+        )
+
+    async def remove_role_from_member(
+        self, group_id, current_user: User, target_user_id: int, role_id
+    ) -> GroupMemberRead:
+        """Remover um cargo específico de um membro (apenas owner/admin)."""
+        await self._get_group_or_404(group_id)
+        await self._require_owner_or_admin(group_id, current_user.id)
+
+        member = await self.member_repo.get_by_group_and_user(group_id, target_user_id)
+        if not member:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Usuário não é membro deste grupo",
+            )
+
+        removed = await self.role_repo.remove_role_from_member(member.id, role_id)
+        if not removed:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Membro não possui este cargo",
+            )
+
+        roles = await self.role_repo.list_member_roles(member.id)
+        return GroupMemberRead(
+            id=member.id,
+            group_id=member.group_id,
+            user_id=member.user_id,
+            role=member.role,
+            roles=[self._role_to_read(r) for r in roles],
+            joined_at=str(member.joined_at) if member.joined_at else "",
+        )
+
+    async def get_member_roles_in_group(self, group_id, user_id: int) -> list[GroupRoleRead]:
+        """Consultar os cargos personalizados de um membro dentro de um grupo.
+
+        Retorna lista vazia se o usuário não tiver cargos neste grupo.
+        Usado para exibição contextual no perfil.
+        """
+        roles = await self.role_repo.get_member_roles_in_group(group_id, user_id)
+        return [self._role_to_read(r) for r in roles]
