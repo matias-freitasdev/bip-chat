@@ -10,7 +10,7 @@ class MessageRead(BaseModel):
     id: int
     sender_id: int
     conversation_id: int
-    content: str
+    content: str | None = None
     created_at: str
     sender_name: str | None = None
     sender_avatar_url: str | None = None
@@ -18,5 +18,7 @@ class MessageRead(BaseModel):
     reply_to_content: str | None = None
     reply_to_sender_id: int | None = None
     reply_to_sender_name: str | None = None
+    is_deleted: bool = False
+    deleted_at: str | None = None
 
     model_config = {"from_attributes": True}

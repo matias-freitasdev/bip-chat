@@ -82,3 +82,31 @@ async def list_messages(
         limit=limit,
         offset=offset,
     )
+
+
+@router.delete("/{conversation_id}/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_message(
+    conversation_id: int,
+    message_id: int,
+    current_user: User = Depends(get_current_user),
+    service: ConversationService = Depends(get_conversation_service),
+) -> None:
+    """Excluir logicamente uma mensagem própria (prazo de 60 segundos)."""
+    await service.delete_message(
+        current_user=current_user,
+        conversation_id=conversation_id,
+        message_id=message_id,
+    )
+
+    # Broadcast via WebSocket para todos os participantes da conversa
+    broadcast_message = {
+        "type": "message.deleted",
+        "data": {
+            "message_id": message_id,
+            "conversation_id": conversation_id,
+            "deleted_by": current_user.id,
+        },
+    }
+    await manager.broadcast_to_conversation(
+        conversation_id, broadcast_message
+    )

@@ -457,7 +457,7 @@ class ConversationService:
                 id=m.id,
                 sender_id=m.sender_id,
                 conversation_id=m.conversation_id,
-                content=m.content,
+                content=None if m.is_deleted else m.content,
                 created_at=str(m.created_at) if m.created_at else "",
                 sender_name=sender_lookup.get(m.sender_id, (None, None))[0],
                 sender_avatar_url=sender_lookup.get(m.sender_id, (None, None))[1],
@@ -471,6 +471,104 @@ class ConversationService:
                 reply_to_sender_name=reply_lookup.get(m.reply_to_id, (None, None, None))[2]
                 if m.reply_to_id
                 else None,
+                is_deleted=m.is_deleted,
+                deleted_at=str(m.deleted_at) if m.deleted_at else None,
             )
             for m in messages
         ]
+
+    async def delete_message(
+        self,
+        current_user: User,
+        conversation_id: int,
+        message_id: int,
+    ) -> MessageRead:
+        """Excluir logicamente uma mensagem própria dentro do prazo de 60 segundos.
+
+        Regras de negócio:
+        1. A mensagem deve existir.
+        2. Deve pertencer ao usuário autenticado.
+        3. Não deve já ter sido excluída.
+        4. O prazo de 60 segundos após o envio não pode ter expirado.
+        """
+        from datetime import UTC, datetime
+        from sqlmodel import select
+
+        # Verificar participação na conversa
+        is_participant = await self.repository.check_participation(
+            conversation_id, current_user.id
+        )
+        if not is_participant:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Usuário não é participante desta conversa",
+            )
+
+        # Buscar a mensagem
+        stmt = select(Message).where(Message.id == message_id)
+        result = await self.repository.session.exec(stmt)
+        message = result.first()
+
+        if message is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Mensagem não encontrada",
+            )
+
+        # Verificar se pertence à conversa
+        if message.conversation_id != conversation_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Mensagem não encontrada nesta conversa",
+            )
+
+        # Verificar se pertence ao usuário autenticado
+        if message.sender_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Você só pode excluir suas próprias mensagens",
+            )
+
+        # Verificar se já foi excluída
+        if message.is_deleted:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Mensagem já foi excluída",
+            )
+
+        # Verificar prazo de 60 segundos
+        now = datetime.now(UTC)
+        created_at = message.created_at
+        if created_at.tzinfo is None:
+            from datetime import timezone
+
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        elapsed_seconds = (now - created_at).total_seconds()
+        if elapsed_seconds > 60:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Prazo de 60 segundos para exclusão expirou",
+            )
+
+        # Exclusão lógica
+        message.is_deleted = True
+        message.deleted_at = now
+        self.repository.session.add(message)
+        await self.repository.session.commit()
+        await self.repository.session.refresh(message)
+
+        return MessageRead(
+            id=message.id,
+            sender_id=message.sender_id,
+            conversation_id=message.conversation_id,
+            content=None,
+            created_at=str(message.created_at) if message.created_at else "",
+            sender_name=current_user.display_name or current_user.username,
+            sender_avatar_url=current_user.avatar_url,
+            reply_to_id=message.reply_to_id,
+            reply_to_content=None,
+            reply_to_sender_id=None,
+            reply_to_sender_name=None,
+            is_deleted=message.is_deleted,
+            deleted_at=str(message.deleted_at) if message.deleted_at else None,
+        )

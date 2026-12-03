@@ -1,4 +1,5 @@
 from sqlmodel import select, func, and_
+from sqlalchemy.exc import IntegrityError
 
 from app.database.database import get_session
 from app.models.user import User
@@ -79,7 +80,20 @@ class ConversationRepository:
         )
         new_conversation = Conversation(dm_pair_key=pair_key)
         self.session.add(new_conversation)
-        await self.session.flush()
+        try:
+            await self.session.flush()
+        except IntegrityError:
+            # Race condition: outra requisição criou a DM concorrentemente.
+            # O índice único parcial em dm_pair_key garante integridade.
+            await self.session.rollback()
+            logger.info(
+                "[CONVERSATION_CREATE] race condition detected, fetching existing DM: user1_id=%s user2_id=%s dm_pair_key=%s",
+                user1_id, user2_id, pair_key,
+            )
+            existing = await self.get_existing_conversation_between(user1_id, user2_id)
+            if existing:
+                return existing
+            raise
 
         participant1 = ConversationParticipant(
             user_id=user1_id,

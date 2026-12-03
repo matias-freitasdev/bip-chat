@@ -67,6 +67,9 @@ async def clean_db_before_each_test():
     await _drop_all_tables_and_stamp_base()
     yield
     await _drop_all_tables_and_stamp_base()
+    # Resetar flag global para que test_engine recrie as tabelas no próximo teste
+    import tests.conftest as _conftest
+    _conftest._tables_created = False
 
 
 class TestChannelMigration:

@@ -41,3 +41,5 @@ ENV/
 Thumbs.db
 
 .kilo/
+
+uploads/

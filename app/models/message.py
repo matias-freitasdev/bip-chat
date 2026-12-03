@@ -11,6 +11,8 @@ class Message(SQLModel, table=True):
     reply_to_id: int | None = Field(default=None)
     content: str | None = Field(default=None, max_length=5000)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    is_deleted: bool = Field(default=False)
+    deleted_at: datetime | None = Field(default=None)
     __table_args__ = (
         CheckConstraint(
             "length(content) > 0",
