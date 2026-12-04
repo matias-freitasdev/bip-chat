@@ -4,9 +4,9 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-import os
 import asyncio
 
+from app.core.config import settings
 from app.core.exceptions import EmailAlreadyExistsError, InvalidCredentialsError, UsernameAlreadyExistsError
 from app.database.database import create_db
 from app.routers.user import router as user_router
@@ -60,13 +60,12 @@ async def lifespan(app: FastAPI):
     cleanup_task.cancel()
 
 
-import os as _os
-_docs_enabled = _os.getenv("ENABLE_DOCS", "true").lower() == "true"
+_docs_enabled = settings.ENABLE_DOCS
 app = FastAPI(lifespan=lifespan, docs_url="/docs" if _docs_enabled else None, redoc_url="/redoc" if _docs_enabled else None, openapi_url="/openapi.json" if _docs_enabled else None)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:8080", "http://127.0.0.1:8080"],
+    allow_origins=settings.allowed_origins_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],

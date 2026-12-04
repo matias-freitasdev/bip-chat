@@ -1,9 +1,7 @@
-import os
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from dotenv import load_dotenv
 from jose import JWTError, jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
@@ -12,9 +10,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from app.database.database import get_session
 from app.models.user import User as UserDB
 from app.repository.user import UserRepository
+from app.core.config import settings
 
-
-SECRET_KEY = os.getenv("SECRET_KEY")
+SECRET_KEY = settings.SECRET_KEY
 if not SECRET_KEY:
     raise ValueError("SECRET_KEY environment variable is required")
 
@@ -33,9 +31,9 @@ if SECRET_KEY in _INSECURE_SECRET_KEYS:
 if len(SECRET_KEY) < 32:
     raise ValueError("SECRET_KEY must be at least 32 characters long")
 
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
-REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
+ALGORITHM = settings.ALGORITHM
+ACCESS_TOKEN_EXPIRE_MINUTES = settings.ACCESS_TOKEN_EXPIRE_MINUTES
+REFRESH_TOKEN_EXPIRE_DAYS = settings.REFRESH_TOKEN_EXPIRE_DAYS
 
 ph = PasswordHasher()
 

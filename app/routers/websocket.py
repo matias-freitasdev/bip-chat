@@ -26,17 +26,14 @@ async def websocket_endpoint(
     session: "AsyncSession" = Depends(get_session),
 ):
     """WebSocket endpoint for real-time messaging."""
-    # Accept the connection first, then authenticate
-    await websocket.accept()
-
-    # Step 1: Authenticate the connection via JWT token
+    # Step 1: Authenticate the connection via JWT token BEFORE accepting
     user = await validate_token_password_version(token, session)
     if user is None:
-        try:
-            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        except WebSocketDisconnect:
-            pass
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
+
+    # Accept the connection now that authentication succeeded
+    await websocket.accept()
 
     # Step 2: Verify that the conversation exists
     conv_statement = select(Conversation).where(Conversation.id == conversation_id)
@@ -280,17 +277,14 @@ async def notifications_websocket(
     session: "AsyncSession" = Depends(get_session),
 ):
     """WebSocket endpoint for real-time notifications (independent from conversations)."""
-    # Accept the connection first, then authenticate
-    await websocket.accept()
-
-    # Step 1: Authenticate the connection via JWT token
+    # Step 1: Authenticate the connection via JWT token BEFORE accepting
     user = await validate_token_password_version(token, session)
     if user is None:
-        try:
-            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-        except WebSocketDisconnect:
-            pass
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
+
+    # Accept the connection now that authentication succeeded
+    await websocket.accept()
 
     # Step 2: Connect the user to the notification stream
     await notification_manager.connect(user.id, websocket)

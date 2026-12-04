@@ -565,8 +565,8 @@
     // 4. API CLIENT & WEBSOCKET CLIENT (Prontos para endpoints reais FastAPI)
     // ============================================================================
     class ApiClient {
-      constructor(baseUrl = 'http://127.0.0.1:8000') {
-        this.baseUrl = baseUrl;
+      constructor(baseUrl = '') {
+        this.baseUrl = baseUrl || (window.location.origin);
       }
 
       getHeaders() {
@@ -626,7 +626,7 @@
         if (!token || !conversationId) return;
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsHost = '127.0.0.1:8000';
+        const wsHost = window.location.host;
         const socket = new WebSocket(
           `${protocol}//${wsHost}/ws/conversations/${conversationId}?token=${token}`
         );
@@ -751,7 +751,7 @@
         if (!token) return;
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsHost = '127.0.0.1:8000';
+        const wsHost = window.location.host;
         this.notificationSocket = new WebSocket(
           `${protocol}//${wsHost}/ws/notifications?token=${token}`
         );

@@ -1,0 +1,45 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Git
+.git/
+.gitignore
+
+# Virtual environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Temp files
+tmp_test_diag*.db
+*.log
+.DS_Store
+
+# IDE / tooling
+.vscode/
+.idea/
+.kilo/
+.VSCodeCounter/
+
+# Test artifacts
+tests/
+pytest.ini
+
+# Docker build context extras
+bip-chat-redesign/
+uploads/
+EOF
