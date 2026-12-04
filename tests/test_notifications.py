@@ -7,7 +7,7 @@ from tests.conftest import unique_email, unique_username
 pytestmark = pytest.mark.asyncio
 
 
-async def _auth_header(client, base_username, base_email, password="password123"):
+async def _auth_header(client, base_username, base_email, password="Str0ng!Pass"):
     """Register a user, log in, and return (headers, user_id)."""
     email = unique_email(base_email)
     username = unique_username(base_username)
@@ -27,7 +27,7 @@ async def _auth_header(client, base_username, base_email, password="password123"
     return {"Authorization": f"Bearer {token}"}, user_id
 
 
-async def _make_friends(client, base_user1, base_user2, password="password123"):
+async def _make_friends(client, base_user1, base_user2, password="Str0ng!Pass"):
     """Create two users, send friend request from user1 to user2, and accept."""
     headers1, user1_id = await _auth_header(client, base_user1, base_user1, password)
     headers2, user2_id = await _auth_header(client, base_user2, base_user2, password)
@@ -443,7 +443,7 @@ class TestNotifications:
     # Helper para criar amigos sem aceitar (para testes de notificação)
     # ------------------------------------------------------------------
 
-    async def _make_friends_raw(self, client, base1, base2, accept=True, password="password123"):
+    async def _make_friends_raw(self, client, base1, base2, accept=True, password="Str0ng!Pass"):
         """Cria dois usuários e envia solicitação de amizade. Se accept=False, não aceita."""
         headers1, user1_id = await _auth_header(client, base1, base1, password)
         headers2, user2_id = await _auth_header(client, base2, base2, password)

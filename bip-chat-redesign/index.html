@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bip Chat — Redesign</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Plus Jakarta Sans', 'sans-serif'],
+            display: ['Nunito', 'sans-serif'],
+          },
+          colors: {
+            bip: {
+              void: '#161615',
+              surface: '#21201E',
+              elevated: '#282624',
+              card: '#2E2C29',
+              border: '#3E3B37',
+              sand: '#EAE5DE',
+              muted: '#A8A29A',
+              subtle: '#757069',
+              clay: '#C29E73',
+              moss: '#4F8A59',
+              bark: '#3A2A24',
+              amber: '#D48A3A',
+            },
+          },
+          boxShadow: {
+            soft: '0 10px 30px -10px rgba(0, 0, 0, 0.55)',
+            panel: '0 20px 50px -15px rgba(0, 0, 0, 0.72)',
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/base.css" />
+  <link rel="stylesheet" href="styles/layout.css" />
+  <link rel="stylesheet" href="styles/components.css" />
+  <link rel="stylesheet" href="styles/responsive.css" />
+</head>
+<body class="min-h-screen bg-bip-void text-bip-sand antialiased">
+  <div id="app" class="app-shell h-full flex flex-col">
+    <header class="app-header hidden lg:flex">
+      <div class="flex items-center gap-3">
+        <div class="flex h-10 w-10 items-center justify-center rounded-2xl bg-bip-elevated border border-bip-border">
+          <svg class="h-6 w-6 text-bip-clay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+            <circle cx="9.5" cy="11.5" r="1" fill="currentColor" />
+            <circle cx="14.5" cy="11.5" r="1" fill="currentColor" />
+          </svg>
+        </div>
+        <span class="font-display text-xl font-black tracking-tight text-bip-sand">Bip Chat</span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button type="button" class="icon-btn" title="Notificações">
+          <svg class="w-5 h-5 text-bip-clay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" title="Perfil">
+          <svg class="w-5 h-5 text-bip-sand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+            <circle cx="8.5" cy="7" r="4" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="app-body flex-1 min-h-0 relative overflow-hidden">
+      <!-- Header mobile -->
+      <header class="app-header lg:hidden">
+        <button type="button" id="mobileMenuToggle" class="icon-btn">
+          <svg class="w-5 h-5 text-bip-sand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+        <div class="flex items-center gap-2">
+          <div class="flex h-8 w-8 items-center justify-center rounded-full bg-bip-elevated border border-bip-border">
+            <svg class="w-4 h-4 text-bip-clay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+              <circle cx="9.5" cy="11.5" r="1" fill="currentColor" />
+              <circle cx="14.5" cy="11.5" r="1" fill="currentColor" />
+            </svg>
+          </div>
+          <span class="hidden sm:inline font-display text-sm font-black tracking-tight text-bip-sand">Bip Chat</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" class="icon-btn" title="Notificações">
+            <svg class="w-5 h-5 text-bip-clay" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div id="auth-container"></div>
+      <div id="rail-container"></div>
+      <div id="sidebar-container"></div>
+      <div id="stage-container"></div>
+
+      <div id="backdrop" class="backdrop" onclick="window.closeAllDrawers?.()"></div>
+    </div>
+  </div>
+
+  <div id="toast-container"></div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

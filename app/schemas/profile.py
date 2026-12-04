@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 
 class ProfileRead(BaseModel):
@@ -31,7 +31,13 @@ class ProfileUpdate(BaseModel):
 class PasswordChange(BaseModel):
     """Schema para alteração de senha."""
     current_password: str
-    new_password: str = Field(min_length=6, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        from app.schemas.user import _validate_password_strength
+        return _validate_password_strength(v)
 
 
 class AvatarUploadResponse(BaseModel):

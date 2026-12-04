@@ -18,7 +18,7 @@ from tests.conftest import unique_email, unique_username
 pytestmark = pytest.mark.asyncio
 
 
-async def _auth_header(client, base_username, base_email, password="password123"):
+async def _auth_header(client, base_username, base_email, password="Str0ng!Pass"):
     """Register a user, log in, and return (headers, user_id, email)."""
     email = unique_email(base_email)
     username = unique_username(base_username)
@@ -387,22 +387,22 @@ class TestProfilePassword:
         headers, _, email = await _auth_header(client, "pp1a", "pp1a")
 
         resp = await client.patch("/profile/me/password", headers=headers, json={
-            "current_password": "password123",
-            "new_password": "newpassword456",
+            "current_password": "Str0ng!Pass",
+            "new_password": "Str0ng!New1",
         })
         assert resp.status_code == 204
 
         # Verificar que a nova senha funciona para login
         resp = await client.post("/users/login", data={
             "username": email,
-            "password": "newpassword456",
+            "password": "Str0ng!New1",
         })
         assert resp.status_code == 200
 
         # Verificar que a senha antiga não funciona mais
         resp = await client.post("/users/login", data={
             "username": email,
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         assert resp.status_code == 401
 
@@ -412,7 +412,7 @@ class TestProfilePassword:
 
         resp = await client.patch("/profile/me/password", headers=headers, json={
             "current_password": "wrongpassword",
-            "new_password": "newpassword456",
+            "new_password": "Str0ng!New1",
         })
         assert resp.status_code == 400
 
@@ -421,7 +421,7 @@ class TestProfilePassword:
         headers, _, _ = await _auth_header(client, "pp3a", "pp3a")
 
         resp = await client.patch("/profile/me/password", headers=headers, json={
-            "current_password": "password123",
+            "current_password": "Str0ng!Pass",
             "new_password": "short",
         })
         assert resp.status_code == 422
@@ -431,16 +431,16 @@ class TestProfilePassword:
         headers, _, _ = await _auth_header(client, "pp4a", "pp4a")
 
         resp = await client.patch("/profile/me/password", headers=headers, json={
-            "current_password": "password123",
-            "new_password": "password123",
+            "current_password": "Str0ng!Pass",
+            "new_password": "Str0ng!Pass",
         })
         assert resp.status_code == 400
 
     async def test_change_password_without_auth(self, client):
         """Usuário não autenticado não pode alterar senha."""
         resp = await client.patch("/profile/me/password", json={
-            "current_password": "password123",
-            "new_password": "newpassword456",
+            "current_password": "Str0ng!Pass",
+            "new_password": "Str0ng!New1",
         })
         assert resp.status_code == 401
 
@@ -561,7 +561,7 @@ class TestPathTraversalSecurity:
 class TestJwtInvalidationAfterPasswordChange:
     """Testes de invalidação de JWT após alteração de senha."""
 
-    async def _register_and_login(self, client, base: str, password: str = "password123"):
+    async def _register_and_login(self, client, base: str, password: str = "Str0ng!Pass"):
         email = unique_email(base)
         username = unique_username(base)
         await client.post("/users/register", json={
@@ -587,8 +587,8 @@ class TestJwtInvalidationAfterPasswordChange:
 
         # Alterar a senha
         resp = await client.patch("/profile/me/password", headers=headers, json={
-            "current_password": "password123",
-            "new_password": "newpassword456",
+            "current_password": "Str0ng!Pass",
+            "new_password": "Str0ng!New1",
         })
         assert resp.status_code == 204
 
@@ -602,15 +602,15 @@ class TestJwtInvalidationAfterPasswordChange:
 
         # Alterar a senha com o token atual
         resp = await client.patch("/profile/me/password", headers=headers, json={
-            "current_password": "password123",
-            "new_password": "newpassword456",
+            "current_password": "Str0ng!Pass",
+            "new_password": "Str0ng!New1",
         })
         assert resp.status_code == 204
 
         # Fazer login com a nova senha -> novo token
         resp = await client.post("/users/login", data={
             "username": email,
-            "password": "newpassword456",
+            "password": "Str0ng!New1",
         })
         assert resp.status_code == 200, f"Login com nova senha falhou: {resp.text}"
         new_token = resp.json()["access_token"]
@@ -624,7 +624,7 @@ class TestJwtInvalidationAfterPasswordChange:
 class TestRefreshToken:
     """Testes de renovação de access token via refresh token."""
 
-    async def _register_and_login(self, client, base: str, password: str = "password123"):
+    async def _register_and_login(self, client, base: str, password: str = "Str0ng!Pass"):
         email = unique_email(base)
         username = unique_username(base)
         await client.post("/users/register", json={
@@ -671,8 +671,8 @@ class TestRefreshToken:
         resp = await client.patch("/profile/me/password", headers={
             "Authorization": f"Bearer {access_token}"
         }, json={
-            "current_password": "password123",
-            "new_password": "newpassword456",
+            "current_password": "Str0ng!Pass",
+            "new_password": "Str0ng!New1",
         })
         assert resp.status_code == 204
 
@@ -810,7 +810,7 @@ class TestUploadPixelLimits:
 class TestTokenTypeSeparation:
     """Testes de separação entre access e refresh tokens."""
 
-    async def _register_and_login(self, client, base: str, password: str = "password123"):
+    async def _register_and_login(self, client, base: str, password: str = "Str0ng!Pass"):
         """Registra e faz login via HTTP, retornando (access_token, refresh_token, email)."""
         email = unique_email(base)
         username = unique_username(base)
@@ -867,11 +867,11 @@ class TestTokenTypeSeparation:
             email = unique_email("wsa1")
             username = unique_username("wsa1")
             resp = await http_client.post("/users/register", json={
-                "username": username, "email": email, "password": "password123",
+                "username": username, "email": email, "password": "Str0ng!Pass",
             })
             assert resp.status_code == 201, f"Register failed: {resp.text}"
             resp = await http_client.post("/users/login", data={
-                "username": email, "password": "password123",
+                "username": email, "password": "Str0ng!Pass",
             })
             assert resp.status_code == 200, f"Login failed: {resp.text}"
             access_token = resp.json()["access_token"]
@@ -887,11 +887,11 @@ class TestTokenTypeSeparation:
             email = unique_email("wsr1")
             username = unique_username("wsr1")
             resp = await http_client.post("/users/register", json={
-                "username": username, "email": email, "password": "password123",
+                "username": username, "email": email, "password": "Str0ng!Pass",
             })
             assert resp.status_code == 201, f"Register failed: {resp.text}"
             resp = await http_client.post("/users/login", data={
-                "username": email, "password": "password123",
+                "username": email, "password": "Str0ng!Pass",
             })
             assert resp.status_code == 200, f"Login failed: {resp.text}"
             refresh_token = resp.json()["refresh_token"]
@@ -924,11 +924,11 @@ class TestTokenTypeSeparation:
             email = unique_email("wsc1")
             username = unique_username("wsc1")
             resp = await http_client.post("/users/register", json={
-                "username": username, "email": email, "password": "password123",
+                "username": username, "email": email, "password": "Str0ng!Pass",
             })
             assert resp.status_code == 201, f"Register failed: {resp.text}"
             resp = await http_client.post("/users/login", data={
-                "username": email, "password": "password123",
+                "username": email, "password": "Str0ng!Pass",
             })
             assert resp.status_code == 200, f"Login failed: {resp.text}"
             access_token = resp.json()["access_token"]
@@ -949,11 +949,11 @@ class TestTokenTypeSeparation:
             email = unique_email("wsc2")
             username = unique_username("wsc2")
             resp = await http_client.post("/users/register", json={
-                "username": username, "email": email, "password": "password123",
+                "username": username, "email": email, "password": "Str0ng!Pass",
             })
             assert resp.status_code == 201, f"Register failed: {resp.text}"
             resp = await http_client.post("/users/login", data={
-                "username": email, "password": "password123",
+                "username": email, "password": "Str0ng!Pass",
             })
             assert resp.status_code == 200, f"Login failed: {resp.text}"
             refresh_token = resp.json()["refresh_token"]

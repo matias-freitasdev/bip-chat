@@ -15,7 +15,7 @@ pytestmark = pytest.mark.asyncio
 class TestChannelWebSocket:
     """Testes de integração WebSocket para canais de texto."""
 
-    async def _register_and_login(self, base_url, base_username, base_email, password="password123"):
+    async def _register_and_login(self, base_url, base_username, base_email, password="Str0ng!Pass"):
         """Register and log in a user."""
         email = unique_email(base_email)
         username = unique_username(base_username)

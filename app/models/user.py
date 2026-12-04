@@ -23,3 +23,6 @@ class User(SQLModel, table=True):
 
     # Versionamento de senha para invalidação de JWTs
     password_version: int = Field(default=0)
+
+    # Administrador geral do Bip Chat
+    is_admin: bool = Field(default=False)

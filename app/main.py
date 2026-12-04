@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 import os
+import asyncio
 
 from app.core.exceptions import EmailAlreadyExistsError, InvalidCredentialsError, UsernameAlreadyExistsError
 from app.database.database import create_db
@@ -12,6 +13,8 @@ from app.routers.user import router as user_router
 from app.routers.conversation import router as conversation_router
 from app.routers.message import router as message_router
 from app.routers.websocket import router as websocket_router
+from app.websocket.presence import presence_manager
+from app.websocket.connection_manager import notification_manager
 from app.routers.friendship import router as friendship_router
 from app.routers.group import router as group_router
 from app.routers.notification import router as notification_router
@@ -19,6 +22,7 @@ from app.routers.group_invitation import router as group_invitation_router
 from app.routers.channel import router as channel_router
 from app.routers.category import router as category_router
 from app.routers.profile import router as profile_router
+from app.routers.admin import router as admin_router
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.friendship import Friendship
@@ -28,10 +32,37 @@ from app.models.group import Group, GroupMember
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await create_db()
+
+    async def _broadcast_presence(message: dict) -> None:
+        for uid, conns in list(notification_manager.connections.items()):
+            for ws in list(conns):
+                try:
+                    await ws.send_json(message)
+                except Exception:
+                    pass
+
+    presence_manager.set_broadcast_callback(_broadcast_presence)
+
+    # Start cleanup task
+    async def _cleanup_loop():
+        while True:
+            await asyncio.sleep(15)
+            try:
+                await presence_manager.cleanup_stale(60)
+            except Exception:
+                pass
+
+    import asyncio
+    cleanup_task = asyncio.create_task(_cleanup_loop())
+
     yield
 
+    cleanup_task.cancel()
 
-app = FastAPI(lifespan=lifespan)
+
+import os as _os
+_docs_enabled = _os.getenv("ENABLE_DOCS", "true").lower() == "true"
+app = FastAPI(lifespan=lifespan, docs_url="/docs" if _docs_enabled else None, redoc_url="/redoc" if _docs_enabled else None, openapi_url="/openapi.json" if _docs_enabled else None)
 
 app.add_middleware(
     CORSMiddleware,
@@ -40,6 +71,23 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
+
+from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import Response as StarletteResponse
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-XSS-Protection"] = "1; mode=block"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        return response
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(user_router)
 app.include_router(conversation_router)
 app.include_router(message_router)
@@ -51,9 +99,11 @@ app.include_router(group_invitation_router)
 app.include_router(channel_router)
 app.include_router(category_router)
 app.include_router(profile_router)
+app.include_router(admin_router)
 
 # Arquivos estáticos de upload (avatar e banner)
 app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
 
 
 @app.exception_handler(InvalidCredentialsError)
@@ -81,6 +131,15 @@ async def username_already_exists_handler(
     return JSONResponse(
         status_code=409,
         content={"detail": str(exc) or "Usuário já existe"},
+    )
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    import logging
+    logging.getLogger(__name__).error(f"Unhandled exception: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Erro interno do servidor"},
     )
 
 

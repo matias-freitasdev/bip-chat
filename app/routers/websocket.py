@@ -12,6 +12,8 @@ from app.repository.friendship import FriendshipRepository
 from app.services.conversation import ConversationService
 from fastapi import APIRouter
 from app.websocket.connection_manager import manager, notification_manager
+from app.websocket.presence import presence_manager, ConnectionInfo
+import uuid
 
 router = APIRouter(prefix="/ws", tags=["websocket"])
 
@@ -80,10 +82,31 @@ async def websocket_endpoint(
     # Step 5: Connect and capture session token for immediate revocation detection
     session_token = await manager.connect(conversation_id, user.id, websocket)
 
+    # Register in presence manager
+    conn_id = str(uuid.uuid4())
+    await presence_manager.register(ConnectionInfo(
+        connection_id=conn_id,
+        user_id=user.id,
+        ws_type="conversation",
+        conversation_id=conversation_id,
+        websocket=websocket,
+    ))
+
     # Handle incoming messages
     try:
         while True:
             raw_data = await websocket.receive_text()
+
+            try:
+                presence_manager.update_heartbeat(notif_conn_id)
+            except Exception:
+                pass
+
+            # Update heartbeat
+            try:
+                presence_manager.update_heartbeat(conn_id)
+            except Exception:
+                pass
 
             # Validate session token on every message: if user was kicked/removed,
             # the token will differ and the connection is terminated immediately.
@@ -244,6 +267,7 @@ async def websocket_endpoint(
         import logging
         logging.getLogger(__name__).error(f"WebSocket error: {e}")
     finally:
+        await presence_manager.unregister(conn_id)
         manager.disconnect(conversation_id, user.id, websocket)
         if conversation_id in manager.connections and not manager.connections[conversation_id]:
             del manager.connections[conversation_id]
@@ -288,6 +312,25 @@ async def notifications_websocket(
         )
     except Exception:
         pass
+
+    # Send presence snapshot
+    try:
+        await websocket.send_json({
+            "type": "presence:snapshot",
+            "data": {"online_users": presence_manager.get_online_user_ids()},
+        })
+    except Exception:
+        pass
+
+    # Register in presence manager (triggers broadcast to others)
+    notif_conn_id = str(uuid.uuid4())
+    await presence_manager.register(ConnectionInfo(
+        connection_id=notif_conn_id,
+        user_id=user.id,
+        ws_type="notification",
+        conversation_id=None,
+        websocket=websocket,
+    ))
 
     # Keep the connection alive and handle incoming messages (e.g., mark as read)
     try:
@@ -372,4 +415,5 @@ async def notifications_websocket(
         import logging
         logging.getLogger(__name__).error(f"WebSocket notification error: {e}")
     finally:
+        await presence_manager.unregister(notif_conn_id)
         notification_manager.disconnect(user.id, websocket)

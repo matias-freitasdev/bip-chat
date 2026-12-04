@@ -1,4 +1,8 @@
 import os
+os.environ.setdefault("RATE_LIMIT_LOGIN", "1000")
+os.environ.setdefault("RATE_LIMIT_REGISTER", "1000")
+os.environ.setdefault("RATE_LIMIT_REFRESH", "1000")
+os.environ.setdefault("RATE_LIMIT_INVITE", "1000")
 import sys
 import uuid
 import asyncio
@@ -175,6 +179,11 @@ async def _ws_isolate():
     manager.connections.clear()
     manager.session_tokens.clear()
     notification_manager.connections.clear()
+    try:
+        from app.utils.rate_limit import reset_all_rate_limiters
+        reset_all_rate_limiters()
+    except Exception:
+        pass
 
 
 @pytest.fixture(scope="session")

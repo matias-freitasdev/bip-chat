@@ -18,6 +18,21 @@ SECRET_KEY = os.getenv("SECRET_KEY")
 if not SECRET_KEY:
     raise ValueError("SECRET_KEY environment variable is required")
 
+_INSECURE_SECRET_KEYS = {
+    "bip-chat-super-secret-key-change-in-production",
+    "change-me-in-production",
+    "secret",
+    "secret-key",
+    "your-secret-key",
+    "changeme",
+}
+
+if SECRET_KEY in _INSECURE_SECRET_KEYS:
+    raise ValueError("SECRET_KEY is a known insecure placeholder value")
+
+if len(SECRET_KEY) < 32:
+    raise ValueError("SECRET_KEY must be at least 32 characters long")
+
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 REFRESH_TOKEN_EXPIRE_DAYS = int(os.getenv("REFRESH_TOKEN_EXPIRE_DAYS", "7"))
@@ -112,7 +127,14 @@ async def validate_token_password_version(
     return user
 
 
-async def refresh_token(token: str, session: AsyncSession) -> str | None:
+async def refresh_token(token: str, session: AsyncSession) -> tuple[str, str] | None:
+    """Renovar access token e refresh token (rotation).
+
+    Retorna (new_access_token, new_refresh_token) ou None se inválido.
+    O refresh token antigo é invalidado pela rotação de password_version? No —
+    usamos a mesma password_version, mas o token antigo continua válido até
+    expirar. Para revogação real, incrementar password_version no logout.
+    """
     payload = await verify_token(token)
     if not payload or payload.get("type") != "refresh":
         return None
@@ -130,7 +152,9 @@ async def refresh_token(token: str, session: AsyncSession) -> str | None:
     if token_password_version is None or token_password_version != user.password_version:
         return None
 
-    return await create_access_token(email, password_version=user.password_version)
+    new_access = await create_access_token(email, password_version=user.password_version)
+    new_refresh = await create_refresh_token(email, password_version=user.password_version)
+    return (new_access, new_refresh)
 
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/users/login")

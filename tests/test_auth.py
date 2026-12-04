@@ -32,7 +32,7 @@ async def _auth_header(client, base_username, base_email, password):
     return {"Authorization": f"Bearer {token}"}, user_id
 
 
-async def _make_friends(client, base_user1, base_user2, password="password123"):
+async def _make_friends(client, base_user1, base_user2, password="Str0ng!Pass"):
     """Create two users, send friend request from user1 to user2, and accept.
     Returns (headers1, user1_id, headers2, user2_id)."""
     headers1, user1_id = await _auth_header(client, base_user1, base_user1, password)
@@ -65,7 +65,7 @@ class TestAuthentication:
         resp = await client.post("/users/register", json={
             "username": username,
             "email": email,
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         assert resp.status_code == 201
         data = resp.json()
@@ -78,12 +78,12 @@ class TestAuthentication:
         await client.post("/users/register", json={
             "username": username,
             "email": email,
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         resp = await client.post("/users/register", json={
             "username": unique_username("testuser2b"),
             "email": email,
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         assert resp.status_code == 409
 
@@ -94,12 +94,12 @@ class TestAuthentication:
         await client.post("/users/register", json={
             "username": username,
             "email": email1,
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         resp = await client.post("/users/register", json={
             "username": username,
             "email": email2,
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         assert resp.status_code == 409
 
@@ -109,11 +109,11 @@ class TestAuthentication:
         await client.post("/users/register", json={
             "username": username,
             "email": email,
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         resp = await client.post("/users/login", data={
             "username": email,
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         assert resp.status_code == 200
         data = resp.json()
@@ -153,12 +153,12 @@ class TestUserSearch:
         return {"Authorization": f"Bearer {token}"}
 
     async def test_search_users_by_username(self, client):
-        headers = await self._auth_header(client, "search1", "search1", "password123")
+        headers = await self._auth_header(client, "search1", "search1", "Str0ng!Pass")
         username = unique_username("searchalice")
         await client.post("/users/register", json={
             "username": username,
             "email": unique_email("search1reg"),
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         resp = await client.get(f"/users/search?q={username}", headers=headers)
         assert resp.status_code == 200
@@ -171,11 +171,11 @@ class TestUserSearch:
             assert "email" not in u
 
     async def test_search_users_empty_query(self, client):
-        headers = await self._auth_header(client, "search2", "search2", "password123")
+        headers = await self._auth_header(client, "search2", "search2", "Str0ng!Pass")
         await client.post("/users/register", json={
             "username": unique_username("searchbob"),
             "email": unique_email("search2reg"),
-            "password": "password123",
+            "password": "Str0ng!Pass",
         })
         resp = await client.get("/users/search?q=naoexistentexyz", headers=headers)
         assert resp.status_code == 200
@@ -186,8 +186,8 @@ class TestUserSearch:
 
 class TestFriendship:
     async def test_send_friend_request(self, client):
-        headers1, user1_id = await _auth_header(client, "fsender1", "fsender1", "password123")
-        headers2, user2_id = await _auth_header(client, "frecv1", "frecv1", "password123")
+        headers1, user1_id = await _auth_header(client, "fsender1", "fsender1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "frecv1", "frecv1", "Str0ng!Pass")
 
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
         assert resp.status_code == 201
@@ -197,18 +197,18 @@ class TestFriendship:
         assert data["status"] == "pending"
 
     async def test_send_friend_request_to_self(self, client):
-        headers, user_id = await _auth_header(client, "fself1", "fself1", "password123")
+        headers, user_id = await _auth_header(client, "fself1", "fself1", "Str0ng!Pass")
         resp = await client.post("/friendships/request", headers=headers, json={"addressee_id": user_id})
         assert resp.status_code == 400
 
     async def test_send_friend_request_nonexistent_user(self, client):
-        headers, _ = await _auth_header(client, "fnone1", "fnone1", "password123")
+        headers, _ = await _auth_header(client, "fnone1", "fnone1", "Str0ng!Pass")
         resp = await client.post("/friendships/request", headers=headers, json={"addressee_id": 99999})
         assert resp.status_code == 404
 
     async def test_send_duplicate_friend_request(self, client):
-        headers1, user1_id = await _auth_header(client, "fdup1", "fdup1", "password123")
-        headers2, user2_id = await _auth_header(client, "fdup2", "fdup2", "password123")
+        headers1, user1_id = await _auth_header(client, "fdup1", "fdup1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fdup2", "fdup2", "Str0ng!Pass")
 
         # First request
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
@@ -219,8 +219,8 @@ class TestFriendship:
         assert resp.status_code == 200  # Returns existing pending
 
     async def test_send_friend_request_opposite_direction_while_pending(self, client):
-        headers1, user1_id = await _auth_header(client, "fopp1", "fopp1", "password123")
-        headers2, user2_id = await _auth_header(client, "fopp2", "fopp2", "password123")
+        headers1, user1_id = await _auth_header(client, "fopp1", "fopp1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fopp2", "fopp2", "Str0ng!Pass")
 
         # User1 sends request to user2
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
@@ -233,8 +233,8 @@ class TestFriendship:
         assert data["status"] == "accepted"
 
     async def test_accept_friend_request(self, client):
-        headers1, user1_id = await _auth_header(client, "fac1", "fac1", "password123")
-        headers2, user2_id = await _auth_header(client, "fac2", "fac2", "password123")
+        headers1, user1_id = await _auth_header(client, "fac1", "fac1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fac2", "fac2", "Str0ng!Pass")
 
         # User1 sends request
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
@@ -249,9 +249,9 @@ class TestFriendship:
 
     async def test_accept_friend_request_wrong_user(self, client):
         """Only the addressee can accept."""
-        headers1, user1_id = await _auth_header(client, "faw1", "faw1", "password123")
-        headers2, user2_id = await _auth_header(client, "faw2", "faw2", "password123")
-        headers3, _ = await _auth_header(client, "faw3", "faw3", "password123")
+        headers1, user1_id = await _auth_header(client, "faw1", "faw1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "faw2", "faw2", "Str0ng!Pass")
+        headers3, _ = await _auth_header(client, "faw3", "faw3", "Str0ng!Pass")
 
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
         assert resp.status_code == 201
@@ -262,8 +262,8 @@ class TestFriendship:
         assert resp.status_code == 403
 
     async def test_decline_friend_request(self, client):
-        headers1, user1_id = await _auth_header(client, "fdec1", "fdec1", "password123")
-        headers2, user2_id = await _auth_header(client, "fdec2", "fdec2", "password123")
+        headers1, user1_id = await _auth_header(client, "fdec1", "fdec1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fdec2", "fdec2", "Str0ng!Pass")
 
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
         assert resp.status_code == 201
@@ -274,9 +274,9 @@ class TestFriendship:
 
     async def test_decline_friend_request_wrong_user(self, client):
         """Only the addressee can decline."""
-        headers1, user1_id = await _auth_header(client, "fdw1", "fdw1", "password123")
-        headers2, user2_id = await _auth_header(client, "fdw2", "fdw2", "password123")
-        headers3, _ = await _auth_header(client, "fdw3", "fdw3", "password123")
+        headers1, user1_id = await _auth_header(client, "fdw1", "fdw1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fdw2", "fdw2", "Str0ng!Pass")
+        headers3, _ = await _auth_header(client, "fdw3", "fdw3", "Str0ng!Pass")
 
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
         assert resp.status_code == 201
@@ -286,8 +286,8 @@ class TestFriendship:
         assert resp.status_code == 403
 
     async def test_cancel_friend_request(self, client):
-        headers1, user1_id = await _auth_header(client, "fcan1", "fcan1", "password123")
-        headers2, user2_id = await _auth_header(client, "fcan2", "fcan2", "password123")
+        headers1, user1_id = await _auth_header(client, "fcan1", "fcan1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fcan2", "fcan2", "Str0ng!Pass")
 
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
         assert resp.status_code == 201
@@ -299,8 +299,8 @@ class TestFriendship:
 
     async def test_cancel_friend_request_wrong_user(self, client):
         """Only the requester can cancel."""
-        headers1, user1_id = await _auth_header(client, "fcw1", "fcw1", "password123")
-        headers2, user2_id = await _auth_header(client, "fcw2", "fcw2", "password123")
+        headers1, user1_id = await _auth_header(client, "fcw1", "fcw1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fcw2", "fcw2", "Str0ng!Pass")
 
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
         assert resp.status_code == 201
@@ -311,8 +311,8 @@ class TestFriendship:
         assert resp.status_code == 403
 
     async def test_get_requests_received(self, client):
-        headers1, user1_id = await _auth_header(client, "fgr1", "fgr1", "password123")
-        headers2, user2_id = await _auth_header(client, "fgr2", "fgr2", "password123")
+        headers1, user1_id = await _auth_header(client, "fgr1", "fgr1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fgr2", "fgr2", "Str0ng!Pass")
 
         await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
 
@@ -325,8 +325,8 @@ class TestFriendship:
         assert data[0]["status"] == "pending"
 
     async def test_get_requests_sent(self, client):
-        headers1, user1_id = await _auth_header(client, "fgs1", "fgs1", "password123")
-        headers2, user2_id = await _auth_header(client, "fgs2", "fgs2", "password123")
+        headers1, user1_id = await _auth_header(client, "fgs1", "fgs1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fgs2", "fgs2", "Str0ng!Pass")
 
         await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
 
@@ -339,8 +339,8 @@ class TestFriendship:
         assert data[0]["status"] == "pending"
 
     async def test_list_friends(self, client):
-        headers1, user1_id = await _auth_header(client, "flf1", "flf1", "password123")
-        headers2, user2_id = await _auth_header(client, "flf2", "flf2", "password123")
+        headers1, user1_id = await _auth_header(client, "flf1", "flf1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "flf2", "flf2", "Str0ng!Pass")
 
         # Make them friends
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
@@ -356,8 +356,8 @@ class TestFriendship:
         assert data[0]["status"] == "accepted"
 
     async def test_remove_friendship(self, client):
-        headers1, user1_id = await _auth_header(client, "frm1", "frm1", "password123")
-        headers2, user2_id = await _auth_header(client, "frm2", "frm2", "password123")
+        headers1, user1_id = await _auth_header(client, "frm1", "frm1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "frm2", "frm2", "Str0ng!Pass")
 
         # Make them friends
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
@@ -376,8 +376,8 @@ class TestFriendship:
         assert data["status"] == "none"
 
     async def test_friendship_status_none(self, client):
-        headers, _ = await _auth_header(client, "fsn1", "fsn1", "password123")
-        headers2, user2_id = await _auth_header(client, "fsn2", "fsn2", "password123")
+        headers, _ = await _auth_header(client, "fsn1", "fsn1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fsn2", "fsn2", "Str0ng!Pass")
 
         resp = await client.get(f"/friendships/status/{user2_id}", headers=headers)
         assert resp.status_code == 200
@@ -385,8 +385,8 @@ class TestFriendship:
         assert data["status"] == "none"
 
     async def test_friendship_status_pending_sent(self, client):
-        headers1, user1_id = await _auth_header(client, "fps1", "fps1", "password123")
-        headers2, user2_id = await _auth_header(client, "fps2", "fps2", "password123")
+        headers1, user1_id = await _auth_header(client, "fps1", "fps1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fps2", "fps2", "Str0ng!Pass")
 
         await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
 
@@ -396,8 +396,8 @@ class TestFriendship:
         assert data["status"] == "pending_sent"
 
     async def test_friendship_status_pending_received(self, client):
-        headers1, user1_id = await _auth_header(client, "fpr1", "fpr1", "password123")
-        headers2, user2_id = await _auth_header(client, "fpr2", "fpr2", "password123")
+        headers1, user1_id = await _auth_header(client, "fpr1", "fpr1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fpr2", "fpr2", "Str0ng!Pass")
 
         await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
 
@@ -407,8 +407,8 @@ class TestFriendship:
         assert data["status"] == "pending_received"
 
     async def test_friendship_status_accepted(self, client):
-        headers1, user1_id = await _auth_header(client, "fst1", "fst1", "password123")
-        headers2, user2_id = await _auth_header(client, "fst2", "fst2", "password123")
+        headers1, user1_id = await _auth_header(client, "fst1", "fst1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "fst2", "fst2", "Str0ng!Pass")
 
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
         assert resp.status_code == 201
@@ -423,13 +423,13 @@ class TestFriendship:
 
 class TestConversations:
     async def test_create_conversation(self, client):
-        headers, _ = await _auth_header(client, "convuser1", "conv1", "password123")
+        headers, _ = await _auth_header(client, "convuser1", "conv1", "Str0ng!Pass")
         # Create conversation with non-existent user
         resp = await client.post("/conversations/", headers=headers, json={"recipient_id": 9999})
         assert resp.status_code == 404
 
     async def test_create_conversation_recipient_both_provided(self, client):
-        headers, _ = await _auth_header(client, "recipboth1", "recipboth1", "password123")
+        headers, _ = await _auth_header(client, "recipboth1", "recipboth1", "Str0ng!Pass")
         resp = await client.post("/conversations/", headers=headers, json={
             "recipient_id": 9999,
             "recipient_username": "someuser",
@@ -437,19 +437,19 @@ class TestConversations:
         assert resp.status_code == 400
 
     async def test_create_conversation_recipient_neither_provided(self, client):
-        headers, _ = await _auth_header(client, "recipneither1", "recipneither1", "password123")
+        headers, _ = await _auth_header(client, "recipneither1", "recipneither1", "Str0ng!Pass")
         resp = await client.post("/conversations/", headers=headers, json={})
         assert resp.status_code == 400
 
     async def test_cannot_create_conversation_with_self(self, client):
-        headers, user_id = await _auth_header(client, "selfuser", "self", "password123")
+        headers, user_id = await _auth_header(client, "selfuser", "self", "Str0ng!Pass")
         resp = await client.post("/conversations/", headers=headers, json={"recipient_id": user_id})
         assert resp.status_code == 400
 
     async def test_cannot_create_conversation_without_friendship(self, client):
         """Cannot create private conversation with non-friend."""
-        headers1, user1_id = await _auth_header(client, "cnf1", "cnf1", "password123")
-        headers2, user2_id = await _auth_header(client, "cnf2", "cnf2", "password123")
+        headers1, user1_id = await _auth_header(client, "cnf1", "cnf1", "Str0ng!Pass")
+        headers2, user2_id = await _auth_header(client, "cnf2", "cnf2", "Str0ng!Pass")
 
         resp = await client.post("/conversations/", headers=headers1, json={"recipient_id": user2_id})
         assert resp.status_code == 403
@@ -502,7 +502,7 @@ class TestConversations:
     async def test_conversation_authorization(self, client):
         """A user who is not a participant cannot access a conversation."""
         headers1, user1_id, headers2, user2_id = await _make_friends(client, "authuser1", "authuser2")
-        headers3, user3_id = await _auth_header(client, "authuser3", "authuser3", "password123")
+        headers3, user3_id = await _auth_header(client, "authuser3", "authuser3", "Str0ng!Pass")
 
         # Create conversation between user1 and user2
         conv_id, _ = await _create_conversation(client, headers1, user2_id)
@@ -549,7 +549,7 @@ class TestMessages:
     async def test_send_message_unauthorized(self, client):
         """A non-participant cannot send a message."""
         headers1, headers2, conv_id = await self._setup_conversation(client)
-        headers3, _ = await _auth_header(client, "msgunauth", "msgunauth", "password123")
+        headers3, _ = await _auth_header(client, "msgunauth", "msgunauth", "Str0ng!Pass")
         resp = await client.post(
             f"/conversations/{conv_id}/messages",
             headers=headers3,
@@ -644,7 +644,7 @@ class TestMessages:
     async def test_list_messages_unauthorized(self, client):
         """A non-participant cannot list messages."""
         headers1, headers2, conv_id = await self._setup_conversation(client)
-        headers3, _ = await _auth_header(client, "msgauth", "msgauth", "password123")
+        headers3, _ = await _auth_header(client, "msgauth", "msgauth", "Str0ng!Pass")
         resp = await client.get(f"/conversations/{conv_id}/messages", headers=headers3)
         assert resp.status_code == 403
 
@@ -691,7 +691,7 @@ class TestFriendshipConcurrency:
 
         email = unique_email(base)
         username = unique_username(base)
-        pw_hash = hashlib.sha256(b"password123").hexdigest()
+        pw_hash = hashlib.sha256(b"Str0ng!Pass").hexdigest()
 
         user = User(
             username=username,
@@ -809,7 +809,7 @@ class TestConversationOrdering:
         )
 
         # Criar segunda conversa com outro amigo
-        headers3, user3_id = await _auth_header(client, "order1c", "order1c", "password123")
+        headers3, user3_id = await _auth_header(client, "order1c", "order1c", "Str0ng!Pass")
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user3_id})
         assert resp.status_code == 201
         friendship_id = resp.json()["id"]
@@ -853,7 +853,7 @@ class TestConversationOrdering:
         )
 
         # Criar segunda conversa
-        headers3, user3_id = await _auth_header(client, "reorder1c", "reorder1c", "password123")
+        headers3, user3_id = await _auth_header(client, "reorder1c", "reorder1c", "Str0ng!Pass")
         resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user3_id})
         assert resp.status_code == 201
         friendship_id = resp.json()["id"]
@@ -912,7 +912,7 @@ class TestConversationOrdering:
         assert data[0]["id"] == conv_id
 
         # user3 (não participante) tenta criar conversa com user1 - não é amigo, deve falhar
-        headers3, user3_id = await _auth_header(client, "isolate1c", "isolate1c", "password123")
+        headers3, user3_id = await _auth_header(client, "isolate1c", "isolate1c", "Str0ng!Pass")
         resp = await client.post("/conversations/", headers=headers3, json={"recipient_id": user1_id})
         assert resp.status_code == 403
 
@@ -927,8 +927,8 @@ class TestConversationOrdering:
         )
 
         # user3 e user4 criam sua própria conversa (precisam ser amigos primeiro)
-        headers3, user3_id = await _auth_header(client, "notlisting1c", "notlisting1c", "password123")
-        headers4, user4_id = await _auth_header(client, "notlisting1d", "notlisting1d", "password123")
+        headers3, user3_id = await _auth_header(client, "notlisting1c", "notlisting1c", "Str0ng!Pass")
+        headers4, user4_id = await _auth_header(client, "notlisting1d", "notlisting1d", "Str0ng!Pass")
         resp = await client.post("/friendships/request", headers=headers3, json={"addressee_id": user4_id})
         assert resp.status_code == 201
         fid = resp.json()["id"]

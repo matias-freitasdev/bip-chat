@@ -1,0 +1,199 @@
+Date : 2026-12-03 03:22:36
+Directory : /home/matias/Projetos/bip-chat
+Total : 138 files,  27532 codes, 2180 comments, 4312 blanks, all 34024 lines
+
+Languages
++------------------+------------+------------+------------+------------+------------+
+| language         | files      | code       | comment    | blank      | total      |
++------------------+------------+------------+------------+------------+------------+
+| Python           |         91 |     12,146 |      1,637 |      2,666 |     16,449 |
+| HTML             |          5 |      9,184 |        148 |        842 |     10,174 |
+| JavaScript       |         30 |      4,993 |        334 |        687 |      6,014 |
+| PostCSS          |          5 |      1,010 |         58 |         72 |      1,140 |
+| Ini              |          2 |        128 |          0 |         28 |        156 |
+| Markdown         |          2 |         25 |          0 |         13 |         38 |
+| YAML             |          1 |         23 |          0 |          2 |         25 |
+| pip requirements |          1 |         21 |          0 |          1 |         22 |
+| MS SQL           |          1 |          2 |          3 |          1 |          6 |
++------------------+------------+------------+------------+------------+------------+
+
+Directories
++------------------------------------------------------------------------------------------------------------+------------+------------+------------+------------+------------+
+| path                                                                                                       | files      | code       | comment    | blank      | total      |
++------------------------------------------------------------------------------------------------------------+------------+------------+------------+------------+------------+
+| .                                                                                                          |        138 |     27,532 |      2,180 |      4,312 |     34,024 |
+| . (Files)                                                                                                  |          9 |      8,977 |        160 |        862 |      9,999 |
+| alembic                                                                                                    |         19 |        884 |        245 |        213 |      1,342 |
+| alembic (Files)                                                                                            |          1 |         87 |         39 |         28 |        154 |
+| alembic/versions                                                                                           |         18 |        797 |        206 |        185 |      1,188 |
+| app                                                                                                        |         57 |      6,174 |        732 |      1,247 |      8,153 |
+| app (Files)                                                                                                |          1 |         79 |          1 |         19 |         99 |
+| app/core                                                                                                   |          3 |        116 |          8 |         41 |        165 |
+| app/database                                                                                               |          2 |         48 |          5 |         17 |         70 |
+| app/models                                                                                                 |          9 |        202 |         12 |         58 |        272 |
+| app/repository                                                                                             |          9 |        896 |         69 |        159 |      1,124 |
+| app/routers                                                                                                |         11 |      1,499 |        125 |        266 |      1,890 |
+| app/schemas                                                                                                |          9 |        314 |         20 |        146 |        480 |
+| app/services                                                                                               |          9 |      2,674 |        401 |        442 |      3,517 |
+| app/utils                                                                                                  |          2 |        238 |         47 |         64 |        349 |
+| app/websocket                                                                                              |          2 |        108 |         44 |         35 |        187 |
+| bip-chat-redesign                                                                                          |         37 |      6,470 |        394 |        792 |      7,656 |
+| bip-chat-redesign (Files)                                                                                  |          2 |        467 |         19 |         58 |        544 |
+| bip-chat-redesign/api                                                                                      |          2 |        171 |         43 |         23 |        237 |
+| bip-chat-redesign/components                                                                               |          4 |        697 |         20 |         79 |        796 |
+| bip-chat-redesign/core                                                                                     |          6 |        623 |         41 |        100 |        764 |
+| bip-chat-redesign/demo                                                                                     |          1 |        115 |          5 |          9 |        129 |
+| bip-chat-redesign/services                                                                                 |          7 |        682 |         71 |        133 |        886 |
+| bip-chat-redesign/styles                                                                                   |          5 |      1,010 |         58 |         72 |      1,140 |
+| bip-chat-redesign/tests                                                                                    |          3 |        778 |         83 |         88 |        949 |
+| bip-chat-redesign/views                                                                                    |          7 |      1,927 |         54 |        230 |      2,211 |
+| docker                                                                                                     |          1 |          2 |          3 |          1 |          6 |
+| static                                                                                                     |          1 |         24 |          0 |         13 |         37 |
+| static/sounds                                                                                              |          1 |         24 |          0 |         13 |         37 |
+| tests                                                                                                      |         14 |      5,001 |        646 |      1,184 |      6,831 |
++------------------------------------------------------------------------------------------------------------+------------+------------+------------+------------+------------+
+
+Files
++------------------------------------------------------------------------------------------------------------+------------------+------------+------------+------------+------------+
+| filename                                                                                                   | language         | code       | comment    | blank      | total      |
++------------------------------------------------------------------------------------------------------------+------------------+------------+------------+------------+------------+
+| /home/matias/Projetos/bip-chat/README.md                                                                   | Markdown         |          1 |          0 |          0 |          1 |
+| /home/matias/Projetos/bip-chat/alembic.ini                                                                 | Ini              |        124 |          0 |         27 |        151 |
+| /home/matias/Projetos/bip-chat/alembic/env.py                                                              | Python           |         87 |         39 |         28 |        154 |
+| /home/matias/Projetos/bip-chat/alembic/versions/109e8cd27e79_create_conversation_tables.py                 | Python           |         67 |         10 |         11 |         88 |
+| /home/matias/Projetos/bip-chat/alembic/versions/2a3b4c5d6e7f_add_unique_constraints.py                     | Python           |         15 |         12 |          9 |         36 |
+| /home/matias/Projetos/bip-chat/alembic/versions/3f4a5b6c7d8e_add_friendships_table.py                      | Python           |         63 |         16 |         14 |         93 |
+| /home/matias/Projetos/bip-chat/alembic/versions/4e5f6a7b8c9d_add_index_messages_conversation_created_at.py | Python           |         19 |         10 |          8 |         37 |
+| /home/matias/Projetos/bip-chat/alembic/versions/6a7b8c9d0e1f_create_groups_and_members.py                  | Python           |         59 |         11 |         11 |         81 |
+| /home/matias/Projetos/bip-chat/alembic/versions/7a8b9c0d1e2f_create_notifications_and_invitations.py       | Python           |        110 |         10 |          9 |        129 |
+| /home/matias/Projetos/bip-chat/alembic/versions/8b9c0d1e2f3a_add_profile_fields.py                         | Python           |         19 |         10 |          8 |         37 |
+| /home/matias/Projetos/bip-chat/alembic/versions/9c0d1e2f3a4b_add_password_version.py                       | Python           |         11 |         10 |          8 |         29 |
+| /home/matias/Projetos/bip-chat/alembic/versions/a1b2c3d4e5f6_add_channels_table.py                         | Python           |        129 |         23 |         18 |        170 |
+| /home/matias/Projetos/bip-chat/alembic/versions/a7b8c9d0e1f2_invite_code.py                                | Python           |         15 |         10 |          8 |         33 |
+| /home/matias/Projetos/bip-chat/alembic/versions/b2c3d4e5f6a7_reply_to_id.py                                | Python           |         21 |         10 |          8 |         39 |
+| /home/matias/Projetos/bip-chat/alembic/versions/c3d4e5f6a7b8_profile_frame_id.py                           | Python           |         11 |         10 |          8 |         29 |
+| /home/matias/Projetos/bip-chat/alembic/versions/d4e5f6a7b8c9_profile_color.py                              | Python           |         11 |         10 |          8 |         29 |
+| /home/matias/Projetos/bip-chat/alembic/versions/e5f6a7b8c9d0_channel_categories.py                         | Python           |         37 |         10 |         11 |         58 |
+| /home/matias/Projetos/bip-chat/alembic/versions/f6a7b8c9d0e1_dm_pair_key.py                                | Python           |         26 |         12 |          9 |         47 |
+| /home/matias/Projetos/bip-chat/alembic/versions/g1h2i3j4k5l6_message_deletion.py                           | Python           |         19 |          8 |          7 |         34 |
+| /home/matias/Projetos/bip-chat/alembic/versions/h2i3j4k5l6m7_group_roles.py                                | Python           |         62 |         10 |         15 |         87 |
+| /home/matias/Projetos/bip-chat/alembic/versions/i3j4k5l6m7n8_member_roles.py                               | Python           |        103 |         14 |         15 |        132 |
+| /home/matias/Projetos/bip-chat/app/core/config.py                                                          | Python           |          0 |          0 |          1 |          1 |
+| /home/matias/Projetos/bip-chat/app/core/exceptions.py                                                      | Python           |          6 |          0 |          5 |         11 |
+| /home/matias/Projetos/bip-chat/app/core/security.py                                                        | Python           |        110 |          8 |         35 |        153 |
+| /home/matias/Projetos/bip-chat/app/database/database.py                                                    | Python           |         28 |          5 |          9 |         42 |
+| /home/matias/Projetos/bip-chat/app/database/test_db.py                                                     | Python           |         20 |          0 |          8 |         28 |
+| /home/matias/Projetos/bip-chat/app/main.py                                                                 | Python           |         79 |          1 |         19 |         99 |
+| /home/matias/Projetos/bip-chat/app/models/channel.py                                                       | Python           |         30 |          0 |          9 |         39 |
+| /home/matias/Projetos/bip-chat/app/models/conversation.py                                                  | Python           |         10 |          0 |          3 |         13 |
+| /home/matias/Projetos/bip-chat/app/models/conversation_participant.py                                      | Python           |         12 |          0 |          5 |         17 |
+| /home/matias/Projetos/bip-chat/app/models/friendship.py                                                    | Python           |         16 |          0 |          5 |         21 |
+| /home/matias/Projetos/bip-chat/app/models/group.py                                                         | Python           |         41 |         10 |         17 |         68 |
+| /home/matias/Projetos/bip-chat/app/models/group_invitation.py                                              | Python           |         23 |          0 |          5 |         28 |
+| /home/matias/Projetos/bip-chat/app/models/message.py                                                       | Python           |         25 |          0 |          3 |         28 |
+| /home/matias/Projetos/bip-chat/app/models/notification.py                                                  | Python           |         27 |          0 |          5 |         32 |
+| /home/matias/Projetos/bip-chat/app/models/user.py                                                          | Python           |         18 |          2 |          6 |         26 |
+| /home/matias/Projetos/bip-chat/app/repository/channel.py                                                   | Python           |         53 |          0 |         13 |         66 |
+| /home/matias/Projetos/bip-chat/app/repository/channel_category.py                                          | Python           |         64 |          2 |         13 |         79 |
+| /home/matias/Projetos/bip-chat/app/repository/conversation.py                                              | Python           |        202 |         41 |         29 |        272 |
+| /home/matias/Projetos/bip-chat/app/repository/friendship.py                                                | Python           |         82 |          9 |         17 |        108 |
+| /home/matias/Projetos/bip-chat/app/repository/group.py                                                     | Python           |        210 |         12 |         37 |        259 |
+| /home/matias/Projetos/bip-chat/app/repository/group_invitation.py                                          | Python           |         78 |          0 |         12 |         90 |
+| /home/matias/Projetos/bip-chat/app/repository/notification.py                                              | Python           |        105 |          4 |         13 |        122 |
+| /home/matias/Projetos/bip-chat/app/repository/profile.py                                                   | Python           |         67 |          0 |         13 |         80 |
+| /home/matias/Projetos/bip-chat/app/repository/user.py                                                      | Python           |         35 |          1 |         12 |         48 |
+| /home/matias/Projetos/bip-chat/app/routers/category.py                                                     | Python           |         75 |          5 |         16 |         96 |
+| /home/matias/Projetos/bip-chat/app/routers/channel.py                                                      | Python           |         98 |          6 |         18 |        122 |
+| /home/matias/Projetos/bip-chat/app/routers/conversation.py                                                 | Python           |         74 |          4 |         13 |         91 |
+| /home/matias/Projetos/bip-chat/app/routers/friendship.py                                                   | Python           |         88 |         12 |         23 |        123 |
+| /home/matias/Projetos/bip-chat/app/routers/group.py                                                        | Python           |        395 |         43 |         67 |        505 |
+| /home/matias/Projetos/bip-chat/app/routers/group_invitation.py                                             | Python           |         83 |          4 |         14 |        101 |
+| /home/matias/Projetos/bip-chat/app/routers/message.py                                                      | Python           |         91 |          6 |         15 |        112 |
+| /home/matias/Projetos/bip-chat/app/routers/notification.py                                                 | Python           |        102 |          6 |         18 |        126 |
+| /home/matias/Projetos/bip-chat/app/routers/profile.py                                                      | Python           |        111 |         12 |         30 |        153 |
+| /home/matias/Projetos/bip-chat/app/routers/user.py                                                         | Python           |         64 |          3 |         19 |         86 |
+| /home/matias/Projetos/bip-chat/app/routers/websocket.py                                                    | Python           |        318 |         24 |         33 |        375 |
+| /home/matias/Projetos/bip-chat/app/schemas/channel.py                                                      | Python           |         44 |          6 |         21 |         71 |
+| /home/matias/Projetos/bip-chat/app/schemas/conversation.py                                                 | Python           |         26 |          0 |         11 |         37 |
+| /home/matias/Projetos/bip-chat/app/schemas/friendship.py                                                   | Python           |         19 |          0 |          8 |         27 |
+| /home/matias/Projetos/bip-chat/app/schemas/group.py                                                        | Python           |         70 |          6 |         40 |        116 |
+| /home/matias/Projetos/bip-chat/app/schemas/group_invitation.py                                             | Python           |         31 |          0 |         15 |         46 |
+| /home/matias/Projetos/bip-chat/app/schemas/message.py                                                      | Python           |         19 |          0 |          6 |         25 |
+| /home/matias/Projetos/bip-chat/app/schemas/notification.py                                                 | Python           |         42 |          0 |         16 |         58 |
+| /home/matias/Projetos/bip-chat/app/schemas/profile.py                                                      | Python           |         32 |          7 |         16 |         55 |
+| /home/matias/Projetos/bip-chat/app/schemas/user.py                                                         | Python           |         31 |          1 |         13 |         45 |
+| /home/matias/Projetos/bip-chat/app/services/channel.py                                                     | Python           |        256 |         43 |         43 |        342 |
+| /home/matias/Projetos/bip-chat/app/services/channel_category.py                                            | Python           |        160 |         20 |         32 |        212 |
+| /home/matias/Projetos/bip-chat/app/services/conversation.py                                                | Python           |        476 |         39 |         60 |        575 |
+| /home/matias/Projetos/bip-chat/app/services/friendship.py                                                  | Python           |        383 |         45 |         58 |        486 |
+| /home/matias/Projetos/bip-chat/app/services/group.py                                                       | Python           |        663 |        134 |        105 |        902 |
+| /home/matias/Projetos/bip-chat/app/services/group_invitation.py                                            | Python           |        311 |         31 |         44 |        386 |
+| /home/matias/Projetos/bip-chat/app/services/notification.py                                                | Python           |        127 |         26 |         21 |        174 |
+| /home/matias/Projetos/bip-chat/app/services/profile.py                                                     | Python           |        241 |         59 |         61 |        361 |
+| /home/matias/Projetos/bip-chat/app/services/user.py                                                        | Python           |         57 |          4 |         18 |         79 |
+| /home/matias/Projetos/bip-chat/app/utils/rate_limit.py                                                     | Python           |         27 |         10 |         11 |         48 |
+| /home/matias/Projetos/bip-chat/app/utils/upload.py                                                         | Python           |        211 |         37 |         53 |        301 |
+| /home/matias/Projetos/bip-chat/app/websocket/__init__.py                                                   | Python           |          0 |          0 |          1 |          1 |
+| /home/matias/Projetos/bip-chat/app/websocket/connection_manager.py                                         | Python           |        108 |         44 |         34 |        186 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/api/confirmedContracts.js                                 | JavaScript       |         74 |         34 |         12 |        120 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/api/integrationAdapters.js                                | JavaScript       |         97 |          9 |         11 |        117 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/components/contextSidebar.js                              | JavaScript       |        321 |          6 |         37 |        364 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/components/globalRail.js                                  | JavaScript       |         93 |          7 |         13 |        113 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/components/mainStage.js                                   | JavaScript       |        163 |          4 |         16 |        183 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/components/uiPrimitives.js                                | JavaScript       |        120 |          3 |         13 |        136 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/core/apiClient.js                                         | JavaScript       |         70 |          3 |         15 |         88 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/core/authService.js                                       | JavaScript       |        225 |         12 |         34 |        271 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/core/permissions.js                                       | JavaScript       |         27 |          4 |          9 |         40 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/core/soundManager.js                                      | JavaScript       |         34 |          4 |          7 |         45 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/core/store.js                                             | JavaScript       |         82 |         10 |          4 |         96 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/core/wsClient.js                                          | JavaScript       |        185 |          8 |         31 |        224 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/demo/demoFixture.js                                       | JavaScript       |        115 |          5 |          9 |        129 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/index.html                                                | HTML             |        116 |          1 |          6 |        123 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/main.js                                                   | JavaScript       |        351 |         18 |         52 |        421 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/services/channelService.js                                | JavaScript       |         70 |         11 |         16 |         97 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/services/conversationService.js                           | JavaScript       |        119 |         10 |         22 |        151 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/services/friendshipService.js                             | JavaScript       |        102 |         17 |         18 |        137 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/services/groupInvitationService.js                        | JavaScript       |         48 |          8 |         11 |         67 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/services/groupService.js                                  | JavaScript       |         99 |         13 |         25 |        137 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/services/notificationService.js                           | JavaScript       |         91 |          7 |         15 |        113 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/services/notificationWsService.js                         | JavaScript       |        153 |          5 |         26 |        184 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/styles/base.css                                           | PostCSS          |        278 |         17 |         26 |        321 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/styles/components.css                                     | PostCSS          |        515 |         16 |         15 |        546 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/styles/layout.css                                         | PostCSS          |         94 |          6 |         10 |        110 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/styles/responsive.css                                     | PostCSS          |         41 |          6 |          5 |         52 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/styles/tokens.css                                         | PostCSS          |         82 |         13 |         16 |        111 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/tests/auth-test.html                                      | HTML             |        351 |          1 |         27 |        379 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/tests/auth-test.js                                        | JavaScript       |        134 |         13 |         20 |        167 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/tests/bloco5-test.js                                      | JavaScript       |        293 |         69 |         41 |        403 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/views/authView.js                                         | JavaScript       |        227 |         15 |         33 |        275 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/views/conversationView.js                                 | JavaScript       |        254 |         11 |         37 |        302 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/views/friendshipView.js                                   | JavaScript       |        359 |          8 |         38 |        405 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/views/groupInvitationView.js                              | JavaScript       |        177 |          2 |         26 |        205 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/views/groupView.js                                        | JavaScript       |        575 |          4 |         55 |        634 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/views/notificationView.js                                 | JavaScript       |        185 |          5 |         18 |        208 |
+| /home/matias/Projetos/bip-chat/bip-chat-redesign/views/settingsView.js                                     | JavaScript       |        150 |          9 |         23 |        182 |
+| /home/matias/Projetos/bip-chat/docker-compose.yml                                                          | YAML             |         23 |          0 |          2 |         25 |
+| /home/matias/Projetos/bip-chat/docker/init-db.sql                                                          | MS SQL           |          2 |          3 |          1 |          6 |
+| /home/matias/Projetos/bip-chat/indicador.html                                                              | HTML             |        121 |         17 |         11 |        149 |
+| /home/matias/Projetos/bip-chat/pytest.ini                                                                  | Ini              |          4 |          0 |          1 |          5 |
+| /home/matias/Projetos/bip-chat/requirements.txt                                                            | pip requirements |         21 |          0 |          1 |         22 |
+| /home/matias/Projetos/bip-chat/serve_frontend.py                                                           | Python           |         87 |         14 |         22 |        123 |
+| /home/matias/Projetos/bip-chat/static/sounds/README.md                                                     | Markdown         |         24 |          0 |         13 |         37 |
+| /home/matias/Projetos/bip-chat/template.html                                                               | HTML             |      2,066 |         67 |        174 |      2,307 |
+| /home/matias/Projetos/bip-chat/tests/conftest.py                                                           | Python           |        216 |         32 |         57 |        305 |
+| /home/matias/Projetos/bip-chat/tests/test_auth.py                                                          | Python           |        705 |         88 |        174 |        967 |
+| /home/matias/Projetos/bip-chat/tests/test_channel.py                                                       | Python           |        174 |          0 |         46 |        220 |
+| /home/matias/Projetos/bip-chat/tests/test_channel_migration.py                                             | Python           |        288 |         34 |         62 |        384 |
+| /home/matias/Projetos/bip-chat/tests/test_channel_router.py                                                | Python           |        381 |         48 |         92 |        521 |
+| /home/matias/Projetos/bip-chat/tests/test_channel_service.py                                               | Python           |        310 |         11 |         63 |        384 |
+| /home/matias/Projetos/bip-chat/tests/test_channel_websocket.py                                             | Python           |        303 |         49 |         74 |        426 |
+| /home/matias/Projetos/bip-chat/tests/test_dm_deduplication.py                                              | Python           |         58 |          8 |         18 |         84 |
+| /home/matias/Projetos/bip-chat/tests/test_group_invitations.py                                             | Python           |        224 |         32 |         68 |        324 |
+| /home/matias/Projetos/bip-chat/tests/test_group_roles.py                                                   | Python           |        445 |         75 |        131 |        651 |
+| /home/matias/Projetos/bip-chat/tests/test_groups.py                                                        | Python           |        534 |         98 |        105 |        737 |
+| /home/matias/Projetos/bip-chat/tests/test_notifications.py                                                 | Python           |        339 |         44 |         74 |        457 |
+| /home/matias/Projetos/bip-chat/tests/test_profile.py                                                       | Python           |        723 |         99 |        160 |        982 |
+| /home/matias/Projetos/bip-chat/tests/test_websocket.py                                                     | Python           |        301 |         28 |         60 |        389 |
+| /home/matias/Projetos/bip-chat/veja.html                                                                   | HTML             |      6,530 |         62 |        624 |      7,216 |
+| Total                                                                                                      |                  |     27,532 |      2,180 |      4,312 |     34,024 |
++------------------------------------------------------------------------------------------------------------+------------------+------------+------------+------------+------------+

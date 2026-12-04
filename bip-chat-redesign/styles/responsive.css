@@ -1,0 +1,51 @@
+/* Bip Chat — Responsive CSS */
+/* Adaptações para desktop e dispositivos menores */
+
+/* Desktop: layout de três áreas visível */
+@media (min-width: 1024px) {
+  .global-rail {
+    position: static;
+    transform: none;
+  }
+  .context-sidebar {
+    position: static;
+    transform: none;
+  }
+  .backdrop {
+    display: none;
+  }
+}
+
+/* Tablet: sidebar pode ser ocultada */
+@media (max-width: 1023px) {
+  .context-sidebar {
+    width: 280px;
+  }
+}
+
+/* Mobile: apenas rail + palco, sidebar em drawer */
+@media (max-width: 640px) {
+  .global-rail {
+    width: 56px;
+  }
+  .nav-item span {
+    display: none;
+  }
+  .context-sidebar {
+    width: 260px;
+  }
+  .main-stage-content {
+    padding: 1rem;
+  }
+}
+
+/* Pequenos dispositivos: esconder rótulos da rail */
+@media (max-width: 480px) {
+  .global-rail {
+    width: 48px;
+  }
+  .nav-item-icon {
+    width: 16px;
+    height: 16px;
+  }
+}

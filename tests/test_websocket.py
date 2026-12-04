@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -38,8 +39,8 @@ class TestWebSocket:
 
     async def _setup_two_users(self, base_url):
         """Register two users, make them friends, create a conversation between them."""
-        token1, user1_id = await self._register_and_login(base_url, "wsuser_a", "wsa", "password123")
-        token2, user2_id = await self._register_and_login(base_url, "wsuser_b", "wsb", "password123")
+        token1, user1_id = await self._register_and_login(base_url, "wsuser_a", "wsa", "Str0ng!Pass")
+        token2, user2_id = await self._register_and_login(base_url, "wsuser_b", "wsb", "Str0ng!Pass")
 
         # Make them friends
         async with httpx.AsyncClient(base_url=base_url) as http_client:
@@ -147,7 +148,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
         # Register a third user who is NOT a participant
-        token3, user3_id = await self._register_and_login(base_url, "wsuser_c", "wsc", "password123")
+        token3, user3_id = await self._register_and_login(base_url, "wsuser_c", "wsc", "Str0ng!Pass")
 
         uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token3}"
         try:
@@ -307,7 +308,7 @@ class TestNotificationWebSocket:
     async def test_notification_websocket_valid_connection_and_unread_count(self, ws_server_port):
         port = ws_server_port
         base_url = f"http://127.0.0.1:{port}"
-        token, user_id = await self._register_and_login(base_url, "nws1a", "nws1a", "password123")
+        token, user_id = await self._register_and_login(base_url, "nws1a", "nws1a", "Str0ng!Pass")
 
         uri = f"ws://127.0.0.1:{port}/ws/notifications?token={token}"
         async with websockets.connect(uri) as ws:
@@ -316,11 +317,17 @@ class TestNotificationWebSocket:
             data = json.loads(response)
             assert data["type"] == "unread_count"
             assert data["data"]["count"] == 0
+            # Consume remaining messages (snapshot, presence:update)
+            for _ in range(5):
+                try:
+                    await asyncio.wait_for(ws.recv(), timeout=0.5)
+                except Exception:
+                    break
 
     async def test_notification_websocket_mark_as_read_updates_count(self, ws_server_port):
         port = ws_server_port
         base_url = f"http://127.0.0.1:{port}"
-        token1, user1_id = await self._register_and_login(base_url, "nws2a", "nws2a", "password123")
+        token1, user1_id = await self._register_and_login(base_url, "nws2a", "nws2a", "Str0ng!Pass")
 
         # Criar uma notificação para user1 (próprio usuário) via REST
         async with httpx.AsyncClient(base_url=base_url) as http_client:
@@ -343,20 +350,34 @@ class TestNotificationWebSocket:
             data = json.loads(response)
             assert data["type"] == "unread_count"
             assert data["data"]["count"] == 1
+            # Consume remaining messages (snapshot, presence:update)
+            for _ in range(5):
+                try:
+                    await asyncio.wait_for(ws.recv(), timeout=0.5)
+                except Exception:
+                    break
 
             # Marcar como lida via WebSocket
             await ws.send(json.dumps({"type": "mark_as_read", "notification_id": notif_id}))
 
             # Deve receber unread_count atualizado (0)
-            response = await ws.recv()
-            data = json.loads(response)
-            assert data["type"] == "unread_count"
-            assert data["data"]["count"] == 0
+            for _ in range(10):
+                response = await asyncio.wait_for(ws.recv(), timeout=2)
+                data = json.loads(response)
+                if data.get("type") == "unread_count":
+                    assert data["data"]["count"] == 0
+                    break
+            # Consume remaining messages (snapshot, presence:update)
+            for _ in range(5):
+                try:
+                    await asyncio.wait_for(ws.recv(), timeout=0.5)
+                except Exception:
+                    break
 
     async def test_notification_websocket_mark_all_as_read(self, ws_server_port):
         port = ws_server_port
         base_url = f"http://127.0.0.1:{port}"
-        token1, user1_id = await self._register_and_login(base_url, "nws3a", "nws3a", "password123")
+        token1, user1_id = await self._register_and_login(base_url, "nws3a", "nws3a", "Str0ng!Pass")
 
         # Criar duas notificações para user1 (próprio usuário)
         async with httpx.AsyncClient(base_url=base_url) as http_client:
@@ -383,6 +404,9 @@ class TestNotificationWebSocket:
             await ws.send(json.dumps({"type": "mark_all_as_read"}))
 
             # Deve receber unread_count atualizado (0)
-            response = await ws.recv()
-            data = json.loads(response)
-            assert data["data"]["count"] == 0
+            for _ in range(10):
+                response = await asyncio.wait_for(ws.recv(), timeout=2)
+                data = json.loads(response)
+                if data.get("type") == "unread_count":
+                    assert data["data"]["count"] == 0
+                    break

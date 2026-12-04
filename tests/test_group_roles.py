@@ -5,7 +5,7 @@ from httpx import AsyncClient
 pytestmark = pytest.mark.asyncio
 
 
-async def _auth_header(client, base_username, base_email, password="password123"):
+async def _auth_header(client, base_username, base_email, password="Str0ng!Pass"):
     email = f"{base_email}_{uuid.uuid4().hex[:8]}@test.com"
     username = f"{base_username}_{uuid.uuid4().hex[:8]}"
     resp = await client.post("/users/register", json={
@@ -24,7 +24,7 @@ async def _auth_header(client, base_username, base_email, password="password123"
     return {"Authorization": f"Bearer {token}"}, user_id
 
 
-async def _make_friends(client, base_user1, base_user2, password="password123"):
+async def _make_friends(client, base_user1, base_user2, password="Str0ng!Pass"):
     headers1, user1_id = await _auth_header(client, base_user1, base_user1, password)
     headers2, user2_id = await _auth_header(client, base_user2, base_user2, password)
     resp = await client.post("/friendships/request", headers=headers1, json={"addressee_id": user2_id})
