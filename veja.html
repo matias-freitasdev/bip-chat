@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <html lang="pt-BR" class="dark">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Bip Chat — Conversas sem ruído</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234F46E5'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='20' text-anchor='middle' fill='white'%3EB%3C/text%3E%3C/svg%3E" />
+  <link rel="icon"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234F46E5'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='20' text-anchor='middle' fill='white'%3EB%3C/text%3E%3C/svg%3E" />
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,54 +45,74 @@
     * {
       box-sizing: border-box;
     }
+
     body {
       background-color: #181715;
       color: #F3EFEA;
       font-family: 'Inter', sans-serif;
       overflow: hidden;
     }
+
     /* Custom subtle scrollbars */
     ::-webkit-scrollbar {
       width: 6px;
       height: 6px;
     }
+
     ::-webkit-scrollbar-track {
       background: transparent;
     }
+
     ::-webkit-scrollbar-thumb {
       background: #33302B;
       border-radius: 9999px;
     }
+
     ::-webkit-scrollbar-thumb:hover {
       background: #4A453E;
     }
+
     @keyframes fadeSlideUp {
       from {
         opacity: 0;
         transform: translateY(8px);
       }
+
       to {
         opacity: 1;
         transform: translateY(0);
       }
     }
+
     .animate-msg {
       animation: fadeSlideUp 0.18s ease-out forwards;
     }
+
     @keyframes pulseSoft {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.45; }
+
+      0%,
+      100% {
+        opacity: 1;
+      }
+
+      50% {
+        opacity: 0.45;
+      }
     }
+
     .animate-pulse-soft {
       animation: pulseSoft 2s infinite ease-in-out;
     }
 
     /* Indicador de digitação - animações do jacarezinho */
     @keyframes bipMiniDotJump {
-      0%, 100% {
+
+      0%,
+      100% {
         transform: translateY(0px);
         opacity: 0.55;
       }
+
       40% {
         transform: translateY(-6px);
         opacity: 1;
@@ -98,12 +120,16 @@
     }
 
     @keyframes bipMiniGatorNudge {
-      0%, 100% {
+
+      0%,
+      100% {
         transform: translateY(0px) rotate(0deg);
       }
+
       30% {
         transform: translateY(-1.8px) rotate(-2deg);
       }
+
       65% {
         transform: translateY(0.8px) rotate(1deg);
       }
@@ -127,18 +153,25 @@
     }
   </style>
 </head>
+
 <body class="bg-bip-bg text-bip-text antialiased selection:bg-bip-sand selection:text-bip-bg">
 
   <!-- Toast Container -->
-  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+  <div id="toast-container"
+    class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
 
   <!-- Modal Container -->
-  <div id="modal-backdrop" class="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs hidden items-center justify-center p-4 transition-opacity">
-    <div id="modal-content" class="bg-bip-panel border border-bip-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transform transition-all"></div>
+  <div id="modal-backdrop"
+    class="fixed inset-0 z-40 bg-black/70 backdrop-blur-xs hidden items-center justify-center p-4 transition-opacity">
+    <div id="modal-content"
+      class="bg-bip-panel border border-bip-border rounded-2xl shadow-2xl w-full max-w-md overflow-hidden transform transition-all">
+    </div>
   </div>
 
   <!-- Context Menu Container -->
-  <div id="context-menu" class="fixed z-50 hidden bg-bip-elevated border border-bip-border rounded-xl shadow-xl py-1.5 min-w-[180px] text-sm"></div>
+  <div id="context-menu"
+    class="fixed z-50 hidden bg-bip-elevated border border-bip-border rounded-xl shadow-xl py-1.5 min-w-[180px] text-sm">
+  </div>
 
   <!-- App Root -->
   <div id="app" class="h-screen w-screen overflow-hidden flex flex-col"></div>
@@ -354,8 +387,18 @@
       }
 
       setState(updater) {
-        const partial = typeof updater === 'function' ? updater(this.state) : updater;
+        const partial = typeof updater === 'function'
+          ? updater(this.state)
+          : updater;
+
+        const changed = Object.entries(partial).some(
+          ([key, value]) => !Object.is(this.state[key], value)
+        );
+
+        if (!changed) return;
+
         this.state = { ...this.state, ...partial };
+
         this.persist();
         this.notify();
       }
@@ -613,6 +656,7 @@
         };
 
         socket.onmessage = (event) => {
+          console.log('[WS RECEBIDO]', event.data);
           try {
             const data = JSON.parse(event.data);
             if (data.type === 'message' && data.data) {
@@ -626,7 +670,7 @@
                   m.sender_id === currentUserId
                     ? 'Você'
                     : m.sender_name
-                      || (sender ? sender.displayName || sender.username : 'Usuário'),
+                    || (sender ? sender.displayName || sender.username : 'Usuário'),
                 senderAvatar: m.sender_avatar_url
                   || (sender ? sender.avatarUrl : null),
                 senderFrameId: sender ? sender.frameId : (m.sender_frame_id ?? null),
@@ -716,7 +760,7 @@
               const ok = await AuthService.refreshSession();
               if (!ok) return;
             }
-          } catch (e) {}
+          } catch (e) { }
           this.connectConversation(conversationId);
         }, delay);
         this._reconnectTimers.set(conversationId, t);
@@ -732,7 +776,7 @@
             if (typeof AuthService !== 'undefined' && AuthService.loadDashboardData) {
               await AuthService.loadDashboardData();
             }
-            const activeConv = store.state.activeConversationId;
+            const activeConv = store.state.selectedConversationId;
             if (activeConv && typeof Actions !== 'undefined' && typeof Actions.loadMessages === 'function') {
               await Actions.loadMessages(activeConv);
             }
@@ -807,6 +851,8 @@
         }
 
         this.notificationSocket.onmessage = (event) => {
+          console.log('[NOTIFICATION WS] RECEBIDO:', event.data);
+
           try {
             const data = JSON.parse(event.data);
             if (data.type === 'unread_count' && data.data) {
@@ -827,21 +873,33 @@
           }
         };
 
-        this.notificationSocket.onclose = () => {
+        this.notificationSocket.onclose = (event) => {
+          console.error('[NOTIFICATION WS] FECHADO:', {
+            code: event.code,
+            reason: event.reason,
+            wasClean: event.wasClean
+          });
+
           this.notificationSocket = null;
+
           if (this._intentionalClose) return;
+
           this.scheduleNotificationReconnect();
           this.startSafetyPolling();
         };
 
         this.notificationSocket.onerror = (e) => {
-          console.error('[WS notification error]', e);
+          console.error('[NOTIFICATION WS] ERRO:', event);
         };
+
         this.notificationSocket.onopen = () => {
+          console.log('[NOTIFICATION WS] CONECTADO');
+
           this._reconnectAttempts = 0;
           this.clearNotificationReconnectTimer();
           this.maybeStopPolling();
-          this.syncNow && this.syncNow();
+
+          if (this.syncNow) this.syncNow();
         };
       }
 
@@ -857,7 +915,7 @@
               const ok = await AuthService.refreshSession();
               if (!ok) return;
             }
-          } catch (e) {}
+          } catch (e) { }
           this.connectNotifications();
         }, delay);
       }
@@ -870,7 +928,7 @@
         this._intentionalClose = true;
         this.clearNotificationReconnectTimer();
         if (this.notificationSocket) {
-          try { this.notificationSocket.close(); } catch (e) {}
+          try { this.notificationSocket.close(); } catch (e) { }
           this.notificationSocket = null;
         }
       }
@@ -882,6 +940,10 @@
       }
 
       handleIncomingMessage(conversationId, message) {
+        console.log('[HANDLE MESSAGE]', {
+          conversationId,
+          message
+        });
         // Prevenção de mensagens duplicadas
         if (this.processedIds.has(message.id)) return;
         this.processedIds.add(message.id);
@@ -1403,6 +1465,7 @@
     // 6. AUTH SERVICE
     // ============================================================================
     class AuthService {
+      static dashboardPromise = null;
       static refreshPromise = null;
 
       static async login(email, password) {
@@ -1557,6 +1620,20 @@
       }
 
       static async loadDashboardData() {
+        if (this.dashboardPromise) {
+          return this.dashboardPromise;
+        }
+
+        this.dashboardPromise = this._loadDashboardData();
+
+        try {
+          return await this.dashboardPromise;
+        } finally {
+          this.dashboardPromise = null;
+        }
+      }
+
+      static async _loadDashboardData() {
         const currentUserId = store.state.session?.user?.id;
         if (!currentUserId) return;
 
@@ -1616,22 +1693,22 @@
           const formatted = conversations
             .filter(c => !c.group_id)
             .map(c => {
-            const otherUser = c.other_user_id ? getUserInfo(c.other_user_id) : null;
-            return {
-              id: c.id,
-              participant: otherUser || {
-                id: c.other_user_id || 'unknown',
-                username: c.other_username || 'desconhecido',
-                displayName: c.other_username || 'Desconhecido',
-                status: 'offline',
-                bio: '',
-                avatarColor: '#6E6960'
-              },
-              unreadCount: 0,
-              lastActivity: c.last_message_created_at || c.created_at,
-              messages: []
-            };
-          });
+              const otherUser = c.other_user_id ? getUserInfo(c.other_user_id) : null;
+              return {
+                id: c.id,
+                participant: otherUser || {
+                  id: c.other_user_id || 'unknown',
+                  username: c.other_username || 'desconhecido',
+                  displayName: c.other_username || 'Desconhecido',
+                  status: 'offline',
+                  bio: '',
+                  avatarColor: '#6E6960'
+                },
+                unreadCount: 0,
+                lastActivity: c.last_message_created_at || c.created_at,
+                messages: []
+              };
+            });
           store.setState({ conversations: formatted });
           // Conectar WebSocket para todas as conversas para receber mensagens em tempo real
           // mesmo quando a conversa não está selecionada (contador de não lidas)
@@ -2078,51 +2155,51 @@
         let membersHtml = '';
         try {
           if (!group.members || group.members.length === 0) {
-          membersHtml = '<p class="text-xs text-bip-muted py-3 text-center">Nenhum membro encontrado.</p>';
-        } else {
-          membersHtml = '<div class="space-y-2">';
-          membersHtml += group.members.map(m => {
-          const roleBadge = {
-            OWNER: 'bg-bip-sand/20 text-bip-sand border-bip-sand/30',
-            ADMIN: 'bg-bip-emerald/15 text-bip-emerald border-bip-emerald/30',
-            MEMBER: 'bg-bip-bg text-bip-muted border-bip-border'
-          }[m.role];
-          const canEditThisMember = isOwner && m.id !== group.owner_id;
-          const canKickThisMember = (isOwner && m.id !== group.owner_id) || (group.myRole === 'ADMIN' && m.role === 'MEMBER');
-          let html = '<div class="flex items-center justify-between p-2.5 rounded-xl bg-bip-elevated border border-bip-border">';
-          html += '<div class="flex items-center gap-2.5 min-w-0">';
-          html += Components.avatarWithFrame(m, 'sm');
-          html += '<div class="truncate">';
-          html += '<div class="text-xs font-semibold text-bip-text truncate">' + ToastManager.escape(m.displayName) + '</div>';
-          html += '<div class="text-[11px] text-bip-muted truncate">@' + ToastManager.escape(m.username) + '</div>';
-          html += '</div>';
-          html += '</div>';
-          html += '<div class="flex items-center gap-1 shrink-0">';
-          if (canEditThisMember) {
-            html += '<select onchange="event.stopPropagation(); Actions.changeMemberRole(\'' + group.id + '\', \'' + m.id + '\', this.value)" class="px-2 py-0.5 rounded-lg bg-bip-bg border border-bip-border text-[10px] text-bip-text focus:outline-none">';
-            html += '<option value="ADMIN" ' + (m.role === 'ADMIN' ? 'selected' : '') + '>ADMIN</option>';
-            html += '<option value="MEMBER" ' + (m.role === 'MEMBER' ? 'selected' : '') + '>MEMBER</option>';
-            html += '</select>';
+            membersHtml = '<p class="text-xs text-bip-muted py-3 text-center">Nenhum membro encontrado.</p>';
           } else {
-            html += '<span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ' + roleBadge + '">' + m.role + '</span>';
-          }
-          if (canManage && (group.roles || []).length > 0) {
-            html += '<div class="flex items-center gap-1 flex-wrap max-w-[160px]">';
-            html += (m.roles || []).map(r => '<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold border" style="background-color: ' + r.color + '20; color: ' + r.color + '; border-color: ' + r.color + '40">' + ToastManager.escape(r.name) + '<button onclick="event.stopPropagation(); Actions.removeRoleFromMember(\'' + group.id + '\', \'' + m.id + '\', \'' + r.id + '\')" class="hover:opacity-70 ml-0.5">×</button></span>').join('');
-            html += '<select onchange="event.stopPropagation(); if(this.value){ Actions.addRoleToMember(\'' + group.id + '\', \'' + m.id + '\', this.value); this.value=\'\'; }" class="px-1 py-0.5 rounded bg-bip-bg border border-bip-border text-[9px] text-bip-muted focus:outline-none max-w-[60px]">';
-            html += '<option value="">+</option>';
-            html += (group.roles || []).filter(r => !(m.roles || []).some(mr => mr.id === r.id)).map(r => '<option value="' + r.id + '">' + ToastManager.escape(r.name) + '</option>').join('');
-            html += '</select>';
-            html += '</div>';
-          }
-          if (canKickThisMember) {
-            html += '<button onclick="event.stopPropagation(); Actions.removeMemberFromGroup(\'' + group.id + '\', \'' + m.id + '\')" class="p-1 rounded text-bip-muted hover:text-bip-danger hover:bg-bip-bg transition" title="Remover">' + Assets.icon('trash', 'w-3.5 h-3.5') + '</button>';
-          }
-          html += '</div>';
-          html += '</div>';
-          return html;
-        }).join('');
-          membersHtml += '</div>';
+            membersHtml = '<div class="space-y-2">';
+            membersHtml += group.members.map(m => {
+              const roleBadge = {
+                OWNER: 'bg-bip-sand/20 text-bip-sand border-bip-sand/30',
+                ADMIN: 'bg-bip-emerald/15 text-bip-emerald border-bip-emerald/30',
+                MEMBER: 'bg-bip-bg text-bip-muted border-bip-border'
+              }[m.role];
+              const canEditThisMember = isOwner && m.id !== group.owner_id;
+              const canKickThisMember = (isOwner && m.id !== group.owner_id) || (group.myRole === 'ADMIN' && m.role === 'MEMBER');
+              let html = '<div class="flex items-center justify-between p-2.5 rounded-xl bg-bip-elevated border border-bip-border">';
+              html += '<div class="flex items-center gap-2.5 min-w-0">';
+              html += Components.avatarWithFrame(m, 'sm');
+              html += '<div class="truncate">';
+              html += '<div class="text-xs font-semibold text-bip-text truncate">' + ToastManager.escape(m.displayName) + '</div>';
+              html += '<div class="text-[11px] text-bip-muted truncate">@' + ToastManager.escape(m.username) + '</div>';
+              html += '</div>';
+              html += '</div>';
+              html += '<div class="flex items-center gap-1 shrink-0">';
+              if (canEditThisMember) {
+                html += '<select onchange="event.stopPropagation(); Actions.changeMemberRole(\'' + group.id + '\', \'' + m.id + '\', this.value)" class="px-2 py-0.5 rounded-lg bg-bip-bg border border-bip-border text-[10px] text-bip-text focus:outline-none">';
+                html += '<option value="ADMIN" ' + (m.role === 'ADMIN' ? 'selected' : '') + '>ADMIN</option>';
+                html += '<option value="MEMBER" ' + (m.role === 'MEMBER' ? 'selected' : '') + '>MEMBER</option>';
+                html += '</select>';
+              } else {
+                html += '<span class="px-2 py-0.5 rounded-md border text-[10px] font-semibold ' + roleBadge + '">' + m.role + '</span>';
+              }
+              if (canManage && (group.roles || []).length > 0) {
+                html += '<div class="flex items-center gap-1 flex-wrap max-w-[160px]">';
+                html += (m.roles || []).map(r => '<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-semibold border" style="background-color: ' + r.color + '20; color: ' + r.color + '; border-color: ' + r.color + '40">' + ToastManager.escape(r.name) + '<button onclick="event.stopPropagation(); Actions.removeRoleFromMember(\'' + group.id + '\', \'' + m.id + '\', \'' + r.id + '\')" class="hover:opacity-70 ml-0.5">×</button></span>').join('');
+                html += '<select onchange="event.stopPropagation(); if(this.value){ Actions.addRoleToMember(\'' + group.id + '\', \'' + m.id + '\', this.value); this.value=\'\'; }" class="px-1 py-0.5 rounded bg-bip-bg border border-bip-border text-[9px] text-bip-muted focus:outline-none max-w-[60px]">';
+                html += '<option value="">+</option>';
+                html += (group.roles || []).filter(r => !(m.roles || []).some(mr => mr.id === r.id)).map(r => '<option value="' + r.id + '">' + ToastManager.escape(r.name) + '</option>').join('');
+                html += '</select>';
+                html += '</div>';
+              }
+              if (canKickThisMember) {
+                html += '<button onclick="event.stopPropagation(); Actions.removeMemberFromGroup(\'' + group.id + '\', \'' + m.id + '\')" class="p-1 rounded text-bip-muted hover:text-bip-danger hover:bg-bip-bg transition" title="Remover">' + Assets.icon('trash', 'w-3.5 h-3.5') + '</button>';
+              }
+              html += '</div>';
+              html += '</div>';
+              return html;
+            }).join('');
+            membersHtml += '</div>';
           }
         } catch (err) {
           console.error('[openManageGroupModal] membersHtml', err);
@@ -2460,21 +2537,23 @@
             AuthService.getFriendshipStatus(userId)
           ]);
           if (store.state.profileView === userId) {
-            store.setState({ profileViewData: {
-              id: profile.id,
-              username: profile.username,
-              displayName: profile.displayName || profile.username,
-              status: 'offline',
-              bio: profile.bio || '',
-              avatarColor: '#D2B48C',
-              avatarUrl: profile.avatarUrl || null,
-              bannerUrl: profile.bannerUrl || null,
-              bannerIsVideo: profile.bannerUrl ? ['mp4', 'webm'].includes(profile.bannerUrl.split('.').pop().toLowerCase()) : null,
-              customStatus: profile.customStatus || '',
-              frameId: profile.frameId || null,
-              profileColor: profile.profileColor || null,
-              friendshipId: friendship.friendship_id || null
-            } });
+            store.setState({
+              profileViewData: {
+                id: profile.id,
+                username: profile.username,
+                displayName: profile.displayName || profile.username,
+                status: 'offline',
+                bio: profile.bio || '',
+                avatarColor: '#D2B48C',
+                avatarUrl: profile.avatarUrl || null,
+                bannerUrl: profile.bannerUrl || null,
+                bannerIsVideo: profile.bannerUrl ? ['mp4', 'webm'].includes(profile.bannerUrl.split('.').pop().toLowerCase()) : null,
+                customStatus: profile.customStatus || '',
+                frameId: profile.frameId || null,
+                profileColor: profile.profileColor || null,
+                friendshipId: friendship.friendship_id || null
+              }
+            });
             // Atualizar usersLookup para refletir os dados mais recentes do usuário
             const usersLookup = { ...store.state.usersLookup };
             usersLookup[userId] = {
@@ -4127,8 +4206,8 @@
 
             const data = await response.json();
             const target = store.state.searchResults.find(u => u.id === userId) ||
-                           store.state.usersLookup[userId] ||
-                           { id: userId, username: 'desconhecido', displayName: 'Usuário' };
+              store.state.usersLookup[userId] ||
+              { id: userId, username: 'desconhecido', displayName: 'Usuário' };
 
             store.setState({
               friendRequests: {
@@ -5226,14 +5305,14 @@
           frameSvg = `
             <svg width="${frameSize}" height="${frameSize}" viewBox="0 0 ${frameSize} ${frameSize}"
                  class="absolute inset-0 z-20 pointer-events-none" overflow="visible">
-              <path d="M ${radius*0.25} ${radius*0.15} L ${radius*0.35} ${radius*0.35} L ${radius*0.45} ${radius*0.15}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
-              <path d="M ${radius*0.55} ${radius*0.1} L ${radius*0.65} ${radius*0.3} L ${radius*0.75} ${radius*0.1}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
-              <path d="M ${radius*0.85} ${radius*0.2} L ${radius*0.95} ${radius*0.4} L ${radius*1.0} ${radius*0.2}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
-              <path d="M ${radius*0.95} ${radius*0.6} L ${radius*1.0} ${radius*0.8} L ${radius*0.95} ${radius*1.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
-              <path d="M ${radius*0.75} ${radius*0.9} L ${radius*0.65} ${radius*1.1} L ${radius*0.55} ${radius*0.9}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
-              <path d="M ${radius*0.45} ${radius*1.0} L ${radius*0.35} ${radius*1.2} L ${radius*0.25} ${radius*1.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
-              <path d="M ${radius*0.15} ${radius*0.8} L ${radius*0.05} ${radius*0.6} L ${radius*0.0} ${radius*0.4}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
-              <path d="M ${radius*0.1} ${radius*0.4} L ${radius*0.2} ${radius*0.2} L ${radius*0.1} ${radius*0.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius * 0.25} ${radius * 0.15} L ${radius * 0.35} ${radius * 0.35} L ${radius * 0.45} ${radius * 0.15}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius * 0.55} ${radius * 0.1} L ${radius * 0.65} ${radius * 0.3} L ${radius * 0.75} ${radius * 0.1}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius * 0.85} ${radius * 0.2} L ${radius * 0.95} ${radius * 0.4} L ${radius * 1.0} ${radius * 0.2}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius * 0.95} ${radius * 0.6} L ${radius * 1.0} ${radius * 0.8} L ${radius * 0.95} ${radius * 1.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius * 0.75} ${radius * 0.9} L ${radius * 0.65} ${radius * 1.1} L ${radius * 0.55} ${radius * 0.9}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius * 0.45} ${radius * 1.0} L ${radius * 0.35} ${radius * 1.2} L ${radius * 0.25} ${radius * 1.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius * 0.15} ${radius * 0.8} L ${radius * 0.05} ${radius * 0.6} L ${radius * 0.0} ${radius * 0.4}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
+              <path d="M ${radius * 0.1} ${radius * 0.4} L ${radius * 0.2} ${radius * 0.2} L ${radius * 0.1} ${radius * 0.0}" fill="none" stroke="${spikeColor}" stroke-width="2" stroke-linecap="round"/>
               <circle cx="${radius}" cy="${radius}" r="${radius - 2}" fill="none" stroke="${spikeColor}" stroke-width="1.5" opacity="0.5"/>
             </svg>
           `;
@@ -5310,8 +5389,8 @@
                 </h1>
                 <p class="text-xs text-bip-muted mt-1.5 leading-relaxed">
                   ${isLogin
-                    ? 'Entre com suas credenciais para acessar suas conversas e grupos.'
-                    : 'Configure seu perfil e comece a conversar sem ruído.'}
+            ? 'Entre com suas credenciais para acessar suas conversas e grupos.'
+            : 'Configure seu perfil e comece a conversar sem ruído.'}
                 </p>
 
                 <div id="auth-error-box" class="hidden mt-4 p-3 rounded-xl bg-bip-danger/10 border border-bip-danger/30 text-xs text-bip-danger"></div>
@@ -5474,14 +5553,13 @@
 
               <!-- Navegação Global -->
               ${navItems.map(item => {
-                const active = state.activeNav === item.id;
-                return `
+          const active = state.activeNav === item.id;
+          return `
                   <button onclick="Actions.setNav('${item.id}')" title="${item.label}"
-                    class="relative w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-150 ${
-                      active
-                        ? 'bg-bip-sand text-bip-bg shadow-md'
-                        : 'text-bip-muted hover:text-bip-text hover:bg-bip-elevated'
-                    }">
+                    class="relative w-11 h-11 rounded-2xl flex items-center justify-center transition-all duration-150 ${active
+              ? 'bg-bip-sand text-bip-bg shadow-md'
+              : 'text-bip-muted hover:text-bip-text hover:bg-bip-elevated'
+            }">
                     ${Assets.icon(item.icon, 'w-5 h-5')}
                     ${item.badge > 0 ? `
                       <span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-bip-emerald text-bip-bg text-[10px] font-bold flex items-center justify-center border-2 border-bip-bg">
@@ -5490,7 +5568,7 @@
                     ` : ''}
                   </button>
                 `;
-              }).join('')}
+        }).join('')}
             </div>
 
             <!-- Perfil & Logout rápido no rodapé -->
@@ -5549,17 +5627,16 @@
                     <p class="text-xs text-bip-muted">Nenhuma conversa encontrada.</p>
                   </div>
                 ` : filtered.map(conv => {
-                  const isSelected = state.selectedConversationId === conv.id;
-                  const lastMsg = conv.messages[conv.messages.length - 1];
-                  const preview = lastMsg ? lastMsg.content : 'Nova conversa';
+            const isSelected = state.selectedConversationId === conv.id;
+            const lastMsg = conv.messages[conv.messages.length - 1];
+            const preview = lastMsg ? lastMsg.content : 'Nova conversa';
 
-                  return `
+            return `
                     <button onclick="Actions.selectConversation(${conv.id})"
-                      class="w-full flex items-center gap-3 p-2.5 rounded-xl transition text-left ${
-                        isSelected
-                          ? 'bg-bip-elevated border border-bip-border shadow-xs'
-                          : 'hover:bg-bip-hover/60 border border-transparent'
-                      }">
+                      class="w-full flex items-center gap-3 p-2.5 rounded-xl transition text-left ${isSelected
+                ? 'bg-bip-elevated border border-bip-border shadow-xs'
+                : 'hover:bg-bip-hover/60 border border-transparent'
+              }">
                       ${Components.avatarWithFrame(conv.participant, 'md')}
                       <div class="flex-1 min-w-0">
                         <div class="flex items-center justify-between gap-1">
@@ -5577,7 +5654,7 @@
                       </div>
                     </button>
                   `;
-                }).join('')}
+          }).join('')}
               </div>
 
               <!-- Card inferior do Mascote igual preview da landing page -->
@@ -5607,14 +5684,13 @@
               </div>
               <div class="p-2.5 space-y-1">
                 ${tabs.map(t => {
-                  const active = state.friendsTab === t.id;
-                  return `
+            const active = state.friendsTab === t.id;
+            return `
                     <button onclick="store.setState({ friendsTab: '${t.id}', mobileDrawerOpen: false })"
-                      class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition ${
-                        active
-                          ? 'bg-bip-sand text-bip-bg font-semibold'
-                          : 'text-bip-muted hover:text-bip-text hover:bg-bip-hover'
-                      }">
+                      class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium transition ${active
+                ? 'bg-bip-sand text-bip-bg font-semibold'
+                : 'text-bip-muted hover:text-bip-text hover:bg-bip-hover'
+              }">
                       <span>${t.label}</span>
                       ${t.count > 0 ? `
                         <span class="px-1.5 py-0.5 rounded-md text-[10px] ${active ? 'bg-bip-bg/20 text-bip-bg' : 'bg-bip-elevated text-bip-text'}">
@@ -5623,7 +5699,7 @@
                       ` : ''}
                     </button>
                   `;
-                }).join('')}
+          }).join('')}
               </div>
             </div>
           `;
@@ -5664,8 +5740,7 @@
               </button>
             ` : '';
             return `
-              <div class="group flex items-center justify-between rounded-xl px-2.5 py-2 transition ${
-                isSelected ? 'bg-bip-sandMuted text-bip-sand font-semibold' : 'text-bip-muted hover:text-bip-text hover:bg-bip-hover/50'
+              <div class="group flex items-center justify-between rounded-xl px-2.5 py-2 transition ${isSelected ? 'bg-bip-sandMuted text-bip-sand font-semibold' : 'text-bip-muted hover:text-bip-text hover:bg-bip-hover/50'
               }">
                 <button onclick="Actions.selectChannel('${ch.id}')" class="flex items-center gap-2 flex-1 min-w-0 text-left text-xs">
                   <span class="opacity-75">#</span>
@@ -5798,15 +5873,14 @@
               <!-- Lista de Grupos -->
               <div class="p-2.5 space-y-1 border-b border-bip-border max-h-48 overflow-y-auto">
                 ${state.groups.map(g => {
-                  const selected = g.id === state.selectedGroupId;
-                  const groupAvatar = g.image_url
-                    ? `<img src="${api.baseUrl}${g.image_url}" alt="Grupo" class="w-8 h-8 rounded-xl object-cover border border-bip-border shrink-0" />`
-                    : `<div class="w-8 h-8 rounded-xl bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${g.name.charAt(0).toUpperCase()}</div>`;
-                  return `
+            const selected = g.id === state.selectedGroupId;
+            const groupAvatar = g.image_url
+              ? `<img src="${api.baseUrl}${g.image_url}" alt="Grupo" class="w-8 h-8 rounded-xl object-cover border border-bip-border shrink-0" />`
+              : `<div class="w-8 h-8 rounded-xl bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${g.name.charAt(0).toUpperCase()}</div>`;
+            return `
                     <button onclick="Actions.selectGroup('${g.id}')"
-                      class="w-full flex items-center justify-between p-2.5 rounded-xl text-left transition ${
-                        selected ? 'bg-bip-elevated border border-bip-border' : 'hover:bg-bip-hover/60 border border-transparent'
-                      }">
+                      class="w-full flex items-center justify-between p-2.5 rounded-xl text-left transition ${selected ? 'bg-bip-elevated border border-bip-border' : 'hover:bg-bip-hover/60 border border-transparent'
+              }">
                       <div class="flex items-center gap-2.5 min-w-0">
                         ${groupAvatar}
                         <div class="min-w-0">
@@ -5817,7 +5891,7 @@
                       ${selected ? `<span class="w-2 h-2 rounded-full bg-bip-sand shrink-0"></span>` : ''}
                     </button>
                   `;
-                }).join('')}
+          }).join('')}
               </div>
 
               <!-- Canais do Grupo Selecionado -->
@@ -5844,10 +5918,10 @@
                   </div>
                   <div class="space-y-2">
                     ${categories.map(cat => {
-                      const catChannels = (channelsByCategory[cat.id] || []).sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
-                      const isExpanded = state.categoryExpanded[`${activeGroup.id}:${cat.id}`] !== false;
-                      return renderCategoryBlock(cat, activeGroup.id, catChannels, isExpanded, false, canCreateChannel, canManageCategories);
-                    }).join('')}
+            const catChannels = (channelsByCategory[cat.id] || []).sort((a, b) => (a.order || 0) - (b.order || 0) || a.name.localeCompare(b.name));
+            const isExpanded = state.categoryExpanded[`${activeGroup.id}:${cat.id}`] !== false;
+            return renderCategoryBlock(cat, activeGroup.id, catChannels, isExpanded, false, canCreateChannel, canManageCategories);
+          }).join('')}
 
                     <!-- Canais sem categoria -->
                     ${uncategorized.length > 0 ? renderUncategorizedBlock(activeGroup.id, uncategorized, state.categoryExpanded[`${activeGroup.id}:uncategorized`] !== false, canCreateChannel, canManageCategories) : ''}
@@ -6002,8 +6076,8 @@
                     <p class="text-xs text-bip-muted max-w-xs mt-1">Este é o início do seu histórico de mensagens diretas com @${conv.participant.username}.</p>
                   </div>
                 ` : conv.messages.map(m => {
-                  const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
-                  return `
+            const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
+            return `
                     <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg" oncontextmenu="Actions.openContextMenu(event, ${m.id}, ${m.senderId}, ${isMe}, ${m.isDeleted})">
                       ${!isMe ? `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
@@ -6039,9 +6113,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         </div>
                       ` : ''}
                       ${m.type === 'voice' ? `
-                        <div class="flex items-center gap-3 px-4 py-2.5 rounded-2xl border ${
-                          isMe ? 'bg-bip-sand text-bip-bg border-bip-sandHover' : 'bg-bip-elevated text-bip-text border-bip-border'
-                        }">
+                        <div class="flex items-center gap-3 px-4 py-2.5 rounded-2xl border ${isMe ? 'bg-bip-sand text-bip-bg border-bip-sandHover' : 'bg-bip-elevated text-bip-text border-bip-border'
+                }">
                           <button onclick="SoundEffects.playBip(); ToastManager.show('Reproduzindo ${m.content}', 'info')"
                             class="w-7 h-7 rounded-full flex items-center justify-center ${isMe ? 'bg-bip-bg text-bip-sand' : 'bg-bip-sand text-bip-bg'}">
                             ${Assets.icon('play', 'w-3.5 h-3.5')}
@@ -6054,35 +6127,33 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                           <span class="text-xs font-semibold ml-1">${m.duration || '0:12'}</span>
                         </div>
                       ` : m.isDeleted ? `
-                        <div class="max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
-                          isMe
-                            ? 'bg-bip-sand text-bip-text/60 font-medium italic rounded-br-sm'
-                            : 'bg-bip-elevated text-bip-text/60 border border-bip-border/40 italic rounded-bl-sm'
-                        }">
+                        <div class="max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${isMe
+                  ? 'bg-bip-sand text-bip-text/60 font-medium italic rounded-br-sm'
+                  : 'bg-bip-elevated text-bip-text/60 border border-bip-border/40 italic rounded-bl-sm'
+                }">
                           Esta mensagem foi excluída
                         </div>
                       ` : `
-                        <div class="max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
-                          isMe
-                            ? 'bg-bip-sand text-bip-bg font-medium rounded-br-sm'
-                            : 'bg-bip-elevated text-bip-text border border-bip-border rounded-bl-sm'
-                        }">
+                        <div class="max-w-[82%] sm:max-w-[70%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${isMe
+                ? 'bg-bip-sand text-bip-bg font-medium rounded-br-sm'
+                : 'bg-bip-elevated text-bip-text border border-bip-border rounded-bl-sm'
+              }">
                           ${ToastManager.escape(m.content)}
                         </div>
                       `}
                     </div>
                   `;
-                }).join('')}
+          }).join('')}
               </div>
 
               <!-- Indicador de digitação -->
-              ${(function() {
-                const typing = state.typingUsers[conv.id] || {};
-                const typingIds = Object.keys(typing);
-                if (typingIds.length === 0) return '';
-                const names = typingIds.map(id => typing[id].name).join(', ');
-                const label = typingIds.length === 1 ? `${names} está digitando` : 'Várias pessoas estão digitando';
-                return `
+              ${(function () {
+              const typing = state.typingUsers[conv.id] || {};
+              const typingIds = Object.keys(typing);
+              if (typingIds.length === 0) return '';
+              const names = typingIds.map(id => typing[id].name).join(', ');
+              const label = typingIds.length === 1 ? `${names} está digitando` : 'Várias pessoas estão digitando';
+              return `
                   <div id="typing-indicator-dm-${conv.id}"
                     class="flex items-center gap-2 px-4 py-1.5 bg-bip-panel/40 border-t border-bip-border/50"
                     role="status" aria-live="polite" aria-label="${label}">
@@ -6094,7 +6165,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     <span class="text-[11px] text-bip-muted">${ToastManager.escape(label)}...</span>
                   </div>
                 `;
-              })()}
+            })()}
               <!-- Input de Envio -->
               ${state.replyingTo ? `
                 <div class="p-2 sm:p-3 border-b border-bip-border bg-bip-sand/20 flex items-start gap-2">
@@ -6172,11 +6243,11 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     ` : ''}
 
                     ${state.searchResults.map(u => {
-                      const friend = isFriend(u.id);
-                      const sent = isSent(u.id);
-                      const incoming = isIncoming(u.id);
+              const friend = isFriend(u.id);
+              const sent = isSent(u.id);
+              const incoming = isIncoming(u.id);
 
-                      return `
+              return `
                         <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border" onclick="Actions.viewProfile(${u.id})">
                           <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
                             ${Components.avatarWithFrame(u, 'md')}
@@ -6202,7 +6273,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                           </div>
                         </div>
                       `;
-                    }).join('')}
+            }).join('')}
                   </div>
                 </div>
               </div>
@@ -6353,8 +6424,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     ${Assets.icon('menu', 'w-5 h-5')}
                   </button>
                   ${group.image_url
-                    ? `<img src="${api.baseUrl}${group.image_url}" alt="Grupo" class="w-7 h-7 rounded-lg object-cover border border-bip-border shrink-0" onclick="event.stopPropagation(); Actions.viewGroupImage('${group.id}')" />`
-                    : `<div class="w-7 h-7 rounded-lg bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${group.name.charAt(0).toUpperCase()}</div>`}
+              ? `<img src="${api.baseUrl}${group.image_url}" alt="Grupo" class="w-7 h-7 rounded-lg object-cover border border-bip-border shrink-0" onclick="event.stopPropagation(); Actions.viewGroupImage('${group.id}')" />`
+              : `<div class="w-7 h-7 rounded-lg bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${group.name.charAt(0).toUpperCase()}</div>`}
                   <span class="text-bip-sand font-bold text-lg">#</span>
                   <div class="min-w-0">
                     <div class="flex items-center gap-2">
@@ -6383,8 +6454,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     <p class="text-xs text-bip-muted mt-1">Este é o começo da conversa neste canal. Envie uma mensagem abaixo para iniciar.</p>
                   </div>
                 ` : channel.messages.map(m => {
-                  const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
-                  return `
+                const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
+                return `
                     <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg" oncontextmenu="Actions.openContextMenu(event, ${m.id}, ${m.senderId}, ${isMe}, ${m.isDeleted})">
                       ${!isMe ? `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
@@ -6452,19 +6523,19 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                       `}
                     </div>
                   `;
-                }).join('')}
+              }).join('')}
               </div>
 
               <!-- Indicador de digitação (canal) -->
-              ${(function() {
-                const ch = channel;
-                if (!ch) return '';
-                const typing = state.typingUsers[ch.conversationId] || {};
-                const typingIds = Object.keys(typing);
-                if (typingIds.length === 0) return '';
-                const names = typingIds.map(id => typing[id].name).join(', ');
-                const label = typingIds.length === 1 ? `${names} está digitando` : 'Várias pessoas estão digitando';
-                return `
+              ${(function () {
+              const ch = channel;
+              if (!ch) return '';
+              const typing = state.typingUsers[ch.conversationId] || {};
+              const typingIds = Object.keys(typing);
+              if (typingIds.length === 0) return '';
+              const names = typingIds.map(id => typing[id].name).join(', ');
+              const label = typingIds.length === 1 ? `${names} está digitando` : 'Várias pessoas estão digitando';
+              return `
                   <div id="typing-indicator-channel-${ch.conversationId}"
                     class="flex items-center gap-2 px-4 py-1.5 bg-bip-panel/40 border-t border-bip-border/50"
                     role="status" aria-live="polite" aria-label="${label}">
@@ -6476,7 +6547,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     <span class="text-[11px] text-bip-muted">${ToastManager.escape(label)}...</span>
                   </div>
                 `;
-              })()}
+            })()}
               <!-- Input do Canal -->
               ${state.replyingTo ? `
                 <div class="p-2 sm:p-3 border-b border-bip-border bg-bip-sand/20 flex items-start gap-2">
@@ -6534,13 +6605,12 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 ` : `
                   <div class="space-y-2.5">
                     ${state.notifications.map(n => {
-                      const actor = n.actorId != null ? (store.state.usersLookup[n.actorId] || {}) : null;
-                      const actorName = actor ? (actor.displayName || actor.username || 'Usuário') : '';
-                      const isFriendRequest = n.type === 'friend_request_received';
-                      return `
-                      <div class="flex items-start justify-between gap-4 p-4 rounded-2xl border transition ${
-                        n.read ? 'bg-bip-panel border-bip-border opacity-75' : 'bg-bip-elevated border-bip-sand/40'
-                      }">
+            const actor = n.actorId != null ? (store.state.usersLookup[n.actorId] || {}) : null;
+            const actorName = actor ? (actor.displayName || actor.username || 'Usuário') : '';
+            const isFriendRequest = n.type === 'friend_request_received';
+            return `
+                      <div class="flex items-start justify-between gap-4 p-4 rounded-2xl border transition ${n.read ? 'bg-bip-panel border-bip-border opacity-75' : 'bg-bip-elevated border-bip-sand/40'
+              }">
                         <div class="flex items-start gap-3">
                           <span class="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${n.read ? 'bg-bip-subtle' : 'bg-bip-sand'}"></span>
                           <div>
@@ -6726,13 +6796,13 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <!-- Cores predefinidas -->
                   <div class="flex gap-2 overflow-x-auto pb-2">
                     ${[
-                      { value: '#3B7A57', label: 'Verde Bip' },
-                      { value: '#3498db', label: 'Azul' },
-                      { value: '#9b59b6', label: 'Roxo' },
-                      { value: '#e74c3c', label: 'Vermelho' },
-                      { value: '#f39c12', label: 'Laranja' },
-                      { value: '#2c3e50', label: 'Cinza Escuro' }
-                    ].map(c => `
+              { value: '#3B7A57', label: 'Verde Bip' },
+              { value: '#3498db', label: 'Azul' },
+              { value: '#9b59b6', label: 'Roxo' },
+              { value: '#e74c3c', label: 'Vermelho' },
+              { value: '#f39c12', label: 'Laranja' },
+              { value: '#2c3e50', label: 'Cinza Escuro' }
+            ].map(c => `
                       <button onclick="Actions.selectProfileColor('${c.value}')"
                         class="w-10 h-10 rounded-full border-2 border-bip-border transition-all duration-200 ${user.profileColor === c.value ? 'ring-2 ring-bip-sand scale-110' : ''}"
                         style="background-color: ${c.value}"
@@ -6902,10 +6972,10 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <h3 class="text-sm font-bold text-bip-text">Preferências de Comunicação</h3>
 
                   ${[
-                    { key: 'soundEnabled', title: 'Sons discretos de Bip', desc: 'Toca um efeito sonoro suave ao receber ou enviar bips.' },
-                    { key: 'desktopNotifications', title: 'Notificações do navegador', desc: 'Exibe alertas nativos quando a janela estiver em segundo plano.' },
-                    { key: 'compactMode', title: 'Modo compacto de mensagens', desc: 'Reduz o espaçamento vertical entre mensagens seguidas.' }
-                  ].map(opt => `
+              { key: 'soundEnabled', title: 'Sons discretos de Bip', desc: 'Toca um efeito sonoro suave ao receber ou enviar bips.' },
+              { key: 'desktopNotifications', title: 'Notificações do navegador', desc: 'Exibe alertas nativos quando a janela estiver em segundo plano.' },
+              { key: 'compactMode', title: 'Modo compacto de mensagens', desc: 'Reduz o espaçamento vertical entre mensagens seguidas.' }
+            ].map(opt => `
                     <div class="flex items-center justify-between py-2 border-b border-bip-border/60 last:border-none">
                       <div>
                         <div class="text-xs font-semibold text-bip-text">${opt.title}</div>
@@ -6952,9 +7022,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
 
         const profileData = state.profileViewData;
         const lookupUser = state.searchResults.find(u => u.id === state.profileView) ||
-                         state.friends.find(f => f.id === state.profileView) ||
-                         state.usersLookup[state.profileView] ||
-                         null;
+          state.friends.find(f => f.id === state.profileView) ||
+          state.usersLookup[state.profileView] ||
+          null;
 
         const user = profileData || lookupUser || {
           id: state.profileView,
@@ -7286,9 +7356,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
           ` : ''}
 
           <!-- Context Sidebar (Fixa no desktop/tablet, drawer no mobile) -->
-          <aside class="${
-            state.mobileDrawerOpen ? 'translate-x-0 fixed inset-y-0 left-[72px] z-30' : '-translate-x-full md:translate-x-0 hidden md:flex'
-          } w-64 lg:w-72 bg-bip-panel border-r border-bip-border flex-col shrink-0 transition-transform duration-200">
+          <aside class="${state.mobileDrawerOpen ? 'translate-x-0 fixed inset-y-0 left-[72px] z-30' : '-translate-x-full md:translate-x-0 hidden md:flex'
+        } w-64 lg:w-72 bg-bip-panel border-r border-bip-border flex-col shrink-0 transition-transform duration-200">
             ${Views.renderContextSidebar(state)}
           </aside>
 
@@ -7340,30 +7409,33 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
       }
     };
 
-  // Fechar menu de contexto ao clicar fora ou pressionar Escape
-  document.addEventListener('click', (event) => {
-    const menu = document.getElementById('message-context-menu');
-    if (menu && !menu.classList.contains('hidden') && !menu.contains(event.target)) {
-      Actions.closeContextMenu();
-    }
-  });
+    // Fechar menu de contexto ao clicar fora ou pressionar Escape
+    document.addEventListener('click', (event) => {
+      const menu = document.getElementById('message-context-menu');
+      if (menu && !menu.classList.contains('hidden') && !menu.contains(event.target)) {
+        Actions.closeContextMenu();
+      }
+    });
 
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      Actions.closeContextMenu();
-    }
-  });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        Actions.closeContextMenu();
+      }
+    });
   </script>
 
   <!-- Menu de contexto de mensagem (clique direito) -->
-  <div id="message-context-menu" class="hidden fixed z-[60] bg-bip-panel border border-bip-border rounded-xl shadow-2xl min-w-[160px]">
+  <div id="message-context-menu"
+    class="hidden fixed z-[60] bg-bip-panel border border-bip-border rounded-xl shadow-2xl min-w-[160px]">
     <button id="ctx-copy" class="w-full text-left px-4 py-2 text-sm text-bip-text hover:bg-bip-elevated transition">
       Copiar mensagem
     </button>
-    <button id="ctx-delete" class="w-full text-left px-4 py-2 text-sm text-bip-danger hover:bg-bip-danger/10 hover:text-bip-danger transition border-t border-bip-border/50">
+    <button id="ctx-delete"
+      class="w-full text-left px-4 py-2 text-sm text-bip-danger hover:bg-bip-danger/10 hover:text-bip-danger transition border-t border-bip-border/50">
       Excluir mensagem
     </button>
   </div>
 
 </body>
+
 </html>
