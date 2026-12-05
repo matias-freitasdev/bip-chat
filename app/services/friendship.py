@@ -185,6 +185,17 @@ class FriendshipService:
 
         accepted = await self.friendship_repo.update_status(friendship, "accepted")
 
+        # Marcar a notificação de solicitação recebida como lida para o destinatário
+        try:
+            existing_notif = await self.notification_repo.get_by_event_source(
+                event_source_type="friend_request",
+                event_source_id=str(friendship_id),
+            )
+            if existing_notif and existing_notif.recipient_id == current_user_id:
+                await self.notification_repo.mark_as_read(existing_notif.id, current_user_id)
+        except Exception:
+            pass
+
         # Notificar o requester que a solicitação foi aceita (idempotente)
         addressee = await self.user_repo.get_by_id(current_user_id)
         addressee_username = addressee.username if addressee else str(current_user_id)
@@ -197,6 +208,19 @@ class FriendshipService:
 
         await self.session.commit()
         await self.session.refresh(accepted)
+
+        # Atualizar contador de não lidas para o destinatário
+        try:
+            from app.services.notification import NotificationService
+            from app.repository.notification import NotificationRepository
+            notif_service = NotificationService(self.session, notification_repo=NotificationRepository(self.session))
+            unread = await notif_service.get_unread_count(current_user_id)
+            await notification_manager.send_to_user(
+                current_user_id,
+                {"type": "unread_count", "data": {"count": unread.count}},
+            )
+        except Exception:
+            pass
 
         # Broadcast em tempo real para o requester
         try:

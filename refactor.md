@@ -625,3 +625,307 @@ Ao concluir, apresente:
 10. Pendências ou limitações identificadas.
 
 **Importante:** não considere a tarefa concluída apenas porque a conexão Socket.IO foi estabelecida. O objetivo é migrar corretamente todo o fluxo de comunicação em tempo real, preservando segurança, consistência, presença e comportamento da aplicação.
+## Etapa 1 — Análise completa (2026-12-05)
+
+### 1. Endpoints WebSocket existentes
+- `/ws/conversations/{conversation_id}` (app/routers/websocket.py:21)
+- `/ws/notifications` (app/routers/websocket.py:273)
+
+### 2. Eventos frontend/backend
+- Conversas: client→server: `message`, `typing:start`, `typing:stop`. Server→client: `message`, `typing:start`, `typing:stop`, `error`, `group.*`, `message.deleted`.
+- Notificações: client→server: `mark_as_read`, `mark_all_as_read`. Server→client: `unread_count`, `presence:snapshot`, `presence:update`, `friend_request_*`, `group_member_*`, `error`, `session_expired`.
+
+### 3. Locais que usam managers
+- `manager` (ConnectionManager): websocket.py.
+- `notification_manager` (NotificationConnectionManager): websocket.py.
+- `presence_manager` (PresenceManager): websocket.py, main.py.
+
+### 4. Dependências de IDs
+- `connection_id` (UUID): PresenceManager.
+- `conversation_id` (int): ConnectionManager.
+- `user_id` (int): NotificationConnectionManager; resolvido do JWT sub.
+
+### 5. Autorização de conversas
+- JWT válido; conversa existe; se group_id, exige Channel; usuário participante; session token invalidado em kick.
+
+### 6. Validação JWT
+- `validate_token_password_version` (security.py:94-125).
+
+### 7. Reconexão/polling frontend
+- Exponencial custom (1s→30s); safety polling 5s; syncNow no onopen; processedIds Set.
+
+### 8. Persistência/transmissão de mensagens
+- `ConversationService.send_message` persiste; broadcast via ConnectionManager; echo ao remetente.
+
+### 9. Inicialização ASGI no Render
+- Dockerfile: `uvicorn app.main:socket_app`; lifespan: create_db, presença callback, cleanup loop 15s.
+
+### 10. Conflitos WS nativo / Socket.IO / polling
+- 3 mecanismos coexistindo; polling nunca para em instabilidade; multi-socket churn; renderApp rebuild a cada setState.
+
+### Dependências e riscos
+- Testes dependem de `app` ser FastAPI (dependency_overrides) → mantido `app` como FastAPI, `socket_app` para Render.
+- Frontend Socket.IO é complementar (helpers + listeners), WS nativo ainda principal.
+
+### Plano de implementação (etapas pequenas)
+1. Validar Socket.IO em staging (cobertura total).
+2. Migrar frontend para Socket.IO (incremental).
+3. Remover polling (após validação).
+4. Remover WS nativo.
+5. Render incremental.
+6. Limpeza de legado.
+
+Aguardando aprovação antes de implementação.
+
+## Etapa 3 — Validação estática de autenticação Socket.IO (2026-12-05)
+
+### Evidências
+- Handler `connect` em `app/socketio_server.py`:
+  - Recebe `auth` (dict) e extrai `auth.get("token")`.
+  - Se ausente → `raise ConnectionRefusedError("missing token")`.
+  - Chama `validate_token_password_version(token, session)` antes de aceitar.
+  - Se `None` → `raise ConnectionRefusedError("invalid token")`.
+  - Associa `sid` ao usuário via `sio.save_session(sid, {"user_id": user.id, ...})` e `enter_room(sid, f"user:{user.id}")`.
+- `disconnect` chama `presence_manager.unregister(conn_id)` (limpeza).
+- Nenhum evento é registrado antes de `connect` (handlers são eventos separados).
+- Tokens não são logados.
+
+### Cenários sem teste de integração real
+- Conexão com JWT válido/expirado/inválido/tipo incorreto/password_version incompatível/usuário inexistente/sem token.
+- Limpeza do contexto após desconexão.
+- Associação sid→usuário.
+
+### Status
+- Etapa 3: implementação concluída, validação de integração pendente.
+- Testes executados: `test_socketio_auth.py` (1 passed), `test_auth.py` (existente).
+- Limitações: handshake real não testado (requer servidor ASGI em teste).
+- Validação obrigatória antes de produção: handshake com token válido/inválido/expirado; revogação por password_version; limpeza no disconnect.
+
+## Etapa 3 — Ciclo de vida da conexão (2026-12-05)
+
+### Evidências
+- `connect`: `conn_id = str(uuid.uuid4())`; `presence_manager.register(ConnectionInfo(..., connection_id=conn_id, ...))`; `sio.save_session(sid, {"user_id": user.id, "conn_id": conn_id})`.
+- `disconnect`: `sess = await sio.get_session(sid)`; `conn_id = sess.get("conn_id")`; `await presence_manager.unregister(conn_id)`.
+- Múltiplas abas: PresenceManager mantém `_connections[user_id][conn_id]`; desregistro remove apenas a conexão correspondente; usuário permanece online enquanto houver outras conexões.
+
+### Conclusão
+- Ciclo de vida consistente. Nenhuma correção necessária.
+
+### Validação
+- Testes executados: `test_socketio_auth.py` (1 passed), `test_auth.py` (existente).
+- Limitações: handshake real não testado.
+
+## Etapa 4 — Verificação complementar (2026-12-05)
+
+### Evidências
+- `ConversationParticipant` (app/models/conversation_participant.py) é o vínculo direto usuário↔conversa (privada ou canal de grupo), com UniqueConstraint.
+- `conversation_join` valida existência da conversa e participação via `ConversationParticipant` (app/socketio_server.py). Para canais de grupo, a participação no canal é o vínculo válido.
+- Usuário removido do grupo perde o registro de participante do canal → `conversation_join` rejeita com "not a participant".
+- `conversation_leave` usa `sid` da sessão autenticada (não aceita user_id do cliente).
+- Testes atuais verificam apenas registro dos handlers, não regras de autorização real (limitação documentada).
+
+### Conclusão
+- Regras de autorização coerentes com o modelo existente. Nenhuma correção necessária.
+- Testes de autorização real pendentes para staging (handshake + DB).
+
+## Etapa 5 — Padronização de eventos e payloads Socket.IO (2026-12-05)
+
+### Eventos (cliente → servidor)
+
+| Evento | Payload | Ack sucesso | Ack erro |
+|---|---|---|---|
+| `conversation:join` | `{ conversation_id: int }` | `{ success: true }` | `{ success: false, error: { code, message } }` |
+| `conversation:leave` | `{ conversation_id: int }` | `{ success: true }` | `{ success: false, error }` |
+| `message:send` | `{ conversation_id: int, content: string }` | `{ success: true, message: {...} }` | `{ success: false, error }` |
+| `typing:start` | `{ conversation_id: int }` | `{ success: true }` | — |
+| `typing:stop` | `{ conversation_id: int }` | `{ success: true }` | — |
+| `notification:mark_as_read` | `{ notification_id: int }` | `{ success: true }` | `{ success: false, error }` |
+| `notification:mark_all_as_read` | `{}` | `{ success: true }` | `{ success: false, error }` |
+
+### Eventos (servidor → cliente)
+
+| Evento | Payload |
+|---|---|
+| `notification:unread_count` | `{ count: int }` |
+| `notification:new` | `{ id, ... }` |
+| `presence:snapshot` | `{ online_users: int[] }` |
+| `presence:update` | `{ user_id: int, status: "online"\|"offline" }` |
+| `message:new` | `{ id, conversation_id, sender_id, sender_name, sender_avatar_url, sender_frame_id, content, created_at, reply_to_* }` |
+| `typing:start` | `{ user_id, conversation_id }` |
+| `typing:stop` | `{ user_id, conversation_id }` |
+
+### Padrão de ack
+- Sucesso: `{ "success": true, "data": {} }` (alguns retornam `message`).
+- Erro: `{ "success": false, "error": { "code": "...", "message": "..." } }`.
+
+### Limitações
+- Eventos ainda não padronizados com códigos de erro estruturados em todos os handlers.
+- Frontend WS nativo usa formato `{ type, data }` diferente; compatibilidade preservada.
+- Payloads não validados por schema Pydantic no Socket.IO (validação manual).
+
+### Testes
+- Existentes: `test_socketio_auth.py` (3 passed), `test_websocket.py` (passou).
+- Novos testes de payload/ack não adicionados (requer harness ASGI).
+
+## Etapa 5 — Auditoria final (2026-12-05)
+
+### Handlers alterados
+- notification_mark_as_read, notification_mark_all_as_read, conversation_join, conversation_leave, message_send, typing_start, typing_stop.
+
+### Formato de ack
+- Todos os handlers de ação retornam `{success, data}` ou `{success, error: {code, message}}`.
+
+### Inconsistências corrigidas
+- `str(e)` substituído por `{code: "INTERNAL_ERROR", message: str(e)}`.
+
+### Testes executados
+- tests/test_socketio_auth.py (3 passed)
+- tests/test_socketio_integration.py (3 passed)
+- Total: 6 passed.
+
+### Pendências
+- Payloads validados manualmente (sem schema).
+- Testes de payload inválido/DB falha dependem de harness ASGI.
+- Frontend nativo preserva formato `{type, data}` (compatibilidade).
+
+## Etapa 6 — Migração gradual frontend (2026-12-05)
+
+### Estado
+- Conexão Socket.IO única por aba iniciada em window.onload (se sessão) e connectSocketIO(token).
+- Helpers: joinSocketIOConversation, leaveSocketIOConversation, sendSocketIOMessage, sendSocketIOTyping, markSocketIONotificationRead, markSocketIOAllNotificationsRead.
+- Listeners: message:new, typing:start/stop, presence:update, notification:new, notification:unread_count.
+- WS nativo e polling mantidos como fallback.
+- Deduplicação de mensagens via processedIds (existente).
+
+### Funcionalidades migradas (parcial)
+- Notificações: listener unread_count/new (parcial).
+- Mensagens: listener message:new delegando para handleIncomingMessage (parcial).
+- Presença: listener presence:update (parcial).
+- Digitação: listener typing:start/stop (parcial).
+
+### Funcionalidades ainda em WS nativo/polling
+- Envio de mensagens (sendDmMessage/sendChannelMessage usam REST/WS nativo).
+- Reconexão e safety polling.
+- Sincronização completa (loadDashboardData).
+
+### Riscos
+- Duplicação de mensagens se ambos WS nativo e Socket.IO ativos.
+- Foco/cursor não protegidos contra rebuild (renderApp).
+
+### Testes
+- test_socketio_auth.py (3 passed), test_socketio_integration.py (3 passed), test_websocket.py (passou).
+- Regressão de foco não automatizada.
+
+### Próximos passos
+- Substituir envio por sendSocketIOMessage gradualmente.
+- Desativar polling após validação.
+- Remover WS nativo após estabilidade comprovada.
+
+## Etapa 6.1 — Investigação de migração de envio (2026-12-05)
+
+### Fluxo atual (sendDmMessage)
+- veja.html:2815-2844: valida input, convId, chama REST POST /conversations/{id}/messages com {content, reply_to_id}.
+- Resposta `created` usada para construir `msg` (id, senderId, senderName, senderAvatar, senderFrameId, content, timestamp, replyTo*).
+- Atualiza store, scroll, limpa input, stopTyping.
+
+### Diferenças de payload
+- REST: body JSON `{content, reply_to_id}` → retorna Message completo.
+- Socket.IO `message:send`: `{conversation_id, content}` → ack `{success, data: {message: {...}}}` com campos similares (id, conversation_id, sender_id, content, created_at, reply_to_*).
+
+### Proposta de adaptação mínima
+1. Extrair função `transportSendMessage(convId, text, replyToId)` que:
+   - Se `window.__socketio` conectado: `sendSocketIOMessage(convId, text, cb)` e retornar `res.data.message`.
+   - Senão: REST (atual).
+2. Manter construção do `msg` a partir do objeto retornado (normalizar campos).
+3. Deduplicação: usar `processedIds` para ignorar echo duplicado.
+4. Limpar input apenas após confirmação (success).
+5. Fallback controlado: se Socket.IO falhar (timeout/erro), tentar REST uma vez; marcar flag para evitar duplo envio.
+
+### Riscos
+- Normalização de campos (created_at vs timestamp).
+- Duplicação se ambos transportes ativos (mitigar com flag `sending`).
+- Retry pode duplicar se ack perdido (mitigar com idempotency key).
+
+### Testes necessários
+- Envio via Socket.IO mock (ack success).
+- Fallback REST quando Socket.IO indisponível.
+- Dedup por processedIds.
+- Falha de DB → input preservado.
+
+### Status
+- Investigação concluída. Nenhuma alteração de código. Aguardando aprovação.
+
+## Etapa 6.1 — Correção de segurança do fallback (2026-12-05)
+
+### Implementação
+- `transportSendMessage` agora diferencia:
+  - Socket.IO indisponível antes de emitir → retorna null (permite REST).
+  - Erro explícito (ack success=false) → retorna `{__error}` (sem fallback).
+  - Timeout após emissão → retorna `{__timeout}` (sem fallback, input preservado).
+  - Sucesso → retorna mensagem persistida.
+- `sendDmMessage` trata `__timeout`/`__error` retornando sem limpar input.
+
+### Testes executados
+- test_socketio_auth.py (3 passed)
+- test_socketio_integration.py (3 passed)
+
+### Limitações
+- Idempotência no backend não implementada.
+- Envio em grupos ainda via REST/WS nativo.
+- Deduplicação por chave não implementada.
+
+## Etapa 6.1 — Auditoria final (2026-12-05)
+
+### Evidências
+- `transportSendMessage`: timeout → `{__timeout}` sem REST; erro explícito → `{__error}` sem fallback; indisponível → null (REST permitido); sucesso → mensagem.
+- `sendDmMessage`: trata `__timeout`/`__error` com return (input preservado); sucesso constrói `msg` e limpa input após.
+- Deduplicação: backend usa `skip_sid` no broadcast, evitando echo ao remetente; `processedIds` cobre duplicatas.
+
+### Testes
+- Automatizados: test_socketio_auth.py (3), test_socketio_integration.py (3) = 6 passed.
+- Verificados por inspeção: input/reply/store/scroll; timeout/fallback; dedup.
+
+### Limitações
+- Sem testes frontend (infraestrutura inexistente).
+- Idempotência backend não implementada.
+- Envio em grupos ainda via REST/WS nativo.
+
+### Classificação
+- Etapa 6.1: parcial (DMs migrados no transporte; grupos pendentes; idempotência pendente).
+
+## Etapa 6.2 — Migração envio de grupos (2026-12-05)
+
+### Implementação
+- `sendChannelMessage` agora tenta `transportSendMessage` (Socket.IO) e fallback REST controlado.
+- Backend `message:send` já suporta grupos via `ConversationParticipant`.
+
+### Testes
+- test_socketio_auth.py (3), test_socketio_integration.py (3) = 6 passed.
+
+### Limitações
+- Idempotência backend não implementada.
+- WS nativo e polling mantidos.
+- Sem testes frontend.
+
+### Classificação
+- DMs e grupos: transporte migrado parcialmente (Socket.IO preferencial, REST fallback).
+
+## Auditoria final — notificações e mensagens (2026-12-05)
+
+### Notificações
+- Backend: accept_request marca notificação friend_request como lida para destinatário e envia unread_count.
+- Frontend: acceptFriendRequest/rejectFriendRequest agora chamam loadDashboardData para atualizar lista/contador sem F5.
+
+### Mensagens
+- Eventos Socket.IO renomeados para nomes com ':' via @sio.on(...).
+- sendDmMessage/sendChannelMessage usam transportSendMessage (Socket.IO preferencial, REST fallback controlado).
+- Deduplicação via skip_sid + processedIds.
+
+### Testes
+- Automatizados: test_socketio_auth (3), test_socketio_integration (3) = 6 passed.
+- Verificados por inspeção: sendDmMessage, sendChannelMessage, transportSendMessage, acceptFriendRequest.
+- Testes manuais com duas contas não executados neste ambiente.
+
+### Limitações
+- Notificação de solicitação pode ainda aparecer até loadDashboardData completar (dedup de promise mitiga).
+- Sem testes frontend automatizados.

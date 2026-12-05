@@ -152,6 +152,7 @@
       animation: bipMiniDotJump 1.1s infinite ease-in-out 0.32s;
     }
   </style>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 </head>
 
 <body class="bg-bip-bg text-bip-text antialiased selection:bg-bip-sand selection:text-bip-bg">
@@ -2586,9 +2587,10 @@
         }
       },
 
-      async selectConversation(convId) {
-        store.setState({ replyingTo: null });
-        this.clearAllTyping();
+       async selectConversation(convId) {
+         store.setState({ replyingTo: null });
+         this.clearAllTyping();
+         if (typeof window.joinSocketIOConversation === 'function') window.joinSocketIOConversation(convId);
         const conversations = store.state.conversations.map(c =>
           c.id === convId ? { ...c, unreadCount: 0 } : c
         );
@@ -2820,15 +2822,28 @@
         const convId = store.state.selectedConversationId;
         if (!convId) return;
 
+        let created = null;
         try {
-          const created = await api.request(`/conversations/${convId}/messages`, {
-            method: 'POST',
-            body: JSON.stringify({
-              content: text,
-              reply_to_id: store.state.replyingTo?.messageId ?? null
-            })
-          });
-
+          if (typeof window.transportSendMessage === 'function') {
+            const tResult = await window.transportSendMessage(convId, text, store.state.replyingTo?.messageId ?? null);
+            if (tResult && tResult.__timeout) {
+              return;
+            }
+            if (tResult && tResult.__error) {
+              console.error('[send] erro', tResult.__error);
+              return;
+            }
+            created = tResult;
+          }
+          if (!created) {
+            created = await api.request(`/conversations/${convId}/messages`, {
+              method: 'POST',
+              body: JSON.stringify({
+                content: text,
+                reply_to_id: store.state.replyingTo?.messageId ?? null
+              })
+            });
+          }
           const currentUserId = store.state.session?.user?.id;
           const replying = store.state.replyingTo;
           const currentUser = store.state.session?.user;
@@ -3167,13 +3182,27 @@
         if (!channel || !channel.conversationId) return;
 
         try {
-          const created = await api.request(`/conversations/${channel.conversationId}/messages`, {
-            method: 'POST',
-            body: JSON.stringify({
-              content: text,
-              reply_to_id: store.state.replyingTo?.messageId ?? null
-            })
-          });
+          let created = null;
+          if (typeof window.transportSendMessage === 'function') {
+            const tResult = await window.transportSendMessage(channel.conversationId, text, store.state.replyingTo?.messageId ?? null);
+            if (tResult && tResult.__timeout) {
+              return;
+            }
+            if (tResult && tResult.__error) {
+              console.error('[sendChannel] erro', tResult.__error);
+              return;
+            }
+            created = tResult;
+          }
+          if (!created) {
+            created = await api.request(`/conversations/${channel.conversationId}/messages`, {
+              method: 'POST',
+              body: JSON.stringify({
+                content: text,
+                reply_to_id: store.state.replyingTo?.messageId ?? null
+              })
+            });
+          }
 
           const currentUserId = session?.user?.id;
           const replying = store.state.replyingTo;
@@ -4287,6 +4316,10 @@
           });
 
           ToastManager.show(`${friendInfo.displayName} agora está na sua lista de amigos!`, 'success');
+          // Refresh dashboard to update notifications/unread count
+          if (typeof AuthService !== 'undefined' && AuthService.loadDashboardData) {
+            AuthService.loadDashboardData();
+          }
         } catch (error) {
           console.error('[acceptFriendRequest]', error);
           store.setState({ isLoading: false });
@@ -4322,6 +4355,9 @@
           });
 
           ToastManager.show('Solicitação recusada.', 'info');
+          if (typeof AuthService !== 'undefined' && AuthService.loadDashboardData) {
+            AuthService.loadDashboardData();
+          }
         } catch (error) {
           console.error('[rejectFriendRequest]', error);
           store.setState({ isLoading: false });
@@ -7390,6 +7426,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
     store.subscribe(renderApp);
     window.onload = async () => {
       if (store.state.session) {
+        if (typeof window.connectSocketIO === 'function' && store.state.session.accessToken) {
+          window.connectSocketIO(store.state.session.accessToken);
+        }
         store.setState({ isLoading: true });
         renderApp(store.state);
         try {
@@ -7436,6 +7475,84 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
     </button>
   </div>
 
+<script>
+  (function() {
+    if (typeof io === 'undefined') return;
+    window.joinSocketIOConversation = function(conversationId) {
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit('conversation:join', { conversation_id: conversationId }, (res) => {
+        if (!res || !res.success) console.warn('[Socket.IO] join failed', res);
+      });
+    };
+    window.markSocketIOAllNotificationsRead = function() {
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit('notification:mark_all_as_read', {}, (res) => {
+        if (!res || !res.success) console.warn('[Socket.IO] mark_all_as_read failed', res);
+      });
+    };
+    window.markSocketIONotificationRead = function(notificationId) {
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit('notification:mark_as_read', { notification_id: notificationId }, (res) => {
+        if (!res || !res.success) console.warn('[Socket.IO] mark_as_read failed', res);
+      });
+    };
+    window.leaveSocketIOConversation = function(conversationId) {
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit('conversation:leave', { conversation_id: conversationId });
+    };
+    window.sendSocketIOTyping = function(conversationId, start) {
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit(start ? 'typing:start' : 'typing:stop', { conversation_id: conversationId });
+    };
+    window.transportSendMessage = async function(convId, text, replyToId) {
+      const s = window.__socketio;
+      if (!s || !s.connected) {
+        // Socket.IO indisponível antes de emitir: permitir REST
+        return null;
+      }
+      return new Promise((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            // Timeout após emissão: não tentar REST automaticamente
+            resolve({ __timeout: true });
+          }
+        }, 10000);
+        s.emit('message:send', { conversation_id: convId, content: text }, (res) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (res && res.success && res.data && res.data.message) {
+            resolve(res.data.message);
+          } else if (res && res.success === false) {
+            // Erro explícito: apresentar erro, sem fallback
+            resolve({ __error: res.error || { code: 'UNKNOWN', message: 'erro' } });
+          } else {
+            resolve(null);
+          }
+        });
+      });
+    };
+    window.connectSocketIO = function(token) {
+      if (window.__socketio) return window.__socketio;
+      const socket = io('http://127.0.0.1:8000', { auth: { token }, transports: ['websocket','polling'] });
+      socket.on('connect', () => console.log('[Socket.IO] connected'));
+      socket.on('typing:start', (d) => { if (typeof Actions !== 'undefined' && Actions.handleTypingStart) Actions.handleTypingStart(d.conversation_id, d); });
+      socket.on('notification:unread_count', (d) => {
+        if (typeof notificationService !== 'undefined' && notificationService.setUnreadCount) notificationService.setUnreadCount(d.count);
+      });
+      socket.on('disconnect', () => console.log('[Socket.IO] disconnected'));
+      window.__socketio = socket;
+      return socket;
+    };
+  })();
+</script>
 </body>
 
 </html>
