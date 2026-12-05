@@ -24,3 +24,5 @@ pydantic-settings==2.16.3
 alembic==1.20.1
 greenlet==3.5.6
 email-validator==2.4.0
+python-jose[cryptography]==3.5.0
+python-multipart==0.0.34
