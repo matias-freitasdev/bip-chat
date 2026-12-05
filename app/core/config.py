@@ -57,7 +57,7 @@ class Settings(BaseSettings):
             return False
         raise ValueError(f"Invalid TESTING value: {v!r}")
 
-    ALLOWED_ORIGINS: str = "http://localhost:8080,http://127.0.0.1:8080"
+    ALLOWED_ORIGINS: str = "http://localhost:8080,http://127.0.0.1:8080,https://bip-chat.netlify.app"
     RATE_LIMIT_LOGIN: int = 5
     RATE_LIMIT_REGISTER: int = 10
     RATE_LIMIT_REFRESH: int = 10
