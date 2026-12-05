@@ -237,21 +237,6 @@
     // 2. TOAST MANAGER (Feedback visual não-intrusivo)
     // ============================================================================
     class ToastManager {
-      static showWithAction(message, type = 'info', actionLabel = 'OK', actionFn = null, duration = 8000) {
-        const container = document.getElementById('toast-container');
-        if (!container) return;
-        const toast = document.createElement('div');
-        toast.className = 'toast toast-' + type;
-        toast.innerHTML = '<span class="flex-1">' + this.escape(message) + '</span>' +
-          (actionFn ? '<button class="ml-3 px-2 py-1 rounded bg-bip-sand text-bip-bg text-xs font-semibold">' + this.escape(actionLabel) + '</button>' : '');
-        if (actionFn) {
-          const btn = toast.querySelector('button');
-          if (btn) btn.addEventListener('click', () => { actionFn(); toast.remove(); });
-        }
-        container.appendChild(toast);
-        setTimeout(() => { if (toast.parentNode) toast.remove(); }, duration);
-      }
-
       static show(message, type = 'info') {
         const container = document.getElementById('toast-container');
         if (!container) return;
@@ -289,18 +274,6 @@
         const div = document.createElement('div');
         div.textContent = str;
         return div.innerHTML;
-      }
-
-      static jsEscape(str) {
-        if (str === null || str === undefined) return '';
-        return String(str)
-          .replace(/\\/g, '\\\\')
-          .replace(/'/g, "\\'")
-          .replace(/"/g, '\\"')
-          .replace(/\n/g, '\\n')
-          .replace(/\r/g, '\\r')
-          .replace(/</g, '\\x3c')
-          .replace(/>/g, '\\x3e');
       }
     }
 
@@ -565,8 +538,8 @@
     // 4. API CLIENT & WEBSOCKET CLIENT (Prontos para endpoints reais FastAPI)
     // ============================================================================
     class ApiClient {
-      constructor(baseUrl = '') {
-        this.baseUrl = baseUrl || (window.location.origin);
+      constructor(baseUrl = 'http://127.0.0.1:8000') {
+        this.baseUrl = baseUrl;
       }
 
       getHeaders() {
@@ -626,7 +599,7 @@
         if (!token || !conversationId) return;
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsHost = window.location.host;
+        const wsHost = '127.0.0.1:8000';
         const socket = new WebSocket(
           `${protocol}//${wsHost}/ws/conversations/${conversationId}?token=${token}`
         );
@@ -671,24 +644,6 @@
               this.handleGroupMemberRemoved(data.data);
             } else if (data.type === 'group.member_left' && data.data) {
               this.handleGroupMemberLeft(data.data);
-            } else if (data.type === 'presence:update' && data.data) {
-              const uid = data.data.user_id;
-              const st = data.data.status;
-              if (store.state.usersLookup[uid]) {
-                store.state.usersLookup[uid].status = st;
-                store.setState({ usersLookup: { ...store.state.usersLookup } });
-              }
-            } else if (data.type === 'presence:snapshot' && data.data) {
-              (data.data.online_users || []).forEach(uid => {
-                if (store.state.usersLookup[uid]) store.state.usersLookup[uid].status = 'online';
-              });
-              store.setState({ usersLookup: { ...store.state.usersLookup } });
-            } else if (data.type === 'toc_toc' && data.data) {
-              if (!window._lastTocToc || Date.now() - window._lastTocToc > 5000) {
-                window._lastTocToc = Date.now();
-                SoundEffects.playDoorKnock();
-                ToastManager.show('Toc Toc! ' + (data.data.from || 'Alguém') + ' está chamando.', 'info');
-              }
             } else if (data.type === 'message.deleted' && data.data) {
               this.handleMessageDeleted(data.data);
             } else if (data.type === 'group.role_created' && data.data) {
@@ -751,7 +706,7 @@
         if (!token) return;
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsHost = window.location.host;
+        const wsHost = '127.0.0.1:8000';
         this.notificationSocket = new WebSocket(
           `${protocol}//${wsHost}/ws/notifications?token=${token}`
         );
@@ -771,41 +726,13 @@
               this.handleGroupMemberRemoved(data.data);
             } else if (data.type === 'group.member_left' && data.data) {
               this.handleGroupMemberLeft(data.data);
-            } else if (data.type === 'presence:update' && data.data) {
-              const uid = data.data.user_id;
-              const st = data.data.status;
-              if (store.state.usersLookup[uid]) {
-                store.state.usersLookup[uid].status = st;
-                store.setState({ usersLookup: { ...store.state.usersLookup } });
-              }
-            } else if (data.type === 'presence:snapshot' && data.data) {
-              (data.data.online_users || []).forEach(uid => {
-                if (store.state.usersLookup[uid]) store.state.usersLookup[uid].status = 'online';
-              });
-              store.setState({ usersLookup: { ...store.state.usersLookup } });
-            } else if (data.type === 'toc_toc' && data.data) {
-              if (!window._lastTocToc || Date.now() - window._lastTocToc > 5000) {
-                window._lastTocToc = Date.now();
-                SoundEffects.playDoorKnock();
-                ToastManager.show('Toc Toc! ' + (data.data.from || 'Alguém') + ' está chamando.', 'info');
-              }
             }
           } catch (e) {
             console.error('[WS notification onmessage]', e);
           }
         };
 
-        // Heartbeat: enviar ping a cada 25s para manter presença
-        const _pingInterval = setInterval(() => {
-          if (this.notificationSocket && this.notificationSocket.readyState === WebSocket.OPEN) {
-            try { this.notificationSocket.send(JSON.stringify({ type: 'ping' })); } catch (e) {}
-          } else {
-            clearInterval(_pingInterval);
-          }
-        }, 25000);
-
         this.notificationSocket.onclose = () => {
-          clearInterval(_pingInterval);
           this.notificationSocket = null;
         };
 
@@ -1303,113 +1230,10 @@
     // ============================================================================
     // 5. SOUND EFFECTS (Web Audio API sutil sem URLs externas)
     // ============================================================================
-    // Instância única de AudioContext compartilhada
-    let _audioCtx = null;
-    let _audioCtxId = 0;
-    function getAudioContext() {
-      console.log('getAudioContext called, _audioCtx=', _audioCtx ? _audioCtx._id : 'null');
-      if (!_audioCtx) {
-        _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        _audioCtx._id = ++_audioCtxId;
-        console.log('AudioContext CRIADO, id=', _audioCtx._id);
-      }
-      return _audioCtx;
-    }
-    // Desbloqueio na primeira interação do usuário (async para aguardar resume)
-    (function() {
-      let unlocked = false;
-      const unlock = async (evt) => {
-        console.log('unlock triggered by:', evt ? evt.type : 'unknown');
-        if (unlocked) { console.log('already unlocked'); return; }
-        const ctx = getAudioContext();
-        console.log('ctx.state before resume:', ctx.state);
-        if (ctx.state === 'suspended') {
-          try {
-            await ctx.resume();
-            console.log('ctx.resume() completed, state:', ctx.state);
-          } catch (e) {
-            console.warn('AudioContext resume falhou:', e);
-            return;
-          }
-        }
-        if (ctx.state === 'running') {
-          unlocked = true;
-          console.log('AudioContext desbloqueado, id=', ctx._id, 'state=', ctx.state);
-          document.removeEventListener('pointerdown', unlock);
-          document.removeEventListener('click', unlock);
-          document.removeEventListener('keydown', unlock);
-          document.removeEventListener('touchstart', unlock);
-        } else {
-          console.warn('AudioContext ainda não running:', ctx.state);
-        }
-      };
-      document.addEventListener('pointerdown', unlock);
-      document.addEventListener('click', unlock);
-      document.addEventListener('keydown', unlock);
-      document.addEventListener('touchstart', unlock);
-    })();
-
     class SoundEffects {
-      static playDoorKnock() {
-        if (!store.state.settings?.soundEnabled) return;
-        try {
-          const ctx = getAudioContext();
-          console.log('playDoorKnock ctx.id=', ctx._id, 'state=', ctx.state);
-          if (ctx.state !== 'running') {
-            console.warn('AudioContext não está running:', ctx.state);
-            return;
-          }
-          const masterGain = ctx.createGain();
-          masterGain.gain.value = 0.5;
-          masterGain.connect(ctx.destination);
-
-          const noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 0.15, ctx.sampleRate);
-          const noiseData = noiseBuffer.getChannelData(0);
-          for (let i = 0; i < noiseData.length; i++) {
-            noiseData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.02));
-          }
-
-          const knockTimes = [0, 0.32, 0.64];
-          knockTimes.forEach((t, idx) => {
-            const startTime = ctx.currentTime + t;
-
-            const noiseSource = ctx.createBufferSource();
-            noiseSource.buffer = noiseBuffer;
-            const noiseFilter = ctx.createBiquadFilter();
-            noiseFilter.type = 'bandpass';
-            noiseFilter.frequency.value = 800 + idx * 50;
-            noiseFilter.Q.value = 2.5;
-            const noiseGain = ctx.createGain();
-            noiseGain.gain.setValueAtTime(0.6, startTime);
-            noiseGain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.12);
-            noiseSource.connect(noiseFilter);
-            noiseFilter.connect(noiseGain);
-            noiseGain.connect(masterGain);
-            noiseSource.start(startTime);
-            noiseSource.stop(startTime + 0.15);
-
-            const osc = ctx.createOscillator();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(120 - idx * 10, startTime);
-            osc.frequency.exponentialRampToValueAtTime(60, startTime + 0.15);
-            const oscGain = ctx.createGain();
-            oscGain.gain.setValueAtTime(0.4, startTime);
-            oscGain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.2);
-            osc.connect(oscGain);
-            oscGain.connect(masterGain);
-            osc.start(startTime);
-            osc.stop(startTime + 0.2);
-          });
-        } catch (e) {
-          console.error('Erro ao sintetizar Toc Toc:', e);
-        }
-      }
-
       static playBip() {
-        if (!store.state.settings?.soundEnabled) return;
         try {
-          const ctx = getAudioContext();
-          if (ctx.state === 'suspended') return;
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
           osc.type = 'sine';
@@ -1422,6 +1246,7 @@
           osc.start();
           osc.stop(ctx.currentTime + 0.12);
         } catch (e) {
+          // Ignora caso navegador bloqueie áudio antes de interação
         }
       }
     }
@@ -1484,11 +1309,7 @@
 
       static async register({ username, displayName, email, password, confirmPassword }) {
         if (!username || !email || !password) throw new Error('Preencha todos os campos obrigatórios.');
-        if (password.length < 8) throw new Error('A senha deve ter pelo menos 8 caracteres.');
-        if (!/[A-Z]/.test(password)) throw new Error('A senha deve conter ao menos uma letra maiúscula.');
-        if (!/[a-z]/.test(password)) throw new Error('A senha deve conter ao menos uma letra minúscula.');
-        if (!/[0-9]/.test(password)) throw new Error('A senha deve conter ao menos um número.');
-        if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>/?]/.test(password)) throw new Error('A senha deve conter ao menos um caractere especial.');
+        if (password.length < 6) throw new Error('A senha deve ter pelo menos 6 caracteres.');
         if (password !== confirmPassword) throw new Error('As senhas não coincidem.');
 
         store.setState({ isLoading: true });
@@ -1533,15 +1354,14 @@
                 username: userData.username,
                 displayName: userData.display_name || userData.username,
                 email: userData.email,
-                status: userData.status || 'offline',
+                status: 'online',
                 bio: userData.bio || '',
                 avatarColor: '#D2B48C',
                 avatarUrl: userData.avatar_url,
                 bannerUrl: userData.banner_url || null,
                 bannerIsVideo: userData.banner_url ? ['mp4', 'webm'].includes(userData.banner_url.split('.').pop().toLowerCase()) : null,
                 frameId: userData.frame_id || null,
-                profileColor: userData.profile_color || null,
-                isAdmin: userData.is_admin || false
+                profileColor: userData.profile_color || null
               }
             }
           });
@@ -2562,37 +2382,6 @@
         });
         const input = document.getElementById('chat-message-input');
         if (input) input.focus();
-      },
-
-      async adminSearchUser() {
-        const input = document.getElementById('admin-search-input');
-        const q = input ? input.value.trim() : '';
-        if (!q) { ToastManager.show('Digite um username.', 'warning'); return; }
-        try {
-          const results = await api.request('/admin/users/search?q=' + encodeURIComponent(q), { method: 'GET' });
-          const el = document.getElementById('admin-search-result');
-          if (!el) return;
-          if (!results || results.length === 0) {
-            el.innerHTML = '<p class="text-sm text-bip-muted">Nenhum usuário encontrado.</p>';
-            return;
-          }
-          el.innerHTML = results.map(u => '<div class="p-3 rounded-xl bg-bip-elevated border border-bip-border mb-2">' +
-            '<p class="text-sm font-medium text-bip-text">' + ToastManager.escape(u.display_name || u.username) + '</p>' +
-            '<p class="text-xs text-bip-muted">@' + ToastManager.escape(u.username) + (u.is_online ? ' (online)' : ' (offline)') + '</p>' +
-            '<button onclick="Actions.adminSendTocToc(\'' + ToastManager.jsEscape(u.username) + '\')" class="mt-2 px-3 py-1.5 rounded-lg bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">Enviar Toc Toc</button>' +
-            '</div>').join('');
-        } catch (e) {
-          ToastManager.show(e.message || 'Erro na busca.', 'error');
-        }
-      },
-
-      async adminSendTocToc(username) {
-        try {
-          const res = await api.request('/admin/toc-toc', { method: 'POST', body: JSON.stringify({ username }) });
-          ToastManager.show(res.message || 'Enviado!', res.status === 'sent' ? 'success' : 'info');
-        } catch (e) {
-          ToastManager.show(e.message || 'Erro ao enviar.', 'error');
-        }
       },
 
       clearReplyingTo() {
@@ -5516,8 +5305,7 @@
           { id: 'groups', label: 'Grupos', icon: 'groups', badge: pendingInvites },
           { id: 'notifications', label: 'Notificações', icon: 'bell', badge: unreadNotifs },
           { id: 'profile', label: 'Meu Perfil', icon: 'user', badge: 0 },
-          { id: 'settings', label: 'Configurações', icon: 'settings', badge: 0 },
-          ...(store.state.session?.user?.isAdmin ? [{ id: 'admin', label: 'Administração', icon: 'shield', badge: 0 }] : [])
+          { id: 'settings', label: 'Configurações', icon: 'settings', badge: 0 }
         ];
 
         return `
@@ -6022,23 +5810,6 @@
       renderMainContent(state) {
         const nav = state.activeNav;
 
-        // --- VIEW: ADMIN ---
-        if (nav === 'admin') {
-          return `
-            <div class="flex-1 flex flex-col h-full min-w-0 p-6">
-              <h2 class="text-lg font-bold text-bip-text mb-4">Administração — Toc Toc</h2>
-              <div class="max-w-md space-y-4">
-                <div>
-                  <label class="text-xs text-bip-muted mb-1 block">Pesquisar usuário por username</label>
-                  <input id="admin-search-input" type="text" placeholder="username" class="w-full px-3 py-2 rounded-xl bg-bip-elevated border border-bip-border text-bip-text text-sm focus:outline-none focus:border-bip-sand" />
-                </div>
-                <button onclick="Actions.adminSearchUser()" class="px-4 py-2 rounded-xl bg-bip-sand text-bip-bg text-sm font-semibold hover:bg-bip-sandHover transition">Buscar</button>
-                <div id="admin-search-result" class="mt-4"></div>
-              </div>
-            </div>
-          `;
-        }
-
         // --- VIEW: CONVERSAS PRIVADAS (DMs) ---
         if (nav === 'dms') {
           const conv = state.conversations.find(c => c.id === state.selectedConversationId);
@@ -6059,7 +5830,7 @@
                     <h2 class="text-sm font-bold text-bip-text truncate" onclick="Actions.viewProfile('${conv.participant.id}')">${conv.participant.displayName}</h2>
                     <p class="text-[11px] text-bip-muted flex items-center gap-1.5">
                       <span class="w-1.5 h-1.5 rounded-full ${conv.participant.status === 'online' ? 'bg-bip-emerald' : 'bg-bip-subtle'}"></span>
-                      <span>${(store.state.usersLookup[conv.participant.id]?.status || conv.participant.status) === 'online' ? 'Online agora' : 'Ausente'} • @${conv.participant.username}</span>
+                      <span>${conv.participant.status === 'online' ? 'Online agora' : 'Ausente'} • @${conv.participant.username}</span>
                     </p>
                   </div>
                 </div>
@@ -6118,7 +5889,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         <div class="flex items-center gap-3 px-4 py-2.5 rounded-2xl border ${
                           isMe ? 'bg-bip-sand text-bip-bg border-bip-sandHover' : 'bg-bip-elevated text-bip-text border-bip-border'
                         }">
-                          <button onclick="SoundEffects.playBip(); ToastManager.show('Reproduzindo mensagem de voz', 'info')"
+                          <button onclick="SoundEffects.playBip(); ToastManager.show('Reproduzindo ${m.content}', 'info')"
                             class="w-7 h-7 rounded-full flex items-center justify-center ${isMe ? 'bg-bip-bg text-bip-sand' : 'bg-bip-sand text-bip-bg'}">
                             ${Assets.icon('play', 'w-3.5 h-3.5')}
                           </button>
@@ -6254,7 +6025,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
 
                       return `
                         <div class="flex items-center justify-between p-4 rounded-2xl bg-bip-elevated border border-bip-border" onclick="Actions.viewProfile(${u.id})">
-                          <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="Actions.viewProfile(${u.id})">
+                          <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
                             ${Components.avatarWithFrame(u, 'md')}
                             <div class="min-w-0">
                               <div class="text-sm font-semibold text-bip-text truncate">${u.displayName}</div>
