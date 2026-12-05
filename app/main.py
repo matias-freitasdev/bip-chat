@@ -152,6 +152,8 @@ async def api_ok():
     return {"msg": "api funciounando"}
 
 
-@app.get("/chat", response_class=FileResponse)
-async def chat_ui():
-    return FileResponse(os.path.join(os.path.dirname(__file__), "..", "veja.html"))
+import socketio
+from app.socketio_server import sio
+
+fastapi_app = app
+app = socketio.ASGIApp(sio, other_asgi_app=fastapi_app)

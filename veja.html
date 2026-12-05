@@ -152,6 +152,7 @@
       animation: bipMiniDotJump 1.1s infinite ease-in-out 0.32s;
     }
   </style>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 </head>
 
 <body class="bg-bip-bg text-bip-text antialiased selection:bg-bip-sand selection:text-bip-bg">
@@ -2586,9 +2587,10 @@
         }
       },
 
-      async selectConversation(convId) {
-        store.setState({ replyingTo: null });
-        this.clearAllTyping();
+       async selectConversation(convId) {
+         store.setState({ replyingTo: null });
+         this.clearAllTyping();
+         if (typeof window.joinSocketIOConversation === 'function') window.joinSocketIOConversation(convId);
         const conversations = store.state.conversations.map(c =>
           c.id === convId ? { ...c, unreadCount: 0 } : c
         );
@@ -7390,6 +7392,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
     store.subscribe(renderApp);
     window.onload = async () => {
       if (store.state.session) {
+        if (typeof window.connectSocketIO === 'function' && store.state.session.accessToken) {
+          window.connectSocketIO(store.state.session.accessToken);
+        }
         store.setState({ isLoading: true });
         renderApp(store.state);
         try {
@@ -7436,6 +7441,55 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
     </button>
   </div>
 
+<script>
+  (function() {
+    if (typeof io === 'undefined') return;
+    window.joinSocketIOConversation = function(conversationId) {
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit('conversation:join', { conversation_id: conversationId }, (res) => {
+        if (!res || !res.success) console.warn('[Socket.IO] join failed', res);
+      });
+    };
+    window.markSocketIOAllNotificationsRead = function() {
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit('notification:mark_all_as_read', {}, (res) => {
+        if (!res || !res.success) console.warn('[Socket.IO] mark_all_as_read failed', res);
+      });
+    };
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit('notification:mark_as_read', { notification_id: notificationId }, (res) => {
+        if (!res || !res.success) console.warn('[Socket.IO] mark_as_read failed', res);
+      });
+    };
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit('conversation:leave', { conversation_id: conversationId });
+    };
+      const s = window.__socketio;
+      if (!s) return;
+      s.emit(start ? 'typing:start' : 'typing:stop', { conversation_id: conversationId });
+    };
+      const s = window.__socketio;
+      if (!s) { cb && cb({success:false}); return; }
+      s.emit('message:send', { conversation_id: conversationId, content }, (res) => { cb && cb(res); });
+    };
+    window.connectSocketIO = function(token) {
+      if (window.__socketio) return window.__socketio;
+      const socket = io(window.location.origin, { auth: { token }, transports: ['websocket','polling'] });
+      socket.on('connect', () => console.log('[Socket.IO] connected'));
+      socket.on('typing:start', (d) => { if (typeof Actions !== 'undefined' && Actions.handleTypingStart) Actions.handleTypingStart(d.conversation_id, d); });
+      socket.on('notification:unread_count', (d) => {
+        if (typeof notificationService !== 'undefined' && notificationService.setUnreadCount) notificationService.setUnreadCount(d.count);
+      });
+      socket.on('disconnect', () => console.log('[Socket.IO] disconnected'));
+      window.__socketio = socket;
+      return socket;
+    };
+  })();
+</script>
 </body>
 
 </html>
