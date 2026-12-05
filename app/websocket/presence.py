@@ -2,7 +2,7 @@ import asyncio
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Callable, Awaitable
+from typing import Awaitable, Callable
 
 from fastapi import WebSocket
 
@@ -32,6 +32,7 @@ class PresenceManager:
 
     async def register(self, info: ConnectionInfo) -> None:
         import logging
+
         user_id = info.user_id
         was_online = self.is_online(user_id)
 
@@ -42,10 +43,16 @@ class PresenceManager:
 
         if not was_online and self.is_online(user_id):
             # Broadcast to others (exclude self by not sending to own connections)
-            await self._broadcast({"type": "presence:update", "data": {"user_id": user_id, "status": "online"}})
+            await self._broadcast(
+                {
+                    "type": "presence:update",
+                    "data": {"user_id": user_id, "status": "online"},
+                }
+            )
 
     async def unregister(self, connection_id: str) -> None:
         import logging
+
         entry = self._index.pop(connection_id, None)
         if entry is None:
             return
@@ -54,7 +61,12 @@ class PresenceManager:
         conns.pop(connection_id, None)
         if not conns:
             self._connections.pop(user_id, None)
-            await self._broadcast({"type": "presence:update", "data": {"user_id": user_id, "status": "offline"}})
+            await self._broadcast(
+                {
+                    "type": "presence:update",
+                    "data": {"user_id": user_id, "status": "offline"},
+                }
+            )
 
     def is_online(self, user_id: int) -> bool:
         return user_id in self._connections and len(self._connections[user_id]) > 0
@@ -81,12 +93,27 @@ class PresenceManager:
     async def cleanup_stale(self, timeout_seconds: int = 60) -> None:
         now = datetime.now(timezone.utc)
         stale: list[str] = []
-        for user_id, conns in list(self._connections.items()):
+
+        for conns in list(self._connections.values()):
             for cid, info in list(conns.items()):
-                if (now - info.last_heartbeat).total_seconds() > timeout_seconds:
+                elapsed = (now - info.last_heartbeat).total_seconds()
+
+                if elapsed > timeout_seconds:
                     info.alive = False
                     stale.append(cid)
+
         for cid in stale:
+            info = self.get_connection(cid)
+
+            if info is not None:
+                try:
+                    await info.websocket.close(
+                        code=1001,
+                        reason="heartbeat_timeout",
+                    )
+                except Exception:
+                    pass
+
             await self.unregister(cid)
 
     def get_connections_for_user(self, user_id: int) -> dict[str, ConnectionInfo]:

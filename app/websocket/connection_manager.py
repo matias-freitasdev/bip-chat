@@ -47,7 +47,9 @@ class ConnectionManager:
         """
         return self._current_token(conversation_id, user_id) == token
 
-    def disconnect(self, conversation_id: int, user_id: int, websocket: WebSocket) -> None:
+    def disconnect(
+        self, conversation_id: int, user_id: int, websocket: WebSocket
+    ) -> None:
         """Disconnect a user from a conversation room."""
         if conversation_id not in self.connections:
             return
@@ -68,35 +70,25 @@ class ConnectionManager:
         if not self.connections[conversation_id]:
             del self.connections[conversation_id]
 
-    def kick_user(self, conversation_id: int, user_id: int) -> None:
-        """Immediately invalidate all WebSocket sessions for a user in a conversation.
-
-        Increments the session token so that any existing connection with
-        an older token will be rejected on the next message. Also closes
-        all open WebSocket connections for that user in that conversation.
-        """
+    async def kick_user(self, conversation_id: int, user_id: int) -> None:
         self.session_tokens[(conversation_id, user_id)] = (
             self._current_token(conversation_id, user_id) + 1
         )
 
-        user_connections = self.connections.get(conversation_id, {}).get(user_id, [])
-        for websocket in list(user_connections):
-            try:
-                import asyncio
+        user_connections = list(
+            self.connections.get(conversation_id, {}).get(user_id, [])
+        )
 
-                asyncio.get_event_loop().create_task(
-                    websocket.close(code=1008, reason="removed_from_conversation")
+        for websocket in user_connections:
+            try:
+                await websocket.close(
+                    code=1008,
+                    reason="removed_from_conversation",
                 )
             except Exception:
                 pass
-            # Remove from the tracking structure
-            if websocket in user_connections:
-                user_connections.remove(websocket)
-
-        if not user_connections:
-            self.conversations_get(conversation_id).pop(user_id, None)
-        if not self.conversations_get(conversation_id):
-            self.connections.pop(conversation_id, None)
+            finally:
+                self.disconnect(conversation_id, user_id, websocket)
 
     def conversations_get(self, conversation_id: int) -> dict[int, list[WebSocket]]:
         """Get the user-connections dict for a conversation (or empty dict)."""
@@ -131,7 +123,9 @@ class ConnectionManager:
                     self.disconnect(conversation_id, uid, websocket)
                     break
 
-    def get_connected_participants(self, conversation_id: int) -> dict[int, list[WebSocket]]:
+    def get_connected_participants(
+        self, conversation_id: int
+    ) -> dict[int, list[WebSocket]]:
         """Get all connected participants for a conversation."""
         if conversation_id not in self.connections:
             return {}
@@ -171,7 +165,8 @@ class NotificationConnectionManager:
             return
 
         disconnected: list[WebSocket] = []
-        for websocket in user_connections:
+
+        for websocket in list(user_connections):
             try:
                 await websocket.send_json(message)
             except Exception:

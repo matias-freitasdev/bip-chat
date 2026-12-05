@@ -94,11 +94,6 @@ async def websocket_endpoint(
         while True:
             raw_data = await websocket.receive_text()
 
-            try:
-                presence_manager.update_heartbeat(notif_conn_id)
-            except Exception:
-                pass
-
             # Update heartbeat
             try:
                 presence_manager.update_heartbeat(conn_id)
@@ -270,144 +265,137 @@ async def websocket_endpoint(
             del manager.connections[conversation_id]
 
 
+
 @router.websocket("/notifications")
 async def notifications_websocket(
     websocket: WebSocket,
     token: str | None = None,
-    session: "AsyncSession" = Depends(get_session),
+    session: AsyncSession = Depends(get_session),
 ):
-    """WebSocket endpoint for real-time notifications (independent from conversations)."""
-    # Step 1: Authenticate the connection via JWT token BEFORE accepting
+    """WebSocket endpoint for real-time notifications."""
+
+    import logging
+
+    logger = logging.getLogger(__name__)
+
     user = await validate_token_password_version(token, session)
+
     if user is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    # Accept the connection now that authentication succeeded
     await websocket.accept()
 
-    # Step 2: Connect the user to the notification stream
-    await notification_manager.connect(user.id, websocket)
+    notif_conn_id = str(uuid.uuid4())
+    manager_connected = False
+    presence_registered = False
 
-    # Send unread count immediately after connecting
-    from app.services.notification import NotificationService
-    from app.repository.notification import NotificationRepository
-    notification_service = NotificationService(
-        session,
-        notification_repo=NotificationRepository(session),
-    )
-    unread = await notification_service.get_unread_count(user.id)
     try:
-        await websocket.send_json(
-            {
-                "type": "unread_count",
-                "data": {"count": unread.count},
-            }
+        await notification_manager.connect(user.id, websocket)
+        manager_connected = True
+
+        await presence_manager.register(
+            ConnectionInfo(
+                connection_id=notif_conn_id,
+                user_id=user.id,
+                ws_type="notification",
+                conversation_id=None,
+                websocket=websocket,
+            )
         )
-    except Exception:
-        pass
+        presence_registered = True
 
-    # Send presence snapshot
-    try:
+        from app.services.notification import NotificationService
+        from app.repository.notification import NotificationRepository
+
+        notification_service = NotificationService(
+            session,
+            notification_repo=NotificationRepository(session),
+        )
+
+        unread = await notification_service.get_unread_count(user.id)
+
+        await websocket.send_json({
+            "type": "unread_count",
+            "data": {"count": unread.count},
+        })
+
         await websocket.send_json({
             "type": "presence:snapshot",
-            "data": {"online_users": presence_manager.get_online_user_ids()},
+            "data": {
+                "online_users": presence_manager.get_online_user_ids()
+            },
         })
-    except Exception:
-        pass
 
-    # Register in presence manager (triggers broadcast to others)
-    notif_conn_id = str(uuid.uuid4())
-    await presence_manager.register(ConnectionInfo(
-        connection_id=notif_conn_id,
-        user_id=user.id,
-        ws_type="notification",
-        conversation_id=None,
-        websocket=websocket,
-    ))
-
-    # Keep the connection alive and handle incoming messages (e.g., mark as read)
-    try:
         while True:
             raw_data = await websocket.receive_text()
 
+            presence_manager.update_heartbeat(notif_conn_id)
             try:
-                import json
                 data = json.loads(raw_data)
             except json.JSONDecodeError:
-                error_event = {
+                await websocket.send_json({
                     "type": "error",
                     "data": {
                         "code": "INVALID_JSON",
                         "message": "Invalid JSON payload.",
                     },
-                }
-                try:
-                    await websocket.send_json(error_event)
-                except Exception:
-                    break
+                })
                 continue
 
-            event_type: str | None = data.get("type")
+            event_type = data.get("type")
             notification_id = data.get("notification_id")
 
             if event_type == "mark_as_read" and notification_id is not None:
-                from app.services.notification import NotificationService
-                notification_service = NotificationService(
-                    session,
-                    notification_repo=NotificationRepository(session),
-                )
                 updated = await notification_service.mark_as_read(
                     notification_id=notification_id,
                     recipient_id=user.id,
                 )
+
                 if updated:
                     unread = await notification_service.get_unread_count(user.id)
-                    try:
-                        await websocket.send_json(
-                            {
-                                "type": "unread_count",
-                                "data": {"count": unread.count},
-                            }
-                        )
-                    except Exception:
-                        break
+
+                    await websocket.send_json({
+                        "type": "unread_count",
+                        "data": {"count": unread.count},
+                    })
+
             elif event_type == "mark_all_as_read":
-                from app.services.notification import NotificationService
-                notification_service = NotificationService(
-                    session,
-                    notification_repo=NotificationRepository(session),
+                await notification_service.mark_all_as_read(
+                    recipient_id=user.id
                 )
-                await notification_service.mark_all_as_read(recipient_id=user.id)
+
                 unread = await notification_service.get_unread_count(user.id)
-                try:
-                    await websocket.send_json(
-                        {
-                            "type": "unread_count",
-                            "data": {"count": unread.count},
-                        }
-                    )
-                except Exception:
-                    break
+
+                await websocket.send_json({
+                    "type": "unread_count",
+                    "data": {"count": unread.count},
+                })
+
             else:
-                error_event = {
+                await websocket.send_json({
                     "type": "error",
                     "data": {
                         "code": "UNKNOWN_EVENT",
-                        "message": "Unknown event type. Use mark_as_read or mark_all_as_read.",
+                        "message": (
+                            "Unknown event type. Use mark_as_read "
+                            "or mark_all_as_read."
+                        ),
                     },
-                }
-                try:
-                    await websocket.send_json(error_event)
-                except Exception:
-                    break
-                continue
+                })
 
     except WebSocketDisconnect:
-        pass
-    except Exception as e:
-        import logging
-        logging.getLogger(__name__).error(f"WebSocket notification error: {e}")
+        logger.info("Notification WebSocket disconnected: user_id=%s", user.id)
+
+    except Exception:
+        logger.exception(
+            "Notification WebSocket error: user_id=%s",
+            user.id,
+        )
+
     finally:
-        await presence_manager.unregister(notif_conn_id)
-        notification_manager.disconnect(user.id, websocket)
+        if presence_registered:
+            await presence_manager.unregister(notif_conn_id)
+
+        if manager_connected:
+            notification_manager.disconnect(user.id, websocket)
