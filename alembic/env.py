@@ -56,11 +56,29 @@ def _encode_database_url(url: str) -> str:
 
 
 def _get_database_url() -> str:
-    """Obtém a DATABASE_URL da variável de ambiente, com fallback para o ini."""
+    """Obtém a DATABASE_URL da variável de ambiente/.env, com fallback para o ini."""
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except Exception:
+        pass
+    from app.core.config import settings, normalize_database_url
+
+    url = settings.database_url_normalized
+    if url:
+        return url
     env_url = os.getenv("DATABASE_URL")
     if env_url:
-        return env_url
-    return config.get_main_option("sqlalchemy.url")
+        return normalize_database_url(env_url)
+    ini_url = config.get_main_option("sqlalchemy.url")
+    is_dev = os.getenv("ENV", "").lower() == "development"
+    if is_dev and ini_url and ini_url.startswith("sqlite"):
+        return ini_url
+    raise RuntimeError(
+        "DATABASE_URL não está definida. Em produção (ENV != development), "
+        "configure DATABASE_URL antes de executar as migrations. "
+        "Fallback para SQLite não é permitido."
+    )
 
 
 # other values from the config, defined by the needs of env.py,
@@ -118,10 +136,10 @@ async def run_migrations_online_async() -> None:
     is_async = "+aiosqlite" in url or "+asyncpg" in url or "+mysql+asyncmy" in url
 
     if is_async:
-        connectable = create_async_engine(
-            url,
-            poolclass=pool.NullPool,
-        )
+        kwargs = {"poolclass": pool.NullPool}
+        if "+asyncpg" in url:
+            kwargs["connect_args"] = {"ssl": "require"}
+        connectable = create_async_engine(url, **kwargs)
         async with connectable.connect() as connection:
             await connection.run_sync(do_migrations)
         await connectable.dispose()

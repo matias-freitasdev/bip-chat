@@ -3,13 +3,18 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel import SQLModel
 from sqlalchemy.pool import NullPool
 
-from app.core.config import settings
+from app.core.config import settings, normalize_database_url
 
-db_url = settings.DATABASE_URL
+db_url = normalize_database_url(settings.DATABASE_URL)
 ECHO_SQL = settings.ECHO_SQL
 TESTING = settings.TESTING
 
-_engine_kwargs = {"echo": ECHO_SQL, "pool_pre_ping": True}
+# Determine connect_args for SSL (Neon requires SSL)
+connect_args = {}
+if db_url.startswith("postgresql+asyncpg"):
+    connect_args["ssl"] = "require"
+
+_engine_kwargs = {"echo": ECHO_SQL, "pool_pre_ping": True, "connect_args": connect_args}
 if TESTING:
     _engine_kwargs["poolclass"] = NullPool
 else:
