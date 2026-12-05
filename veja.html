@@ -606,6 +606,12 @@
 
         this.conversationSockets.set(conversationId, socket);
 
+        socket.onopen = () => {
+          if (this._reconnectAttemptCounts) this._reconnectAttemptCounts.delete(conversationId);
+          store.setState({ wsStatus: 'connected' });
+          this.maybeStopPolling();
+        };
+
         socket.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
@@ -664,28 +670,109 @@
 
         socket.onclose = () => {
           this.conversationSockets.delete(conversationId);
+          if (this._intentionalDisconnects && this._intentionalDisconnects.has(conversationId)) return;
+          this.scheduleConversationReconnect(conversationId);
+          this.startSafetyPolling();
           if (this.conversationSockets.size === 0) {
-            store.setState({ wsStatus: 'disconnected' });
+            store.setState({ wsStatus: 'reconnecting' });
           }
         };
 
         socket.onerror = (e) => {
           console.error('[WS error]', e);
-          this.conversationSockets.delete(conversationId);
         };
 
         store.setState({ wsStatus: 'connected' });
       }
 
       disconnectConversation(conversationId) {
+        if (!this._intentionalDisconnects) this._intentionalDisconnects = new Set();
+        this._intentionalDisconnects.add(conversationId);
         const socket = this.conversationSockets.get(conversationId);
         if (socket) {
           socket.close();
           this.conversationSockets.delete(conversationId);
         }
+        if (this._reconnectTimers && this._reconnectTimers.has(conversationId)) {
+          clearTimeout(this._reconnectTimers.get(conversationId));
+          this._reconnectTimers.delete(conversationId);
+        }
+      }
+
+      scheduleConversationReconnect(conversationId) {
+        if (!this._intentionalDisconnects) this._intentionalDisconnects = new Set();
+        if (this._intentionalDisconnects.has(conversationId)) return;
+        if (!this._reconnectTimers) this._reconnectTimers = new Map();
+        if (this._reconnectTimers.has(conversationId)) return;
+        if (!this._reconnectAttemptCounts) this._reconnectAttemptCounts = new Map();
+        const attempts = this._reconnectAttemptCounts.get(conversationId) || 0;
+        const delay = Math.min(30000, 1000 * Math.pow(2, attempts));
+        this._reconnectAttemptCounts.set(conversationId, attempts + 1);
+        const t = setTimeout(async () => {
+          this._reconnectTimers.delete(conversationId);
+          this._intentionalDisconnects.delete(conversationId);
+          try {
+            if (typeof AuthService !== 'undefined' && AuthService.refreshSession) {
+              const ok = await AuthService.refreshSession();
+              if (!ok) return;
+            }
+          } catch (e) {}
+          this.connectConversation(conversationId);
+        }, delay);
+        this._reconnectTimers.set(conversationId, t);
+      }
+
+      startSafetyPolling() {
+        if (this._pollTimer) return;
+        this._pollTimer = setInterval(async () => {
+          if (this._polling) return;
+          if (!store.state.session?.accessToken) return;
+          this._polling = true;
+          try {
+            if (typeof AuthService !== 'undefined' && AuthService.loadDashboardData) {
+              await AuthService.loadDashboardData();
+            }
+            const activeConv = store.state.activeConversationId;
+            if (activeConv && typeof Actions !== 'undefined' && typeof Actions.loadMessages === 'function') {
+              await Actions.loadMessages(activeConv);
+            }
+          } catch (e) {
+            console.error('[safety poll]', e);
+          } finally {
+            this._polling = false;
+          }
+        }, 5000);
+      }
+
+      async syncNow() {
+        try {
+          if (typeof AuthService !== 'undefined' && AuthService.loadDashboardData) {
+            await AuthService.loadDashboardData();
+          }
+        } catch (e) { console.error('[syncNow]', e); }
+      }
+
+      maybeStopPolling() {
+        if (this._intentionalClose) return;
+        const noConvTimers = !this._reconnectTimers || this._reconnectTimers.size === 0;
+        const noNotifTimer = !this._reconnectTimer;
+        const notifOpen = this.notificationSocket && this.notificationSocket.readyState === 1;
+        const allConvOpen = [...this.conversationSockets.values()].every(s => s && s.readyState === 1);
+        const hasConvSockets = this.conversationSockets.size > 0;
+        const convOk = !hasConvSockets || allConvOpen;
+        if (noConvTimers && noNotifTimer && notifOpen && convOk) {
+          this.stopSafetyPolling();
+        }
+      }
+
+      stopSafetyPolling() {
+        if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; }
+        this._polling = false;
       }
 
       disconnectAllConversations() {
+        if (!this._intentionalDisconnects) this._intentionalDisconnects = new Set();
+        for (const conversationId of this.conversationSockets.keys()) this._intentionalDisconnects.add(conversationId);
         for (const [conversationId, socket] of this.conversationSockets) {
           try {
             socket.close();
@@ -694,6 +781,7 @@
           }
         }
         this.conversationSockets.clear();
+        if (this._reconnectTimers) { for (const t of this._reconnectTimers.values()) clearTimeout(t); this._reconnectTimers.clear(); }
         store.setState({ wsStatus: 'disconnected' });
       }
 
@@ -701,15 +789,22 @@
        * Conecta ao WebSocket global de notificações: /ws/notifications?token={jwt}
        */
       connectNotifications() {
-        if (this.notificationSocket) return;
         const token = store.state.session?.accessToken;
         if (!token) return;
+        this._intentionalClose = false;
+        if (this.notificationSocket && this.notificationSocket.readyState < 2) return;
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? '127.0.0.1:8000' : 'bip-chat.onrender.com';
-        this.notificationSocket = new WebSocket(
-          `${protocol}//${wsHost}/ws/notifications?token=${token}`
-        );
+        try {
+          this.notificationSocket = new WebSocket(
+            `${protocol}//${wsHost}/ws/notifications?token=${token}`
+          );
+        } catch (e) {
+          this.notificationSocket = null;
+          this.scheduleNotificationReconnect();
+          return;
+        }
 
         this.notificationSocket.onmessage = (event) => {
           try {
@@ -734,18 +829,56 @@
 
         this.notificationSocket.onclose = () => {
           this.notificationSocket = null;
+          if (this._intentionalClose) return;
+          this.scheduleNotificationReconnect();
+          this.startSafetyPolling();
         };
 
         this.notificationSocket.onerror = (e) => {
           console.error('[WS notification error]', e);
         };
+        this.notificationSocket.onopen = () => {
+          this._reconnectAttempts = 0;
+          this.clearNotificationReconnectTimer();
+          this.maybeStopPolling();
+          this.syncNow && this.syncNow();
+        };
+      }
+
+      scheduleNotificationReconnect() {
+        if (this._intentionalClose) return;
+        if (this._reconnectTimer) return;
+        const delay = Math.min(30000, 1000 * Math.pow(2, this._reconnectAttempts || 0));
+        this._reconnectAttempts = (this._reconnectAttempts || 0) + 1;
+        this._reconnectTimer = setTimeout(async () => {
+          this._reconnectTimer = null;
+          try {
+            if (typeof AuthService !== 'undefined' && AuthService.refreshSession) {
+              const ok = await AuthService.refreshSession();
+              if (!ok) return;
+            }
+          } catch (e) {}
+          this.connectNotifications();
+        }, delay);
+      }
+
+      clearNotificationReconnectTimer() {
+        if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
       }
 
       disconnectNotifications() {
+        this._intentionalClose = true;
+        this.clearNotificationReconnectTimer();
         if (this.notificationSocket) {
-          this.notificationSocket.close();
+          try { this.notificationSocket.close(); } catch (e) {}
           this.notificationSocket = null;
         }
+      }
+
+      reconnectNotificationsAfterLogin() {
+        this._intentionalClose = false;
+        this._reconnectAttempts = 0;
+        this.connectNotifications();
       }
 
       handleIncomingMessage(conversationId, message) {
@@ -1696,6 +1829,7 @@
 
       static logout() {
         Actions.clearAllTyping();
+        wsClient.stopSafetyPolling();
         wsClient.disconnectAllConversations();
         wsClient.disconnectNotifications();
         store.setState({
