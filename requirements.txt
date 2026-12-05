@@ -22,3 +22,4 @@ uvicorn==0.54.0
 pillow==11.0.0
 pydantic-settings==2.16.3
 alembic==1.20.1
+greenlet==3.5.6
