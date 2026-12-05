@@ -3,7 +3,9 @@
 // Nenhum endpoint é inventado. Todos correspondem a rotas existentes.
 // Este arquivo serve de referência para integração futura (Blocos 5-7).
 
-export const API_BASE_URL = '';
+export const API_BASE_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+  ? ''
+  : 'https://bip-chat.onrender.com';
 
 // =====================================================================
 // AUTENTICAÇÃO

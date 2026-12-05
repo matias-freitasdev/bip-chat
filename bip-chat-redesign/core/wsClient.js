@@ -9,7 +9,9 @@
 
 import { authService } from './authService.js';
 
-const WS_BASE_URL = 'ws://localhost:8000';
+const WS_BASE_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+  ? 'ws://localhost:8000'
+  : 'wss://bip-chat.onrender.com';
 const RECONNECT_BASE_DELAY = 1000;
 const MAX_RECONNECT_DELAY = 30000;
 const HEARTBEAT_INTERVAL = 25000;

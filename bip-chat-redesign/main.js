@@ -75,13 +75,23 @@ function init() {
   console.log('[TRACE] Chamando restoreSession()...');
   authService.restoreSession().then((result) => {
     console.log('[TRACE] restoreSession() resolved:', JSON.stringify(result));
-    if (!result.success) {
+    if (!result.success && !appRendered) {
       console.log('[TRACE]   -> Chamando renderAuth() via restoreSession');
       renderAuth();
     } else {
       console.log('[TRACE]   -> restoreSession bem-sucedido, não chamando renderAuth');
     }
+  }).catch((err) => {
+    console.error('[TRACE] restoreSession() rejeitado:', err);
+    if (!authService.isAuthenticated && !appRendered) {
+      renderAuth();
+    }
   });
+
+  // Garantir que a tela de login apareça mesmo se restoreSession não resolver
+  if (!authService.isAuthenticated && !appRendered) {
+    renderAuth();
+  }
 
   if (mobileToggle && backdrop) {
     mobileToggle.addEventListener('click', toggleRailDrawer);
