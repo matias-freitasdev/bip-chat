@@ -59,13 +59,13 @@ async def disconnect(sid):
         await presence_manager.unregister(conn_id)
 
 
-@sio.event
+@sio.on("notification:mark_as_read")
 async def notification_mark_as_read(sid, data, callback=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     if not user_id:
         if callback:
-            callback({"success": False, "error": "unauthorized"})
+            callback({"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}})
         return
     notification_id = (data or {}).get("notification_id")
     async for session in get_session():
@@ -75,17 +75,17 @@ async def notification_mark_as_read(sid, data, callback=None):
         unread = await notif_service.get_unread_count(user_id)
         await sio.emit("notification:unread_count", {"count": unread.count}, to=f"user:{user_id}")
         if callback:
-            callback({"success": True})
+            callback({"success": True, "data": {}})
         break
 
 
-@sio.event
+@sio.on("notification:mark_all_as_read")
 async def notification_mark_all_as_read(sid, data=None, callback=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     if not user_id:
         if callback:
-            callback({"success": False, "error": "unauthorized"})
+            callback({"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}})
         return
     async for session in get_session():
         notif_service = NotificationService(session, notification_repo=NotificationRepository(session))
@@ -93,7 +93,7 @@ async def notification_mark_all_as_read(sid, data=None, callback=None):
         unread = await notif_service.get_unread_count(user_id)
         await sio.emit("notification:unread_count", {"count": unread.count}, to=f"user:{user_id}")
         if callback:
-            callback({"success": True})
+            callback({"success": True, "data": {}})
         break
 
 
@@ -105,22 +105,22 @@ from app.repository.friendship import FriendshipRepository
 
 # ... (append before socket_app)
 
-@sio.event
+@sio.on("conversation:join")
 async def conversation_join(sid, data, callback=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     if not user_id:
-        if callback: callback({"success": False, "error": "unauthorized"})
+        if callback: callback({"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}})
         return
     conversation_id = (data or {}).get("conversation_id")
     if conversation_id is None:
-        if callback: callback({"success": False, "error": "missing conversation_id"})
+        if callback: callback({"success": False, "error": {"code": "INVALID_PAYLOAD", "message": "missing conversation_id"}})
         return
     async for session in get_session():
         # validate conversation exists
         conv = (await session.exec(select(Conversation).where(Conversation.id == conversation_id))).first()
         if conv is None:
-            if callback: callback({"success": False, "error": "conversation not found"})
+            if callback: callback({"success": False, "error": {"code": "NOT_FOUND", "message": "conversation not found"}})
             return
         # participant check
         part = (await session.exec(select(ConversationParticipant).where(
@@ -128,41 +128,41 @@ async def conversation_join(sid, data, callback=None):
             ConversationParticipant.user_id == user_id,
         ))).first()
         if part is None:
-            if callback: callback({"success": False, "error": "not a participant"})
+            if callback: callback({"success": False, "error": {"code": "FORBIDDEN", "message": "not a participant"}})
             return
         await sio.enter_room(sid, f"conversation:{conversation_id}")
-        if callback: callback({"success": True})
+        if callback: callback({"success": True, "data": {}})
         break
 
 
-@sio.event
+@sio.on("conversation:leave")
 async def conversation_leave(sid, data, callback=None):
     conversation_id = (data or {}).get("conversation_id")
     if conversation_id is not None:
         await sio.leave_room(sid, f"conversation:{conversation_id}")
-    if callback: callback({"success": True})
+    if callback: callback({"success": True, "data": {}})
 
 
-@sio.event
+@sio.on("message:send")
 async def message_send(sid, data, callback=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     if not user_id:
-        if callback: callback({"success": False, "error": "unauthorized"})
+        if callback: callback({"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}})
         return
     conversation_id = (data or {}).get("conversation_id")
     content = (data or {}).get("content")
     if not conversation_id or not content or not content.strip():
-        if callback: callback({"success": False, "error": "invalid payload"})
+        if callback: callback({"success": False, "error": {"code": "INVALID_PAYLOAD", "message": "invalid payload"}})
         return
     if len(content) > 5000:
-        if callback: callback({"success": False, "error": "message too long"})
+        if callback: callback({"success": False, "error": {"code": "MESSAGE_TOO_LONG", "message": "message too long"}})
         return
     async for session in get_session():
         from app.models.user import User as UserDB
         user = await session.get(UserDB, user_id)
         if user is None:
-            if callback: callback({"success": False, "error": "user not found"})
+            if callback: callback({"success": False, "error": {"code": "NOT_FOUND", "message": "user not found"}})
             return
         # participant check
         part = (await session.exec(select(ConversationParticipant).where(
@@ -170,13 +170,13 @@ async def message_send(sid, data, callback=None):
             ConversationParticipant.user_id == user_id,
         ))).first()
         if part is None:
-            if callback: callback({"success": False, "error": "not a participant"})
+            if callback: callback({"success": False, "error": {"code": "FORBIDDEN", "message": "not a participant"}})
             return
         service = ConversationService(session, friendship_repo=FriendshipRepository(session))
         try:
             persisted = await service.send_message(current_user=user, conversation_id=conversation_id, content=content.strip())
         except Exception as e:
-            if callback: callback({"success": False, "error": str(e)})
+            if callback: callback({"success": False, "error": {"code": "INTERNAL_ERROR", "message": str(e)}})
             return
         broadcast_message = {
             "id": persisted.id,
@@ -194,26 +194,26 @@ async def message_send(sid, data, callback=None):
         }
         await sio.emit("message:new", broadcast_message, room=f"conversation:{conversation_id}", skip_sid=sid)
         if callback:
-            callback({"success": True, "message": broadcast_message})
+            callback({"success": True, "data": {"message": broadcast_message}})
         break
 
 
-@sio.event
+@sio.on("typing:start")
 async def typing_start(sid, data=None, callback=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     conversation_id = (data or {}).get("conversation_id")
     if user_id and conversation_id:
         await sio.emit("typing:start", {"user_id": user_id, "conversation_id": conversation_id}, room=f"conversation:{conversation_id}", skip_sid=sid)
-    if callback: callback({"success": True})
+    if callback: callback({"success": True, "data": {}})
 
 
-@sio.event
+@sio.on("typing:stop")
 async def typing_stop(sid, data=None, callback=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     conversation_id = (data or {}).get("conversation_id")
     if user_id and conversation_id:
         await sio.emit("typing:stop", {"user_id": user_id, "conversation_id": conversation_id}, room=f"conversation:{conversation_id}", skip_sid=sid)
-    if callback: callback({"success": True})
+    if callback: callback({"success": True, "data": {}})
 

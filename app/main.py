@@ -156,4 +156,5 @@ import socketio
 from app.socketio_server import sio
 
 fastapi_app = app
-app = socketio.ASGIApp(sio, other_asgi_app=fastapi_app)
+socket_app = socketio.ASGIApp(sio, other_asgi_app=fastapi_app)
+app = fastapi_app
