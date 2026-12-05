@@ -1251,6 +1251,21 @@
       }
     }
 
+
+    // Helper para extrair mensagem de erro de respostas FastAPI (detail pode ser string ou array)
+    function extractErrorDetail(err, fallback) {
+      if (!err) return fallback;
+      if (typeof err.detail === 'string') return err.detail;
+      if (Array.isArray(err.detail) && err.detail.length > 0) {
+        const first = err.detail[0];
+        if (typeof first === 'string') return first;
+        if (first && typeof first.msg === 'string') return first.msg;
+        return fallback;
+      }
+      if (typeof err.message === 'string') return err.message;
+      return fallback;
+    }
+
     // ============================================================================
     // 6. AUTH SERVICE
     // ============================================================================
@@ -1279,7 +1294,7 @@
 
           if (!response.ok) {
             const err = await response.json().catch(() => ({ detail: 'Erro ao fazer login' }));
-            throw new Error(err.detail || 'Erro ao fazer login');
+            throw new Error(extractErrorDetail(err, 'Erro ao fazer login'));
           }
 
           const data = await response.json();
@@ -1309,7 +1324,11 @@
 
       static async register({ username, displayName, email, password, confirmPassword }) {
         if (!username || !email || !password) throw new Error('Preencha todos os campos obrigatórios.');
-        if (password.length < 6) throw new Error('A senha deve ter pelo menos 6 caracteres.');
+        if (password.length < 8) throw new Error('A senha deve ter pelo menos 8 caracteres.');
+        if (!/[A-Z]/.test(password)) throw new Error('A senha deve conter pelo menos uma letra maiúscula.');
+        if (!/[a-z]/.test(password)) throw new Error('A senha deve conter pelo menos uma letra minúscula.');
+        if (!/[0-9]/.test(password)) throw new Error('A senha deve conter pelo menos um número.');
+        if (!/[!@#$%^&*()_+\-=\[\]{}|;:,.<>?/~`]/.test(password)) throw new Error('A senha deve conter pelo menos um caractere especial.');
         if (password !== confirmPassword) throw new Error('As senhas não coincidem.');
 
         store.setState({ isLoading: true });
@@ -1323,12 +1342,12 @@
 
           if (response.status === 409) {
             const err = await response.json().catch(() => ({ detail: 'Este email já está em uso.' }));
-            throw new Error(err.detail || 'Este email já está em uso.');
+            throw new Error(extractErrorDetail(err, 'Este email já está em uso.'));
           }
 
           if (!response.ok) {
             const err = await response.json().catch(() => ({ detail: 'Erro ao cadastrar' }));
-            throw new Error(err.detail || 'Erro ao cadastrar');
+            throw new Error(extractErrorDetail(err, 'Erro ao cadastrar'));
           }
 
           await response.json();
