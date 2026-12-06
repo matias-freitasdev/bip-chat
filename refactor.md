@@ -1,14 +1,17 @@
-# Investigação definitiva — duplicação
+# Pedido de amizade em tempo real
 
-## Evidência no banco
-- Mesagens duplicadas possuem `client_request_id = NULL`.
-- Registros criados em pares com ~100ms de diferença.
-- Isso indica que a idempotência não está sendo aplicada porque a chave não chega ao backend ou o envio ocorre duas vezes.
+## Estado atual
+- Backend emite `notification:new` tipo `friend_request_received` via Socket.IO para `user:{addressee_id}`.
+- Frontend possui listener e `handleFriendRequestReceived` que atualiza `friendRequests.incoming` e exibe toast.
 
-## Hipóteses
-1. Frontend pode estar usando versão em cache.
-2. Fallback REST pode estar executando mesmo após Socket.IO.
-3. Listener/form submit pode disparar duas vezes.
+## Possível causa do "precisa F5"
+- Cache do navegador ou Socket.IO não autenticado para o usuário destinatário.
+- UI não atualiza lista automaticamente se a aba de amigos não estiver aberta.
+
+## Recomendação
+- Verificar se o destinatário está conectado ao Socket.IO (console).
+- Abrir aba de amigos para ver atualização.
+- Se persistir, adicionar reload da lista ao receber o evento.
 
 ## Status
-Sem correção adicional. Aguardando validação manual e logs de rede.
+Sem alteração de código. Aguardando validação.

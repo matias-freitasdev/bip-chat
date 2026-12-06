@@ -315,6 +315,13 @@ class TestChannelWebSocket:
             data = json.loads(resp)
             assert data["type"] == "message"
 
+            # O outro participante também recebeu o broadcast; consumir antes
+            # da remoção para não confundir com a resposta do próximo envio.
+            resp2 = await asyncio.wait_for(ws2.recv(), timeout=5.0)
+            data2 = json.loads(resp2)
+            assert data2["type"] == "message"
+            assert data2["data"]["content"] == "Antes da remoção"
+
             # Owner removes member from group via REST
             async with httpx.AsyncClient(base_url=base_url) as http_client:
                 resp = await http_client.delete(
@@ -326,11 +333,14 @@ class TestChannelWebSocket:
             # Member's WebSocket should now be revoked: next message should fail
             try:
                 await ws2.send(json.dumps({"type": "message", "content": "Após remoção"}))
-                # If send succeeds, try to receive (should fail or receive error)
+                # If send succeeds, aguardar o evento de erro. Outros eventos
+                # (ex.: group.member_removed) podem chegar antes e são ignorados.
                 try:
-                    response = await asyncio.wait_for(ws2.recv(), timeout=5.0)
-                    data = json.loads(response)
-                    assert data.get("type") == "error"
+                    while True:
+                        response = await asyncio.wait_for(ws2.recv(), timeout=5.0)
+                        data = json.loads(response)
+                        if data.get("type") == "error":
+                            break
                 except (asyncio.TimeoutError, websockets.exceptions.ConnectionClosedError):
                     pass
             except websockets.exceptions.ConnectionClosedError:

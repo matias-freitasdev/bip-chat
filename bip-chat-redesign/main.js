@@ -24,6 +24,7 @@ import { notificationWsService } from './services/notificationWsService.js';
 import { wsClient } from './core/wsClient.js';
 import { createToast } from './components/uiPrimitives.js';
 import { loadDemoDataIntoStore } from './demo/demoFixture.js';
+import { friendshipWsService, initFriendshipWs } from './core/friendshipWsService.js';
 
 // Seleção de elementos DOM
 const appEl = document.getElementById('app');
@@ -99,6 +100,10 @@ function init() {
   }
 
   console.log('Bip Chat Redesign — inicializado. Bloco 7 — Notificações e Configurações.');
+
+  // Inicializar service de amizades via WebSocket/Socket.IO para atualizações em tempo real
+  // Isso será conectado quando o usuário se autenticar (via authService.subscribe em init())
+  initFriendshipWs();
 
   window.closeAllDrawers = closeAllDrawers;
 }

@@ -60,13 +60,11 @@ async def disconnect(sid):
 
 
 @sio.on("notification:mark_as_read")
-async def notification_mark_as_read(sid, data, callback=None):
+async def notification_mark_as_read(sid, data):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     if not user_id:
-        if callback:
-            callback({"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}})
-        return
+        return {"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}}
     notification_id = (data or {}).get("notification_id")
     async for session in get_session():
         notif_service = NotificationService(session, notification_repo=NotificationRepository(session))
@@ -74,27 +72,21 @@ async def notification_mark_as_read(sid, data, callback=None):
             await notif_service.mark_as_read(notification_id=notification_id, recipient_id=user_id)
         unread = await notif_service.get_unread_count(user_id)
         await sio.emit("notification:unread_count", {"count": unread.count}, to=f"user:{user_id}")
-        if callback:
-            callback({"success": True, "data": {}})
-        break
+        return {"success": True, "data": {}}
 
 
 @sio.on("notification:mark_all_as_read")
-async def notification_mark_all_as_read(sid, data=None, callback=None):
+async def notification_mark_all_as_read(sid, data=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     if not user_id:
-        if callback:
-            callback({"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}})
-        return
+        return {"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}}
     async for session in get_session():
         notif_service = NotificationService(session, notification_repo=NotificationRepository(session))
         await notif_service.mark_all_as_read(recipient_id=user_id)
         unread = await notif_service.get_unread_count(user_id)
         await sio.emit("notification:unread_count", {"count": unread.count}, to=f"user:{user_id}")
-        if callback:
-            callback({"success": True, "data": {}})
-        break
+        return {"success": True, "data": {}}
 
 
 from sqlmodel import select
@@ -106,77 +98,67 @@ from app.repository.friendship import FriendshipRepository
 # ... (append before socket_app)
 
 @sio.on("conversation:join")
-async def conversation_join(sid, data, callback=None):
+async def conversation_join(sid, data):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     if not user_id:
-        if callback: callback({"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}})
-        return
+        return {"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}}
     conversation_id = (data or {}).get("conversation_id")
     if conversation_id is None:
-        if callback: callback({"success": False, "error": {"code": "INVALID_PAYLOAD", "message": "missing conversation_id"}})
-        return
+        return {"success": False, "error": {"code": "INVALID_PAYLOAD", "message": "missing conversation_id"}}
     async for session in get_session():
         # validate conversation exists
         conv = (await session.exec(select(Conversation).where(Conversation.id == conversation_id))).first()
         if conv is None:
-            if callback: callback({"success": False, "error": {"code": "NOT_FOUND", "message": "conversation not found"}})
-            return
+            return {"success": False, "error": {"code": "NOT_FOUND", "message": "conversation not found"}}
         # participant check
         part = (await session.exec(select(ConversationParticipant).where(
             ConversationParticipant.conversation_id == conversation_id,
             ConversationParticipant.user_id == user_id,
         ))).first()
         if part is None:
-            if callback: callback({"success": False, "error": {"code": "FORBIDDEN", "message": "not a participant"}})
-            return
+            return {"success": False, "error": {"code": "FORBIDDEN", "message": "not a participant"}}
         await sio.enter_room(sid, f"conversation:{conversation_id}")
-        if callback: callback({"success": True, "data": {}})
-        break
+        return {"success": True, "data": {}}
 
 
 @sio.on("conversation:leave")
-async def conversation_leave(sid, data, callback=None):
+async def conversation_leave(sid, data):
     conversation_id = (data or {}).get("conversation_id")
     if conversation_id is not None:
         await sio.leave_room(sid, f"conversation:{conversation_id}")
-    if callback: callback({"success": True, "data": {}})
+    return {"success": True, "data": {}}
 
 
 @sio.on("message:send")
-async def message_send(sid, data, callback=None):
+async def message_send(sid, data):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     if not user_id:
-        if callback: callback({"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}})
-        return
+        return {"success": False, "error": {"code": "UNAUTHORIZED", "message": "unauthorized"}}
     conversation_id = (data or {}).get("conversation_id")
     content = (data or {}).get("content")
     reply_to_id = (data or {}).get("reply_to_id")
     client_request_id = (data or {}).get("client_request_id")
     if not conversation_id or not content or not content.strip():
-        if callback: callback({"success": False, "error": {"code": "INVALID_PAYLOAD", "message": "invalid payload"}})
-        return
+        return {"success": False, "error": {"code": "INVALID_PAYLOAD", "message": "invalid payload"}}
     if len(content) > 5000:
-        if callback: callback({"success": False, "error": {"code": "MESSAGE_TOO_LONG", "message": "message too long"}})
-        return
+        return {"success": False, "error": {"code": "MESSAGE_TOO_LONG", "message": "message too long"}}
     async for session in get_session():
         from app.models.user import User as UserDB
         user = await session.get(UserDB, user_id)
         if user is None:
-            if callback: callback({"success": False, "error": {"code": "NOT_FOUND", "message": "user not found"}})
-            return
+            return {"success": False, "error": {"code": "NOT_FOUND", "message": "user not found"}}
         # participant check
         part = (await session.exec(select(ConversationParticipant).where(
             ConversationParticipant.conversation_id == conversation_id,
             ConversationParticipant.user_id == user_id,
         ))).first()
         if part is None:
-            if callback: callback({"success": False, "error": {"code": "FORBIDDEN", "message": "not a participant"}})
-            return
+            return {"success": False, "error": {"code": "FORBIDDEN", "message": "not a participant"}}
         service = ConversationService(session, friendship_repo=FriendshipRepository(session))
         try:
-            persisted = await service.send_message(
+            persisted, created = await service.send_message_with_status(
                 current_user=user,
                 conversation_id=conversation_id,
                 content=content.strip(),
@@ -184,8 +166,7 @@ async def message_send(sid, data, callback=None):
                 client_request_id=client_request_id,
             )
         except Exception as e:
-            if callback: callback({"success": False, "error": {"code": "INTERNAL_ERROR", "message": str(e)}})
-            return
+            return {"success": False, "error": {"code": "INTERNAL_ERROR", "message": str(e)}}
         broadcast_message = {
             "id": persisted.id,
             "conversation_id": persisted.conversation_id,
@@ -200,28 +181,29 @@ async def message_send(sid, data, callback=None):
             "reply_to_sender_id": persisted.reply_to_sender_id,
             "reply_to_sender_name": persisted.reply_to_sender_name,
         }
-        await sio.emit("message:new", broadcast_message, room=f"conversation:{conversation_id}", skip_sid=sid)
-        if callback:
-            callback({"success": True, "data": {"message": broadcast_message}})
-        break
+        # Só notifica os demais participantes quando a mensagem é nova.
+        # Reenvios idempotentes (mesmo client_request_id) apenas devolvem o ACK.
+        if created:
+            await sio.emit("message:new", broadcast_message, room=f"conversation:{conversation_id}", skip_sid=sid)
+        return {"success": True, "data": {"message": broadcast_message}}
 
 
 @sio.on("typing:start")
-async def typing_start(sid, data=None, callback=None):
+async def typing_start(sid, data=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     conversation_id = (data or {}).get("conversation_id")
     if user_id and conversation_id:
         await sio.emit("typing:start", {"user_id": user_id, "conversation_id": conversation_id}, room=f"conversation:{conversation_id}", skip_sid=sid)
-    if callback: callback({"success": True, "data": {}})
+    return {"success": True, "data": {}}
 
 
 @sio.on("typing:stop")
-async def typing_stop(sid, data=None, callback=None):
+async def typing_stop(sid, data=None):
     sess = await sio.get_session(sid)
     user_id = sess.get("user_id") if sess else None
     conversation_id = (data or {}).get("conversation_id")
     if user_id and conversation_id:
         await sio.emit("typing:stop", {"user_id": user_id, "conversation_id": conversation_id}, room=f"conversation:{conversation_id}", skip_sid=sid)
-    if callback: callback({"success": True, "data": {}})
+    return {"success": True, "data": {}}
 

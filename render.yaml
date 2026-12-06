@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: bip-chat-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:socket_app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.0
+      - key: ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_SSL
+        value: require
+      # Configure a URL do Postgres do Render no dashboard do serviço.
+      - key: DATABASE_URL
+        sync: false
+      # Ajuste para o domínio real do Netlify.
+      - key: ALLOWED_ORIGINS
+        value: https://bip-chat.netlify.app
