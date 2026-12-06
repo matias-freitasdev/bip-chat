@@ -119,3 +119,21 @@ class NotificationRepository:
         await self.session.flush()
         await self.session.commit()
         return True
+
+    async def delete_by_event_source(
+        self,
+        event_source_type: str,
+        event_source_id: str,
+    ) -> bool:
+        """Exclui a notificação associada a um evento de origem, se existir."""
+        notification = await self.get_by_event_source(
+            event_source_type=event_source_type,
+            event_source_id=event_source_id,
+        )
+        if not notification:
+            return False
+        await self.session.delete(notification)
+        await self.session.flush()
+        await self.session.commit()
+        return True
+        return True

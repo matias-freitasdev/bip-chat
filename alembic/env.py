@@ -138,7 +138,20 @@ async def run_migrations_online_async() -> None:
     if is_async:
         kwargs = {"poolclass": pool.NullPool}
         if "+asyncpg" in url:
-            kwargs["connect_args"] = {"ssl": "require"}
+            # Em produção (Render/Postgres gerenciado) o SSL é obrigatório.
+            # Localmente (docker-compose) o Postgres não tem SSL configurado.
+            # DATABASE_SSL pode forçar "require" ou "disable" explicitamente.
+            from urllib.parse import urlparse
+
+            host = (urlparse(url).hostname or "").lower()
+            ssl_setting = os.getenv("DATABASE_SSL", "").strip().lower()
+            if ssl_setting in ("require", "true", "1", "yes"):
+                ssl_mode = "require"
+            elif ssl_setting in ("disable", "false", "0", "no"):
+                ssl_mode = False
+            else:
+                ssl_mode = False if host in ("localhost", "127.0.0.1", "::1") else "require"
+            kwargs["connect_args"] = {"ssl": ssl_mode}
         connectable = create_async_engine(url, **kwargs)
         async with connectable.connect() as connection:
             await connection.run_sync(do_migrations)

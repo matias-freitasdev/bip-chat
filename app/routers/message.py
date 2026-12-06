@@ -28,7 +28,7 @@ async def send_message(
     service: ConversationService = Depends(get_conversation_service),
 ) -> MessageRead:
     """Enviar uma mensagem em uma conversa."""
-    response = await service.send_message(
+    response, created = await service.send_message_with_status(
         current_user=current_user,
         conversation_id=conversation_id,
         content=message_data.content,
@@ -36,26 +36,28 @@ async def send_message(
         client_request_id=message_data.client_request_id,
     )
 
-    # Broadcast via WebSocket para os demais participantes
-    broadcast_message = {
-        "type": "message",
-        "data": {
-            "id": response.id,
-            "conversation_id": response.conversation_id,
-            "sender_id": response.sender_id,
-            "sender_name": response.sender_name,
-            "sender_avatar_url": response.sender_avatar_url,
-            "content": response.content,
-            "created_at": response.created_at if response.created_at else "",
-            "reply_to_id": response.reply_to_id,
-            "reply_to_content": response.reply_to_content,
-            "reply_to_sender_id": response.reply_to_sender_id,
-            "reply_to_sender_name": response.reply_to_sender_name,
-        },
-    }
-    await manager.broadcast_to_conversation(
-        conversation_id, broadcast_message, exclude_user_id=current_user.id
-    )
+    # Broadcast via WebSocket apenas quando uma nova mensagem foi persistida.
+    # Reenvios idempotentes não devem gerar evento duplicado.
+    if created:
+        broadcast_message = {
+            "type": "message",
+            "data": {
+                "id": response.id,
+                "conversation_id": response.conversation_id,
+                "sender_id": response.sender_id,
+                "sender_name": response.sender_name,
+                "sender_avatar_url": response.sender_avatar_url,
+                "content": response.content,
+                "created_at": response.created_at if response.created_at else "",
+                "reply_to_id": response.reply_to_id,
+                "reply_to_content": response.reply_to_content,
+                "reply_to_sender_id": response.reply_to_sender_id,
+                "reply_to_sender_name": response.reply_to_sender_name,
+            },
+        }
+        await manager.broadcast_to_conversation(
+            conversation_id, broadcast_message, exclude_user_id=current_user.id
+        )
 
     return response
 

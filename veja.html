@@ -581,8 +581,37 @@
     // ============================================================================
     // 4. API CLIENT & WEBSOCKET CLIENT (Prontos para endpoints reais FastAPI)
     // ============================================================================
+    // URL do backend. Em produção (Netlify) aponta para o Render.
+    // Pode ser sobrescrita sem alterar o arquivo via:
+    //   - ?api=https://seu-backend.onrender.com
+    //   - localStorage.setItem('bip_api_url', 'https://seu-backend.onrender.com')
+    //   - <meta name="bip-api-url" content="https://seu-backend.onrender.com">
+    const BIP_API_BASE_URL = (() => {
+      const normalize = (value) => (value || '').trim().replace(/\/+$/, '');
+      const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+      try {
+        const fromQuery = new URLSearchParams(window.location.search).get('api');
+        if (fromQuery) {
+          const normalized = normalize(fromQuery);
+          localStorage.setItem('bip_api_url', normalized);
+          return normalized;
+        }
+      } catch (e) { }
+      // Em localhost, o padrão é sempre o backend local. Para apontar para
+      // outro backend use ?api=https://...
+      if (isLocal) return 'http://127.0.0.1:8000';
+      try {
+        const stored = normalize(localStorage.getItem('bip_api_url'));
+        if (stored) return stored;
+      } catch (e) { }
+      const fromMeta = normalize(document.querySelector('meta[name="bip-api-url"]')?.content);
+      if (fromMeta) return fromMeta;
+      return 'https://bip-chat.onrender.com';
+    })();
+    window.BIP_API_BASE_URL = BIP_API_BASE_URL;
+
     class ApiClient {
-      constructor(baseUrl = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') ? 'http://127.0.0.1:8000' : 'https://bip-chat.onrender.com') {
+      constructor(baseUrl = BIP_API_BASE_URL) {
         this.baseUrl = baseUrl;
       }
 
@@ -642,10 +671,10 @@
         const token = store.state.session?.accessToken;
         if (!token || !conversationId) return;
 
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? '127.0.0.1:8000' : 'bip-chat.onrender.com';
+        const backendUrl = new URL(BIP_API_BASE_URL);
+        const protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
         const socket = new WebSocket(
-          `${protocol}//${wsHost}/ws/conversations/${conversationId}?token=${token}`
+          `${protocol}//${backendUrl.host}/ws/conversations/${conversationId}?token=${token}`
         );
 
         this.conversationSockets.set(conversationId, socket);
@@ -839,11 +868,11 @@
         this._intentionalClose = false;
         if (this.notificationSocket && this.notificationSocket.readyState < 2) return;
 
-        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsHost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' ? '127.0.0.1:8000' : 'bip-chat.onrender.com';
+        const backendUrl = new URL(BIP_API_BASE_URL);
+        const protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
         try {
           this.notificationSocket = new WebSocket(
-            `${protocol}//${wsHost}/ws/notifications?token=${token}`
+            `${protocol}//${backendUrl.host}/ws/notifications?token=${token}`
           );
         } catch (e) {
           this.notificationSocket = null;
@@ -1173,6 +1202,79 @@
           `${friendInfo.displayName} agora está na sua lista de amigos!`,
           'success'
         );
+      }
+
+      /**
+       * A solicitação enviada foi recusada: remove da lista de enviados.
+       */
+      handleFriendRequestDeclined(data) {
+        if (!data || data.friendship_id == null) return;
+        const friendshipId = data.friendship_id;
+
+        store.setState({
+          friendRequests: {
+            ...store.state.friendRequests,
+            outgoing: store.state.friendRequests.outgoing.filter(
+              (r) => String(r.id) !== String(friendshipId)
+            ),
+          },
+        });
+        ToastManager.show('Sua solicitação de amizade foi recusada.', 'info');
+      }
+
+      /**
+       * A solicitação recebida foi cancelada pelo remetente.
+       */
+      handleFriendRequestCancelled(data) {
+        if (!data || data.friendship_id == null) return;
+        const friendshipId = data.friendship_id;
+        const username = data.requester_username || 'Usuário';
+
+        store.setState({
+          friendRequests: {
+            ...store.state.friendRequests,
+            incoming: store.state.friendRequests.incoming.filter(
+              (r) => String(r.id) !== String(friendshipId)
+            ),
+          },
+          notifications: store.state.notifications.filter(
+            (n) => !(n.type === 'friend_request_received'
+              && String(n.actorId) === String(data.requester_id))
+          ),
+        });
+        ToastManager.show(`${username} cancelou a solicitação de amizade.`, 'info');
+      }
+
+      /**
+       * A amizade foi removida pelo outro usuário.
+       */
+      handleFriendRemoved(data) {
+        if (!data) return;
+        const removedBy = data.user_id;
+        if (removedBy == null) return;
+        const username = data.username || 'Usuário';
+
+        const removedConversations = store.state.conversations.filter(
+          (c) => c.participant && String(c.participant.id) === String(removedBy)
+        );
+        removedConversations.forEach((c) => {
+          if (wsClient && wsClient.disconnectConversation) {
+            wsClient.disconnectConversation(c.id);
+          }
+        });
+        const removedIds = new Set(removedConversations.map((c) => String(c.id)));
+
+        store.setState({
+          friends: store.state.friends.filter((f) => String(f.id) !== String(removedBy)),
+          conversations: store.state.conversations.filter(
+            (c) => !removedIds.has(String(c.id))
+          ),
+          selectedConversationId:
+            removedIds.has(String(store.state.selectedConversationId))
+              ? null
+              : store.state.selectedConversationId,
+        });
+        ToastManager.show(`${username} removeu você da lista de amigos.`, 'info');
       }
 
       /**
@@ -1515,6 +1617,9 @@
 
           store.setState({ isLoading: false });
           wsClient.connectNotifications();
+          if (typeof window.connectSocketIO === 'function') {
+            window.connectSocketIO(store.state.session.accessToken);
+          }
           ToastManager.show(`Bem-vindo de volta, ${store.state.session.user.displayName}!`, 'success');
           return store.state.session;
         } catch (error) {
@@ -1915,6 +2020,11 @@
         wsClient.stopSafetyPolling();
         wsClient.disconnectAllConversations();
         wsClient.disconnectNotifications();
+        if (window.__socketio) {
+          try { window.__socketio.disconnect(); } catch (e) { }
+          window.__socketio = null;
+        }
+        wsClient.processedIds.clear();
         store.setState({
           session: null,
           selectedConversationId: null,
@@ -2827,6 +2937,8 @@
 
         const convId = store.state.selectedConversationId;
         if (!convId) return;
+        if (input.dataset.sending === 'true') return;
+        input.dataset.sending = 'true';
 
         let created = null;
         try {
@@ -2902,6 +3014,8 @@
         } catch (e) {
           console.error('[sendDmMessage]', e);
           ToastManager.show('Não foi possível enviar a mensagem.', 'error');
+        } finally {
+          delete input.dataset.sending;
         }
       },
 
@@ -2999,6 +3113,9 @@
             store.setState({ selectedChannelId: defaultChannel.id });
             await this.loadChannelMessages(defaultChannel.conversationId, defaultChannel.id);
             wsClient.connectConversation(defaultChannel.conversationId);
+            if (typeof window.joinSocketIOConversation === 'function') {
+              window.joinSocketIOConversation(defaultChannel.conversationId);
+            }
           }
         } catch (e) {
           console.error('[loadGroupChannels]', e);
@@ -3177,6 +3294,9 @@
           const channel = group.channels.find(ch => ch.id === channelId);
           if (channel && channel.conversationId) {
             wsClient.connectConversation(channel.conversationId);
+            if (typeof window.joinSocketIOConversation === 'function') {
+              window.joinSocketIOConversation(channel.conversationId);
+            }
             if (channel.messages.length === 0) {
               this.loadChannelMessages(channel.conversationId, channelId);
             }
@@ -3191,8 +3311,6 @@
         if (!input) return;
         const text = input.value.trim();
         if (!text) return;
-        if (input.dataset.sending === 'true') return;
-        input.dataset.sending = 'true';
 
         const { selectedGroupId, selectedChannelId, session } = store.state;
         if (!selectedChannelId) return;
@@ -3203,6 +3321,9 @@
         if (!group) return;
         const channel = group.channels.find(ch => ch.id === selectedChannelId);
         if (!channel || !channel.conversationId) return;
+
+        if (input.dataset.sending === 'true') return;
+        input.dataset.sending = 'true';
 
         try {
           const requestId = crypto.randomUUID();
@@ -3282,8 +3403,9 @@
         } catch (e) {
           console.error('[sendChannelMessage]', e);
           input.value = '';
-          delete input.dataset.sending;
           ToastManager.show('Não foi possível enviar a mensagem.', 'error');
+        } finally {
+          delete input.dataset.sending;
         }
       },
 
@@ -4350,7 +4472,7 @@
             }],
             friendRequests: {
               ...store.state.friendRequests,
-              incoming: store.state.friendRequests.incoming.filter(r => r.id !== friendshipId)
+              incoming: store.state.friendRequests.incoming.filter(r => String(r.id) !== String(friendshipId))
             },
             isLoading: false
           });
@@ -4384,12 +4506,12 @@
             throw new Error(err.detail || 'Erro ao recusar solicitação');
           }
 
-          await response.json();
+          // 204 No Content: não há corpo JSON para ler.
 
           store.setState({
             friendRequests: {
               ...store.state.friendRequests,
-              incoming: store.state.friendRequests.incoming.filter(r => r.id !== friendshipId)
+              incoming: store.state.friendRequests.incoming.filter(r => String(r.id) !== String(friendshipId))
             },
             isLoading: false
           });
@@ -4428,12 +4550,12 @@
             throw new Error(err.detail || 'Erro ao cancelar solicitação');
           }
 
-          await response.json();
+          // 204 No Content: não há corpo JSON para ler.
 
           store.setState({
             friendRequests: {
               ...store.state.friendRequests,
-              outgoing: store.state.friendRequests.outgoing.filter(r => r.id !== friendshipId)
+              outgoing: store.state.friendRequests.outgoing.filter(r => String(r.id) !== String(friendshipId))
             },
             isLoading: false
           });
@@ -4497,10 +4619,23 @@
             throw new Error(err.detail || 'Erro ao remover amizade');
           }
 
-          await response.json();
+          // 204 No Content: não há corpo JSON para ler.
+          const removedConversations = store.state.conversations.filter(
+            (c) => c.participant && String(c.participant.id) === String(userId)
+          );
+          removedConversations.forEach((c) => {
+            if (wsClient && wsClient.disconnectConversation) {
+              wsClient.disconnectConversation(c.id);
+            }
+          });
+          const removedIds = new Set(removedConversations.map((c) => String(c.id)));
 
           store.setState({
-            friends: store.state.friends.filter(f => f.id !== userId),
+            friends: store.state.friends.filter(f => String(f.id) !== String(userId)),
+            conversations: store.state.conversations.filter(c => !removedIds.has(String(c.id))),
+            selectedConversationId: removedIds.has(String(store.state.selectedConversationId))
+              ? null
+              : store.state.selectedConversationId,
             isLoading: false
           });
 
@@ -7560,8 +7695,10 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
         const timer = setTimeout(() => {
           if (!settled) {
             settled = true;
-            // Timeout após emissão: não tentar REST automaticamente
-            resolve({ __timeout: true });
+            // ACK não chegou (ou conexão caiu). Devolver null faz o chamador
+            // usar o REST com a MESMA client_request_id; a idempotência do
+            // backend evita duplicar caso o Socket.IO já tenha persistido.
+            resolve(null);
           }
         }, 10000);
         s.emit('message:send', { conversation_id: convId, content: text, client_request_id: clientRequestId }, (res) => {
@@ -7581,20 +7718,31 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
     };
     window.connectSocketIO = function(token) {
       if (window.__socketio) return window.__socketio;
-      const socket = io('http://127.0.0.1:8000', { auth: { token }, transports: ['websocket','polling'] });
+      const backendUrl = window.BIP_API_BASE_URL || 'http://127.0.0.1:8000';
+      const socket = io(backendUrl, { auth: { token }, transports: ['websocket','polling'] });
       socket.on('connect', () => console.log('[Socket.IO] connected'));
       socket.on('typing:start', (d) => { if (typeof Actions !== 'undefined' && Actions.handleTypingStart) Actions.handleTypingStart(d.conversation_id, d); });
       socket.on('notification:new', (n) => {
-        const d = (n && n.data) ? n.data : n;
-        if (d && d.type === 'friend_request_received') {
+        if (!n) return;
+        // Backend envia { type, data }. Alguns eventos antigos podem vir
+        // "planos"; normalize os dois formatos.
+        const type = n.type || (n.data && n.data.type);
+        const d = (n.data && typeof n.data === 'object') ? n.data : n;
+        if (type === 'friend_request_received') {
           if (typeof Actions !== 'undefined' && Actions.handleFriendRequestReceived) Actions.handleFriendRequestReceived(d);
-        } else if (d && d.type === 'friend_request_accepted') {
+        } else if (type === 'friend_request_accepted') {
           if (typeof Actions !== 'undefined' && Actions.handleFriendRequestAccepted) Actions.handleFriendRequestAccepted(d);
-        } else if (d && d.type === 'group_member_added') {
+        } else if (type === 'friend_request_declined') {
+          if (typeof Actions !== 'undefined' && Actions.handleFriendRequestDeclined) Actions.handleFriendRequestDeclined(d);
+        } else if (type === 'friend_request_cancelled') {
+          if (typeof Actions !== 'undefined' && Actions.handleFriendRequestCancelled) Actions.handleFriendRequestCancelled(d);
+        } else if (type === 'friend_removed') {
+          if (typeof Actions !== 'undefined' && Actions.handleFriendRemoved) Actions.handleFriendRemoved(d);
+        } else if (type === 'group_member_added') {
           if (typeof Actions !== 'undefined' && Actions.handleGroupMemberAdded) Actions.handleGroupMemberAdded(d);
-        } else if (d && d.type === 'group.member_removed') {
+        } else if (type === 'group.member_removed') {
           if (typeof Actions !== 'undefined' && Actions.handleGroupMemberRemoved) Actions.handleGroupMemberRemoved(d);
-        } else if (d && d.type === 'group.member_left') {
+        } else if (type === 'group.member_left') {
           if (typeof Actions !== 'undefined' && Actions.handleGroupMemberLeft) Actions.handleGroupMemberLeft(d);
         } else if (typeof Actions !== 'undefined' && Actions.handleNewNotification) {
           Actions.handleNewNotification(n);
@@ -7641,6 +7789,25 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
     };
   })();
 </script>
+  <button id="scroll-bottom-btn" style="display:none;position:fixed;bottom:80px;right:24px;z-index:50;padding:8px 12px;border-radius:9999px;background:#D2B48C;color:#1a1a1a;border:none;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);" onclick="const el=document.getElementById('messages-scroll-area');if(el){el.scrollTop=el.scrollHeight;}this.style.display='none';">↓ Novas mensagens</button>
+  <script>
+    (function(){
+      function setup(){
+        const el=document.getElementById('messages-scroll-area');
+        const btn=document.getElementById('scroll-bottom-btn');
+        if(!el||!btn) return;
+        function check(){
+          const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+          btn.style.display = nearBottom ? 'none' : 'block';
+        }
+        el.addEventListener('scroll', check);
+        check();
+        const obs=new MutationObserver(check);
+        obs.observe(el,{childList:true,subtree:true});
+      }
+      setInterval(setup,1000);
+    })();
+  </script>
 </body>
 
 </html>

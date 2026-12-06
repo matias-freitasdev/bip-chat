@@ -1,0 +1,8 @@
+[build]
+  command = "mkdir -p dist && sed \"s|https://bip-chat.onrender.com|${BIP_API_URL:-https://bip-chat.onrender.com}|g\" veja.html > dist/index.html"
+  publish = "dist"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

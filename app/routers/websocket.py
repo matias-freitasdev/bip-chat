@@ -204,7 +204,7 @@ async def websocket_endpoint(
                     session,
                     friendship_repo=FriendshipRepository(session),
                 )
-                persisted_message = await service.send_message(
+                persisted_message, created = await service.send_message_with_status(
                     current_user=user,
                     conversation_id=conversation_id,
                     content=message_create.content,
@@ -249,9 +249,12 @@ async def websocket_endpoint(
                 },
             }
 
-            await manager.broadcast_to_conversation(
-                conversation_id, broadcast_message, exclude_user_id=user.id
-            )
+            # Broadcast a mensagem aos demais participantes apenas quando ela
+            # foi criada agora. Reenvios idempotentes não duplicam o evento.
+            if created:
+                await manager.broadcast_to_conversation(
+                    conversation_id, broadcast_message, exclude_user_id=user.id
+                )
 
             # Send confirmation to the sender
             try:

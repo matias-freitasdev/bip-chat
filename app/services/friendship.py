@@ -83,9 +83,6 @@ class FriendshipService:
 
         # Verificar par canônico existente
         existing = await self.friendship_repo.get_by_canonical_pair(current_user_id, addressee_id)
-        import sys
-        # Verificar par canônico existente
-        existing = await self.friendship_repo.get_by_canonical_pair(current_user_id, addressee_id)
         if existing:
             if existing.status == "accepted":
                 raise HTTPException(
@@ -94,9 +91,21 @@ class FriendshipService:
                 )
             if existing.status == "pending":
                 if existing.addressee_id == current_user_id:
-                    # O usuário autenticado é o destinatário de uma solicitação pendente
-                    # Aceitar a existente em vez de duplicar
+                    # O usuário autenticado é o destinatário de uma solicitação pendente.
+                    # Aceitar a existente em vez de duplicar (e avisar o remetente).
                     accepted = await self.friendship_repo.update_status(existing, "accepted")
+                    await self._mark_friend_request_notification_read(accepted.id, current_user_id)
+                    addressee_username = requester.username if requester else str(current_user_id)
+                    await self._create_friend_request_accepted_notification(
+                        recipient_id=accepted.requester_id,
+                        actor_id=current_user_id,
+                        friendship_id=accepted.id,
+                        addressee_username=addressee_username,
+                    )
+                    await self.session.commit()
+                    await self.session.refresh(accepted)
+                    await self._emit_friend_request_accepted(accepted, addressee_username)
+                    await self._emit_unread_count(current_user_id)
                     return self._friendship_to_read(accepted, current_user_id), False
                 else:
                     # O usuário autenticado é o remetente de uma solicitação pendente
@@ -119,8 +128,10 @@ class FriendshipService:
                 if existing.status == "pending" and existing.addressee_id == current_user_id:
                     accepted = await self.friendship_repo.update_status(existing, "accepted")
                     await self._create_notification_after_accept(accepted, current_user_id)
+                    addressee_username = requester.username if requester else str(current_user_id)
                     await self.session.commit()
                     await self.session.refresh(accepted)
+                    await self._emit_friend_request_accepted(accepted, addressee_username)
                     return self._friendship_to_read(accepted, current_user_id), False
                 await self.session.commit()
                 await self.session.refresh(existing)
@@ -156,6 +167,12 @@ class FriendshipService:
                         "created_at": str(friendship.created_at) if friendship.created_at else "",
                     },
                 },
+                to=f"user:{addressee_id}",
+            )
+            unread = await self.notification_repo.get_unread_count(addressee_id)
+            await sio.emit(
+                "notification:unread_count",
+                {"count": unread},
                 to=f"user:{addressee_id}",
             )
         except Exception:
@@ -267,7 +284,41 @@ class FriendshipService:
                 detail="Solicitação não está pendente",
             )
 
+        requester_id = friendship.requester_id
+        friendship_pk = friendship.id
         await self.friendship_repo.delete(friendship)
+
+        # Remover a notificação pendente para que ela não fique "presa".
+        try:
+            await self.notification_repo.delete_by_event_source(
+                event_source_type="friend_request",
+                event_source_id=str(friendship_pk),
+            )
+        except Exception:
+            pass
+
+        # Avisar o remetente em tempo real para retirar o pedido da lista de enviados.
+        try:
+            await sio.emit(
+                "notification:new",
+                {
+                    "type": "friend_request_declined",
+                    "data": {
+                        "friendship_id": friendship_pk,
+                        "requester_id": requester_id,
+                        "addressee_id": current_user_id,
+                    },
+                },
+                to=f"user:{requester_id}",
+            )
+            unread = await self.notification_repo.get_unread_count(current_user_id)
+            await sio.emit(
+                "notification:unread_count",
+                {"count": unread},
+                to=f"user:{current_user_id}",
+            )
+        except Exception:
+            pass
 
     async def cancel_request(self, friendship_id: int, current_user_id: int) -> None:
         """Cancelar solicitação de amizade enviada. Apenas o remetente pode cancelar."""
@@ -290,7 +341,44 @@ class FriendshipService:
                 detail="Solicitação não está pendente",
             )
 
+        addressee_id = friendship.addressee_id
+        friendship_pk = friendship.id
+        requester = await self.user_repo.get_by_id(current_user_id)
+        requester_username = requester.username if requester else str(current_user_id)
         await self.friendship_repo.delete(friendship)
+
+        # Remover a notificação pendente do destinatário.
+        try:
+            await self.notification_repo.delete_by_event_source(
+                event_source_type="friend_request",
+                event_source_id=str(friendship_pk),
+            )
+        except Exception:
+            pass
+
+        # Avisar o destinatário em tempo real para retirar o pedido da lista de recebidos.
+        try:
+            await sio.emit(
+                "notification:new",
+                {
+                    "type": "friend_request_cancelled",
+                    "data": {
+                        "friendship_id": friendship_pk,
+                        "requester_id": current_user_id,
+                        "addressee_id": addressee_id,
+                        "requester_username": requester_username,
+                    },
+                },
+                to=f"user:{addressee_id}",
+            )
+            unread = await self.notification_repo.get_unread_count(addressee_id)
+            await sio.emit(
+                "notification:unread_count",
+                {"count": unread},
+                to=f"user:{addressee_id}",
+            )
+        except Exception:
+            pass
 
     async def get_requests_received(self, current_user_id: int) -> list[FriendshipRead]:
         """Listar solicitações de amizade recebidas (pendentes)."""
@@ -338,6 +426,15 @@ class FriendshipService:
             from app.models.conversation_participant import ConversationParticipant
             from app.models.message import Message
             from sqlmodel import select
+
+            other_user_id = (
+                friendship.addressee_id
+                if friendship.requester_id == current_user_id
+                else friendship.requester_id
+            )
+            friendship_pk = friendship.id
+            remover = await self.user_repo.get_by_id(current_user_id)
+            remover_username = remover.username if remover else str(current_user_id)
 
             # Encontrar conversas onde ambos participam
             stmt = select(ConversationParticipant).where(
@@ -401,6 +498,24 @@ class FriendshipService:
         except Exception:
             await self.friendship_repo.session.rollback()
             raise
+
+        # Avisar o outro usuário em tempo real para remover o amigo e a conversa.
+        try:
+            await sio.emit(
+                "notification:new",
+                {
+                    "type": "friend_removed",
+                    "data": {
+                        "friendship_id": friendship_pk,
+                        "user_id": current_user_id,
+                        "other_user_id": other_user_id,
+                        "username": remover_username,
+                    },
+                },
+                to=f"user:{other_user_id}",
+            )
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------
     # Notificações automáticas de amizade
@@ -472,6 +587,58 @@ class FriendshipService:
             friendship_id=friendship.id,
             addressee_username=addressee_username,
         )
+
+    async def _mark_friend_request_notification_read(
+        self,
+        friendship_id: int,
+        recipient_id: int,
+    ) -> None:
+        """Marca como lida a notificação de pedido de amizade do destinatário."""
+        try:
+            existing_notif = await self.notification_repo.get_by_event_source(
+                event_source_type="friend_request",
+                event_source_id=str(friendship_id),
+            )
+            if existing_notif and existing_notif.recipient_id == recipient_id:
+                await self.notification_repo.mark_as_read(existing_notif.id, recipient_id)
+        except Exception:
+            pass
+
+    async def _emit_friend_request_accepted(
+        self,
+        friendship: Friendship,
+        addressee_username: str,
+    ) -> None:
+        """Avisa o remetente, em tempo real, que o pedido foi aceito."""
+        try:
+            await sio.emit(
+                "notification:new",
+                {
+                    "type": "friend_request_accepted",
+                    "data": {
+                        "friendship_id": friendship.id,
+                        "requester_id": friendship.requester_id,
+                        "addressee_id": friendship.addressee_id,
+                        "addressee_username": addressee_username,
+                    },
+                },
+                to=f"user:{friendship.requester_id}",
+            )
+            await self._emit_unread_count(friendship.requester_id)
+        except Exception:
+            pass
+
+    async def _emit_unread_count(self, user_id: int) -> None:
+        """Atualiza o contador de notificações não lidas do usuário em tempo real."""
+        try:
+            unread = await self.notification_repo.get_unread_count(user_id)
+            await sio.emit(
+                "notification:unread_count",
+                {"count": unread},
+                to=f"user:{user_id}",
+            )
+        except Exception:
+            pass
 
     async def get_status_between(self, current_user_id: int, other_user_id: int) -> FriendshipStatus:
         """Consultar estado da amizade entre dois usuários."""
