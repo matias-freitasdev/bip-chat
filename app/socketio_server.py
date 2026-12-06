@@ -152,6 +152,8 @@ async def message_send(sid, data, callback=None):
         return
     conversation_id = (data or {}).get("conversation_id")
     content = (data or {}).get("content")
+    reply_to_id = (data or {}).get("reply_to_id")
+    client_request_id = (data or {}).get("client_request_id")
     if not conversation_id or not content or not content.strip():
         if callback: callback({"success": False, "error": {"code": "INVALID_PAYLOAD", "message": "invalid payload"}})
         return
@@ -174,7 +176,13 @@ async def message_send(sid, data, callback=None):
             return
         service = ConversationService(session, friendship_repo=FriendshipRepository(session))
         try:
-            persisted = await service.send_message(current_user=user, conversation_id=conversation_id, content=content.strip())
+            persisted = await service.send_message(
+                current_user=user,
+                conversation_id=conversation_id,
+                content=content.strip(),
+                reply_to_id=reply_to_id,
+                client_request_id=client_request_id,
+            )
         except Exception as e:
             if callback: callback({"success": False, "error": {"code": "INTERNAL_ERROR", "message": str(e)}})
             return

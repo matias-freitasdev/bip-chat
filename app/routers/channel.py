@@ -11,6 +11,7 @@ from app.schemas.channel import (
     ChannelUpdate,
 )
 from app.services.channel import ChannelService
+from app.socketio_server import sio
 
 
 router = APIRouter(tags=["channels"])
@@ -54,9 +55,16 @@ async def create_channel(
         is_default=data.is_default,
         category_id=data.category_id,
     )
-    return await service.create_channel(
+    result = await service.create_channel(
         group_id=group_id, current_user=current_user, data=channel_create
     )
+    try:
+        members = await service.member_repo.list_members(group_id)
+        for m in members:
+            await sio.emit("group:channel_created", {"group_id": str(group_id), "channel_id": str(result.id)}, to=f"user:{m.user_id}")
+    except Exception:
+        pass
+    return result
 
 
 @router.get(
@@ -85,9 +93,16 @@ async def update_channel(
     service: ChannelService = Depends(get_channel_service),
 ) -> ChannelRead:
     """Atualizar nome, tópico e categoria de um canal (apenas OWNER)."""
-    return await service.update_channel(
+    result = await service.update_channel(
         channel_id=channel_id, current_user=current_user, data=data
     )
+    try:
+        members = await service.member_repo.list_members(result.group_id)
+        for m in members:
+            await sio.emit("group:channel_updated", {"group_id": str(result.group_id), "channel_id": str(result.id)}, to=f"user:{m.user_id}")
+    except Exception:
+        pass
+    return result
 
 
 @router.patch(
@@ -102,9 +117,16 @@ async def move_channel(
     service: ChannelService = Depends(get_channel_service),
 ) -> ChannelRead:
     """Mover um canal para outra categoria (ou remover da categoria). Apenas OWNER."""
-    return await service.move_channel(
+    result = await service.move_channel(
         channel_id=channel_id, category_id=category_id, current_user=current_user
     )
+    try:
+        members = await service.member_repo.list_members(result.group_id)
+        for m in members:
+            await sio.emit("group:channel_updated", {"group_id": str(result.group_id), "channel_id": str(result.id)}, to=f"user:{m.user_id}")
+    except Exception:
+        pass
+    return result
 
 
 @router.delete(
@@ -117,5 +139,13 @@ async def delete_channel(
     service: ChannelService = Depends(get_channel_service),
 ) -> None:
     """Excluir um canal (apenas OWNER). Preserva a Conversation e mensagens."""
+    ch = await service.channel_repo.get_by_id(channel_id)
+    group_id = ch.group_id if ch else None
+    members = await service.member_repo.list_members(group_id) if group_id else []
     await service.delete_channel(channel_id=channel_id, current_user=current_user)
+    try:
+        for m in members:
+            await sio.emit("group:channel_deleted", {"group_id": str(group_id), "channel_id": str(channel_id)}, to=f"user:{m.user_id}")
+    except Exception:
+        pass
     return None

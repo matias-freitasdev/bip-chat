@@ -33,6 +33,7 @@ async def send_message(
         conversation_id=conversation_id,
         content=message_data.content,
         reply_to_id=message_data.reply_to_id,
+        client_request_id=message_data.client_request_id,
     )
 
     # Broadcast via WebSocket para os demais participantes

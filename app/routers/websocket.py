@@ -195,7 +195,11 @@ async def websocket_endpoint(
             # Persist the message to database
             try:
                 from app.schemas.message import MessageCreate
-                message_create = MessageCreate(content=content.strip())
+                message_create = MessageCreate(
+                    content=content.strip(),
+                    reply_to_id=data.get("reply_to_id"),
+                    client_request_id=data.get("client_request_id"),
+                )
                 service = ConversationService(
                     session,
                     friendship_repo=FriendshipRepository(session),
@@ -204,6 +208,8 @@ async def websocket_endpoint(
                     current_user=user,
                     conversation_id=conversation_id,
                     content=message_create.content,
+                    reply_to_id=message_create.reply_to_id,
+                    client_request_id=message_create.client_request_id,
                 )
             except Exception as e:
                 import logging

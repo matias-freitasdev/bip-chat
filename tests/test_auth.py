@@ -674,6 +674,36 @@ class TestMessages:
         data = resp.json()
         assert data["status"] == "none"
 
+    async def test_send_message_idempotent_client_request_id(self, client):
+        headers1, headers2, conv_id = await self._setup_conversation(client)
+        payload = {
+            "content": "Mensagem idempotente",
+            "client_request_id": "msg-idempotency-test-001",
+        }
+
+        first = await client.post(
+            f"/conversations/{conv_id}/messages",
+            headers=headers1,
+            json=payload,
+        )
+        second = await client.post(
+            f"/conversations/{conv_id}/messages",
+            headers=headers1,
+            json=payload,
+        )
+
+        assert first.status_code == 201
+        assert second.status_code == 201
+        assert first.json()["id"] == second.json()["id"]
+
+        listed = await client.get(
+            f"/conversations/{conv_id}/messages",
+            headers=headers1,
+        )
+        assert listed.status_code == 200
+        matching = [m for m in listed.json() if m["id"] == first.json()["id"]]
+        assert len(matching) == 1
+
 
 class TestFriendshipConcurrency:
     """Testes de concorrência real para solicitações de amizade simultâneas."""

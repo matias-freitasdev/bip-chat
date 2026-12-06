@@ -277,6 +277,7 @@ class ConversationService:
         conversation_id: int,
         content: str,
         reply_to_id: int | None = None,
+        client_request_id: str | None = None,
     ) -> MessageRead:
         """Enviar uma mensagem em uma conversa."""
         if not content or not content.strip():
@@ -286,6 +287,48 @@ class ConversationService:
             )
 
         content = content.strip()
+
+        if client_request_id:
+            idempotency_stmt = select(Message).where(
+                Message.client_request_id == client_request_id
+            )
+            idempotency_result = await self.repository.session.exec(idempotency_stmt)
+            existing = idempotency_result.first()
+            if existing is not None:
+                if existing.sender_id != current_user.id or existing.conversation_id != conversation_id:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="Chave de idempotência já utilizada em outra conversa ou por outro usuário",
+                    )
+
+                reply_to_content = None
+                reply_to_sender_id = None
+                reply_to_sender_name = None
+                if existing.reply_to_id is not None:
+                    reply_message = await self.repository.session.get(Message, existing.reply_to_id)
+                    if reply_message is not None:
+                        reply_to_content = reply_message.content
+                        reply_to_sender_id = reply_message.sender_id
+                        if reply_to_sender_id is not None:
+                            reply_sender = await self.repository.session.get(User, reply_to_sender_id)
+                            if reply_sender is not None:
+                                reply_to_sender_name = reply_sender.display_name or reply_sender.username
+
+                return MessageRead(
+                    id=existing.id,
+                    sender_id=existing.sender_id,
+                    conversation_id=existing.conversation_id,
+                    content=existing.content,
+                    created_at=str(existing.created_at) if existing.created_at else "",
+                    sender_name=current_user.display_name or current_user.username,
+                    sender_avatar_url=current_user.avatar_url,
+                    reply_to_id=existing.reply_to_id,
+                    reply_to_content=reply_to_content,
+                    reply_to_sender_id=reply_to_sender_id,
+                    reply_to_sender_name=reply_to_sender_name,
+                    is_deleted=existing.is_deleted,
+                    deleted_at=str(existing.deleted_at) if existing.deleted_at else None,
+                )
 
         is_participant = await self.repository.check_participation(
             conversation_id, current_user.id
@@ -364,6 +407,7 @@ class ConversationService:
             conversation_id=conversation_id,
             content=content,
             reply_to_id=reply_to_id,
+            client_request_id=client_request_id,
         )
         self.repository.session.add(message)
         await self.repository.session.commit()

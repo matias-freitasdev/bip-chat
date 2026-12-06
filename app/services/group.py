@@ -14,6 +14,7 @@ from app.repository.user import UserRepository
 from app.repository.friendship import FriendshipRepository
 from app.repository.conversation import ConversationRepository
 from app.websocket.connection_manager import manager, notification_manager
+from app.socketio_server import sio
 from app.schemas.group import (
     GroupCreate,
     GroupUpdate,
@@ -376,8 +377,8 @@ class GroupService:
 
         # Broadcast em tempo real para o novo membro sobre a entrada no grupo
         try:
-            await notification_manager.send_to_user(
-                target_id,
+            await sio.emit(
+                "notification:new",
                 {
                     "type": "group_member_added",
                     "data": {
@@ -387,6 +388,7 @@ class GroupService:
                         "added_at": str(member.joined_at) if member.joined_at else "",
                     },
                 },
+                to=f"user:{target_id}",
             )
         except Exception:
             # Não falhar a requisição por erro de broadcast
@@ -450,8 +452,8 @@ class GroupService:
 
         # Notificar o usuário removido em tempo real
         try:
-            await notification_manager.send_to_user(
-                target_user_id,
+            await sio.emit(
+                "notification:new",
                 {
                     "type": "group.member_removed",
                     "data": {
@@ -460,6 +462,7 @@ class GroupService:
                         "removed_by": current_user.id,
                     },
                 },
+                to=f"user:{target_user_id}",
             )
         except Exception:
             pass
@@ -691,8 +694,8 @@ class GroupService:
 
         # Broadcast para notificar os membros do grupo sobre a nova entrada
         try:
-            await notification_manager.send_to_user(
-                current_user.id,
+            await sio.emit(
+                "notification:new",
                 {
                     "type": "group_member_added",
                     "data": {
@@ -702,6 +705,7 @@ class GroupService:
                         "added_at": str(member.joined_at) if member.joined_at else "",
                     },
                 },
+                to=f"user:{current_user.id}",
             )
         except Exception:
             pass
