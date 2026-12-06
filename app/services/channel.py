@@ -13,6 +13,7 @@ from app.repository.conversation import ConversationRepository
 from app.repository.group import GroupMemberRepository
 from app.models.user import User
 from app.schemas.channel import ChannelCreate, ChannelRead, ChannelUpdate
+from app.socketio_server import sio
 
 
 class ChannelService:

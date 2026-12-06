@@ -9,6 +9,7 @@ class Message(SQLModel, table=True):
     sender_id: int | None = Field(default=None, foreign_key="users.id")
     conversation_id: int | None = Field(default=None, foreign_key="conversations.id")
     reply_to_id: int | None = Field(default=None)
+    client_request_id: str | None = Field(default=None, max_length=128, unique=True, index=True)
     content: str | None = Field(default=None, max_length=5000)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     is_deleted: bool = Field(default=False)

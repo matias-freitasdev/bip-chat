@@ -12,6 +12,7 @@ from app.repository.user import UserRepository
 from app.repository.notification import NotificationRepository
 from app.schemas.friendship import FriendshipCreate, FriendshipRead, FriendshipStatus
 from app.routers.websocket import manager, notification_manager
+from app.socketio_server import sio
 
 
 class FriendshipError(Exception):
@@ -143,8 +144,8 @@ class FriendshipService:
 
         # Broadcast em tempo real para o addressee
         try:
-            await notification_manager.send_to_user(
-                addressee_id,
+            await sio.emit(
+                "notification:new",
                 {
                     "type": "friend_request_received",
                     "data": {
@@ -155,6 +156,7 @@ class FriendshipService:
                         "created_at": str(friendship.created_at) if friendship.created_at else "",
                     },
                 },
+                to=f"user:{addressee_id}",
             )
         except Exception:
             # Não falhar a requisição por erro de broadcast
@@ -215,17 +217,18 @@ class FriendshipService:
             from app.repository.notification import NotificationRepository
             notif_service = NotificationService(self.session, notification_repo=NotificationRepository(self.session))
             unread = await notif_service.get_unread_count(current_user_id)
-            await notification_manager.send_to_user(
-                current_user_id,
-                {"type": "unread_count", "data": {"count": unread.count}},
+            await sio.emit(
+                "notification:unread_count",
+                {"count": unread.count},
+                to=f"user:{current_user_id}",
             )
         except Exception:
             pass
 
         # Broadcast em tempo real para o requester
         try:
-            await notification_manager.send_to_user(
-                friendship.requester_id,
+            await sio.emit(
+                "notification:new",
                 {
                     "type": "friend_request_accepted",
                     "data": {
@@ -235,6 +238,7 @@ class FriendshipService:
                         "addressee_username": addressee_username,
                     },
                 },
+                to=f"user:{friendship.requester_id}",
             )
         except Exception:
             # Não falhar a requisição por erro de broadcast

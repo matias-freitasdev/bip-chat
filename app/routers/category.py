@@ -10,6 +10,7 @@ from app.schemas.channel import (
     ChannelCategoryUpdate,
 )
 from app.services.channel_category import ChannelCategoryService
+from app.socketio_server import sio
 
 
 router = APIRouter(tags=["channel-categories"])
@@ -59,9 +60,16 @@ async def create_category(
     service: ChannelCategoryService = Depends(get_category_service),
 ) -> ChannelCategoryRead:
     """Criar uma nova categoria no grupo (apenas OWNER)."""
-    return await service.create_category(
+    result = await service.create_category(
         group_id=group_id, current_user=current_user, data=data
     )
+    try:
+        members = await service.member_repo.list_members(group_id)
+        for m in members:
+            await sio.emit("group:category_created", {"group_id": str(group_id), "category_id": str(result.id)}, to=f"user:{m.user_id}")
+    except Exception:
+        pass
+    return result
 
 
 @router.patch(
@@ -76,9 +84,16 @@ async def update_category(
     service: ChannelCategoryService = Depends(get_category_service),
 ) -> ChannelCategoryRead:
     """Renomear uma categoria (apenas OWNER)."""
-    return await service.update_category(
+    result = await service.update_category(
         category_id=category_id, current_user=current_user, data=data
     )
+    try:
+        members = await service.member_repo.list_members(result.group_id)
+        for m in members:
+            await sio.emit("group:category_updated", {"group_id": str(result.group_id), "category_id": str(result.id)}, to=f"user:{m.user_id}")
+    except Exception:
+        pass
+    return result
 
 
 @router.delete(
@@ -91,5 +106,13 @@ async def delete_category(
     service: ChannelCategoryService = Depends(get_category_service),
 ) -> None:
     """Excluir uma categoria (apenas OWNER). Canais ficam sem categoria."""
+    cat = await service._get_category_or_404(category_id)
+    group_id = cat.group_id
+    members = await service.member_repo.list_members(group_id)
     await service.delete_category(category_id=category_id, current_user=current_user)
+    try:
+        for m in members:
+            await sio.emit("group:category_deleted", {"group_id": str(group_id), "category_id": str(category_id)}, to=f"user:{m.user_id}")
+    except Exception:
+        pass
     return None

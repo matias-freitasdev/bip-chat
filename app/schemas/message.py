@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 class MessageCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000, description="Conteúdo da mensagem")
     reply_to_id: int | None = Field(default=None, description="ID da mensagem à qual esta é uma resposta")
+    client_request_id: str | None = Field(default=None, min_length=1, max_length=128, description="Chave idempotente gerada pelo cliente")
 
 
 class MessageRead(BaseModel):
