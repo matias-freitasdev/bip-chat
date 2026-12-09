@@ -176,6 +176,7 @@
 
   <!-- App Root -->
   <div id="app" class="h-screen w-screen overflow-hidden flex flex-col"></div>
+  <div id="profile-overlay-root"></div>
 
   <script>
     /**
@@ -1419,6 +1420,64 @@
       window.BipWsHeartbeat = BipWsHeartbeat;
     }
     // ==== BIP_WS_HEARTBEAT_END ====
+
+    // ============================================================================
+    // 3.6 OVERLAY DE PERFIL FORA DO RENDER GLOBAL
+    // O overlay só é reescrito quando um dado relevante do perfil muda,
+    // preservando os nós existentes (especialmente o <video> do banner).
+    // ==== BIP_PROFILE_OVERLAY_START ====
+    const BipProfileOverlay = (() => {
+      // Reúne exatamente o que renderProfileOverlay consome.
+      const signature = (state) => {
+        if (!state || !state.session?.user || !state.profileView) return 'closed';
+
+        const profileView = state.profileView;
+        const lookupUser =
+          (state.searchResults || []).find((u) => u.id === profileView) ||
+          (state.friends || []).find((f) => f.id === profileView) ||
+          (state.usersLookup || {})[profileView] ||
+          null;
+
+        return JSON.stringify({
+          profileView,
+          profileData: state.profileViewData || null,
+          roles: state.profileViewRoles || [],
+          lookupUser,
+          sessionUser: state.session.user,
+          pendingAvatar: state.pendingAvatar || null,
+          pendingBanner: state.pendingBanner || null,
+          pendingBannerIsVideo: state.pendingBannerIsVideo ?? null,
+        });
+      };
+
+      const createSync = ({ getRoot, render }) => {
+        let lastSignature = null;
+        return (state) => {
+          const nextSignature = signature(state);
+          if (nextSignature === lastSignature) {
+            return { updated: false, signature: nextSignature };
+          }
+
+          const root = getRoot ? getRoot() : null;
+          if (!root) {
+            // Tenta novamente quando o container existir.
+            return { updated: false, signature: lastSignature };
+          }
+
+          lastSignature = nextSignature;
+          root.innerHTML =
+            state && state.profileView && render ? render(state) : '';
+          return { updated: true, signature: nextSignature };
+        };
+      };
+
+      return { signature, createSync };
+    })();
+
+    if (typeof window !== 'undefined') {
+      window.BipProfileOverlay = BipProfileOverlay;
+    }
+    // ==== BIP_PROFILE_OVERLAY_END ====
 
     // ============================================================================
     // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
@@ -8733,13 +8792,6 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
         return;
       }
 
-      let profileOverlayHtml = '';
-      try {
-        profileOverlayHtml = Views.renderProfileOverlay(state);
-      } catch (e) {
-        console.error('[renderProfileOverlay]', e);
-      }
-
       const composerState = BipComposerState.capture();
 
       app.innerHTML = `
@@ -8772,7 +8824,6 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
             ${Views.renderMainContent(state)}
           </main>
         </div>
-        ${profileOverlayHtml}
       `;
 
       BipComposerState.restore(
@@ -8790,14 +8841,31 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
     });
 
     // Inicializar reatividade
-    store.subscribe(renderApp);
+    const syncProfileOverlay = BipProfileOverlay.createSync({
+      getRoot: () => document.getElementById('profile-overlay-root'),
+      render: (state) => {
+        try {
+          return Views.renderProfileOverlay(state);
+        } catch (e) {
+          console.error('[renderProfileOverlay]', e);
+          return '';
+        }
+      },
+    });
+
+    const renderAll = (state) => {
+      renderApp(state);
+      syncProfileOverlay(state);
+    };
+
+    store.subscribe(renderAll);
     window.onload = async () => {
       if (store.state.session) {
         if (typeof window.connectSocketIO === 'function' && store.state.session.accessToken) {
           window.connectSocketIO(store.state.session.accessToken);
         }
         store.setState({ isLoading: true });
-        renderApp(store.state);
+        renderAll(store.state);
         try {
           await AuthService.loadProfile();
           await AuthService.loadDashboardData();
@@ -8807,11 +8875,11 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
           console.error('[window.onload session restore]', e);
           // Limpar sessão completamente se a restauração falhar
           store.setState({ session: null, isLoading: false });
-          renderApp(store.state);
+          renderAll(store.state);
           ToastManager.show('Sessão expirada. Faça login novamente.', 'info');
         }
       } else {
-        renderApp(store.state);
+        renderAll(store.state);
       }
     };
 

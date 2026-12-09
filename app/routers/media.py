@@ -25,13 +25,14 @@ async def serve_upload(path: str):
         return FileResponse(local)
 
     if storage.is_configured():
-        try:
-            exists = await storage.object_exists(url)
-        except storage.StorageError:
-            raise HTTPException(status_code=503, detail="Armazenamento indisponível")
-        if exists:
-            signed = await storage.presigned_url(url)
-            if signed:
-                return RedirectResponse(signed, status_code=307)
+        # Sem head_object: a existência é decidida pelo próprio B2 no GET.
+        signed = await storage.presigned_url(url)
+        if not signed:
+            # Falha ao assinar não significa "arquivo ausente".
+            raise HTTPException(
+                status_code=503,
+                detail="Não foi possível gerar a URL de acesso ao arquivo",
+            )
+        return RedirectResponse(signed, status_code=307)
 
     raise HTTPException(status_code=404, detail="Arquivo não encontrado")
