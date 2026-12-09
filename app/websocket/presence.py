@@ -91,11 +91,18 @@ class PresenceManager:
             info.last_heartbeat = datetime.now(timezone.utc)
 
     async def cleanup_stale(self, timeout_seconds: int = 60) -> None:
+        """Encerra apenas conexões WebSocket realmente ociosas.
+
+        Conexões sem websocket associado (ex.: Socket.IO) são gerenciadas pelo
+        próprio ciclo de vida connect/disconnect e não expiram por tempo.
+        """
         now = datetime.now(timezone.utc)
         stale: list[str] = []
 
         for conns in list(self._connections.values()):
             for cid, info in list(conns.items()):
+                if info.websocket is None:
+                    continue
                 elapsed = (now - info.last_heartbeat).total_seconds()
 
                 if elapsed > timeout_seconds:
@@ -105,7 +112,7 @@ class PresenceManager:
         for cid in stale:
             info = self.get_connection(cid)
 
-            if info is not None:
+            if info is not None and info.websocket is not None:
                 try:
                     await info.websocket.close(
                         code=1001,

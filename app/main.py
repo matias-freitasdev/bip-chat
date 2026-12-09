@@ -46,9 +46,11 @@ async def lifespan(app: FastAPI):
     # Start cleanup task
     async def _cleanup_loop():
         while True:
-            await asyncio.sleep(15)
+            await asyncio.sleep(settings.WS_PRESENCE_CLEANUP_INTERVAL_SECONDS)
             try:
-                await presence_manager.cleanup_stale(60)
+                await presence_manager.cleanup_stale(
+                    settings.WS_PRESENCE_TIMEOUT_SECONDS
+                )
             except Exception:
                 pass
 

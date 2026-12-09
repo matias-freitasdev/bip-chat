@@ -58,6 +58,11 @@ class Settings(BaseSettings):
         raise ValueError(f"Invalid TESTING value: {v!r}")
 
     ALLOWED_ORIGINS: str = "http://localhost:8080,http://127.0.0.1:8080,https://bip-chat.netlify.app"
+    # WebSocket: presença (o intervalo do heartbeat do cliente é a constante
+    # BipWsHeartbeat.HEARTBEAT_INTERVAL_MS no frontend e deve ser menor que
+    # este timeout).
+    WS_PRESENCE_TIMEOUT_SECONDS: int = 60
+    WS_PRESENCE_CLEANUP_INTERVAL_SECONDS: int = 15
     RATE_LIMIT_LOGIN: int = 5
     RATE_LIMIT_REGISTER: int = 10
     RATE_LIMIT_REFRESH: int = 10

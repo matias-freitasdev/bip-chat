@@ -1310,6 +1310,117 @@
     // ==== BIP_COMPOSER_STATE_END ====
 
     // ============================================================================
+    // 3.4 HEARTBEAT DE APLICAÇÃO DOS WEBSOCKETS
+    // Mensagens JSON de aplicação ({type:"heartbeat"}) mantêm a conexão ativa
+    // e detectam conexões mortas, sem depender apenas dos frames ping/pong.
+    // ==== BIP_WS_HEARTBEAT_START ====
+    const BipWsHeartbeat = (() => {
+      const HEARTBEAT_INTERVAL_MS = 25000;
+      const HEARTBEAT_ACK_TIMEOUT_MS = 10000;
+      const RECONNECT_BASE_MS = 1000;
+      const RECONNECT_MAX_MS = 30000;
+
+      // Backoff exponencial com "equal jitter" (50%-100% do teto).
+      const computeReconnectDelay = (attempt, random = Math.random) => {
+        const safeAttempt = Math.max(0, Math.trunc(Number(attempt) || 0));
+        const base = Math.min(
+          RECONNECT_MAX_MS,
+          RECONNECT_BASE_MS * Math.pow(2, safeAttempt)
+        );
+        const rawJitter = typeof random === 'function' ? random() : random;
+        const jitter = Math.max(0, Math.min(1, Number(rawJitter) || 0));
+        return Math.round(base / 2 + (base / 2) * jitter);
+      };
+
+      const createHeartbeat = ({
+        intervalMs = HEARTBEAT_INTERVAL_MS,
+        ackTimeoutMs = HEARTBEAT_ACK_TIMEOUT_MS,
+        send,
+        onTimeout,
+        now = () => Date.now(),
+        setIntervalFn = setInterval,
+        clearIntervalFn = clearInterval,
+        setTimeoutFn = setTimeout,
+        clearTimeoutFn = clearTimeout,
+      } = {}) => {
+        let intervalTimer = null;
+        let ackTimer = null;
+        let pendingTimestamp = null;
+        let running = false;
+        let lastAckAt = null;
+
+        const clearAck = () => {
+          if (ackTimer !== null) clearTimeoutFn(ackTimer);
+          ackTimer = null;
+          pendingTimestamp = null;
+        };
+
+        const tick = () => {
+          if (!running) return;
+          const timestamp = now();
+          const sent = typeof send === 'function'
+            ? send({ type: 'heartbeat', data: { timestamp } })
+            : false;
+          if (sent === false) return; // conexão não está aberta
+          clearAck();
+          pendingTimestamp = timestamp;
+          ackTimer = setTimeoutFn(() => {
+            ackTimer = null;
+            pendingTimestamp = null;
+            if (running) onTimeout?.();
+          }, ackTimeoutMs);
+        };
+
+        const start = () => {
+          if (running) return false; // evita timers duplicados
+          running = true;
+          intervalTimer = setIntervalFn(tick, intervalMs);
+          return true;
+        };
+
+        const stop = () => {
+          running = false;
+          if (intervalTimer !== null) clearIntervalFn(intervalTimer);
+          intervalTimer = null;
+          clearAck();
+        };
+
+        // Só confirma o ACK correspondente ao último heartbeat enviado.
+        const ack = (timestamp) => {
+          if (
+            pendingTimestamp !== null &&
+            timestamp !== null &&
+            timestamp !== undefined &&
+            String(timestamp) !== String(pendingTimestamp)
+          ) {
+            return false;
+          }
+          lastAckAt = now();
+          clearAck();
+          return true;
+        };
+
+        const getState = () => ({ running, pendingTimestamp, lastAckAt });
+
+        return { start, stop, ack, getState };
+      };
+
+      return {
+        HEARTBEAT_INTERVAL_MS,
+        HEARTBEAT_ACK_TIMEOUT_MS,
+        RECONNECT_BASE_MS,
+        RECONNECT_MAX_MS,
+        computeReconnectDelay,
+        createHeartbeat,
+      };
+    })();
+
+    if (typeof window !== 'undefined') {
+      window.BipWsHeartbeat = BipWsHeartbeat;
+    }
+    // ==== BIP_WS_HEARTBEAT_END ====
+
+    // ============================================================================
     // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
     // Transmite APENAS dados públicos (avatar_url, etc.) - NUNCA tokens, refresh tokens ou dados de sessão
     // Cada aba mantém seu próprio sessionStorage isolado; apenas recebe avisos de atualização pública
@@ -1551,6 +1662,9 @@
         this.processedIds = new Set();
         // conversationId -> mensagens recebidas antes de o destino existir.
         this.orphans = new Map();
+        // conversationId -> controller de heartbeat da conexão.
+        this.conversationHeartbeats = new Map();
+        this.notificationHeartbeat = null;
       }
 
       /**
@@ -1570,16 +1684,36 @@
 
         this.conversationSockets.set(conversationId, socket);
 
+        // Heartbeat de aplicação por conexão (independente entre conversas).
+        const heartbeat = BipWsHeartbeat.createHeartbeat({
+          send: (payload) => {
+            if (socket.readyState !== WebSocket.OPEN) return false;
+            socket.send(JSON.stringify(payload));
+            return true;
+          },
+          onTimeout: () => {
+            // Sem ACK: considera a conexão morta; o onclose reconecta.
+            try { socket.close(); } catch (e) { }
+          },
+        });
+        this.conversationHeartbeats.set(conversationId, heartbeat);
+
         socket.onopen = () => {
           if (this._reconnectAttemptCounts) this._reconnectAttemptCounts.delete(conversationId);
+          heartbeat.start();
           store.setState({ wsStatus: 'connected' });
           this.maybeStopPolling();
         };
 
         socket.onmessage = (event) => {
-          console.log('[WS RECEBIDO]', event.data);
           try {
             const data = JSON.parse(event.data);
+            if (data.type === 'heartbeat_ack') {
+              const controller = this.conversationHeartbeats.get(conversationId);
+              if (controller) controller.ack(data.data && data.data.timestamp);
+              return;
+            }
+            console.log('[WS RECEBIDO]', event.data);
             if (data.type === 'message' && data.data) {
               const m = data.data;
               const currentUserId = store.state.session?.user?.id;
@@ -1634,6 +1768,11 @@
         };
 
         socket.onclose = () => {
+          const controller = this.conversationHeartbeats.get(conversationId);
+          if (controller) {
+            controller.stop();
+            this.conversationHeartbeats.delete(conversationId);
+          }
           this.conversationSockets.delete(conversationId);
           if (this._intentionalDisconnects && this._intentionalDisconnects.has(conversationId)) return;
           this.scheduleConversationReconnect(conversationId);
@@ -1653,6 +1792,11 @@
       disconnectConversation(conversationId) {
         if (!this._intentionalDisconnects) this._intentionalDisconnects = new Set();
         this._intentionalDisconnects.add(conversationId);
+        const controller = this.conversationHeartbeats.get(conversationId);
+        if (controller) {
+          controller.stop();
+          this.conversationHeartbeats.delete(conversationId);
+        }
         const socket = this.conversationSockets.get(conversationId);
         if (socket) {
           socket.close();
@@ -1671,7 +1815,7 @@
         if (this._reconnectTimers.has(conversationId)) return;
         if (!this._reconnectAttemptCounts) this._reconnectAttemptCounts = new Map();
         const attempts = this._reconnectAttemptCounts.get(conversationId) || 0;
-        const delay = Math.min(30000, 1000 * Math.pow(2, attempts));
+        const delay = BipWsHeartbeat.computeReconnectDelay(attempts);
         this._reconnectAttemptCounts.set(conversationId, attempts + 1);
         const t = setTimeout(async () => {
           this._reconnectTimers.delete(conversationId);
@@ -1746,6 +1890,8 @@
           }
         }
         this.conversationSockets.clear();
+        this.conversationHeartbeats.forEach((controller) => controller.stop());
+        this.conversationHeartbeats.clear();
         if (this._reconnectTimers) { for (const t of this._reconnectTimers.values()) clearTimeout(t); this._reconnectTimers.clear(); }
         store.setState({ wsStatus: 'disconnected' });
       }
@@ -1771,11 +1917,29 @@
           return;
         }
 
-        this.notificationSocket.onmessage = (event) => {
-          console.log('[NOTIFICATION WS] RECEBIDO:', event.data);
+        const notificationSocket = this.notificationSocket;
+        this.notificationHeartbeat = BipWsHeartbeat.createHeartbeat({
+          send: (payload) => {
+            if (!notificationSocket || notificationSocket.readyState !== WebSocket.OPEN) return false;
+            notificationSocket.send(JSON.stringify(payload));
+            return true;
+          },
+          onTimeout: () => {
+            // Sem ACK: considera a conexão morta; o onclose reconecta.
+            try { notificationSocket.close(); } catch (e) { }
+          },
+        });
 
+        this.notificationSocket.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
+            if (data.type === 'heartbeat_ack') {
+              if (this.notificationHeartbeat) {
+                this.notificationHeartbeat.ack(data.data && data.data.timestamp);
+              }
+              return;
+            }
+            console.log('[NOTIFICATION WS] RECEBIDO:', event.data);
             if (data.type === 'unread_count' && data.data) {
               store.setState({ notificationUnreadCount: data.data.count });
             } else if (data.type === 'friend_request_received' && data.data) {
@@ -1801,6 +1965,10 @@
             wasClean: event.wasClean
           });
 
+          if (this.notificationHeartbeat) {
+            this.notificationHeartbeat.stop();
+            this.notificationHeartbeat = null;
+          }
           this.notificationSocket = null;
 
           if (this._intentionalClose) return;
@@ -1818,6 +1986,7 @@
 
           this._reconnectAttempts = 0;
           this.clearNotificationReconnectTimer();
+          if (this.notificationHeartbeat) this.notificationHeartbeat.start();
           this.maybeStopPolling();
 
           if (this.syncNow) this.syncNow();
@@ -1827,7 +1996,7 @@
       scheduleNotificationReconnect() {
         if (this._intentionalClose) return;
         if (this._reconnectTimer) return;
-        const delay = Math.min(30000, 1000 * Math.pow(2, this._reconnectAttempts || 0));
+        const delay = BipWsHeartbeat.computeReconnectDelay(this._reconnectAttempts || 0);
         this._reconnectAttempts = (this._reconnectAttempts || 0) + 1;
         this._reconnectTimer = setTimeout(async () => {
           this._reconnectTimer = null;
@@ -1848,6 +2017,10 @@
       disconnectNotifications() {
         this._intentionalClose = true;
         this.clearNotificationReconnectTimer();
+        if (this.notificationHeartbeat) {
+          this.notificationHeartbeat.stop();
+          this.notificationHeartbeat = null;
+        }
         if (this.notificationSocket) {
           try { this.notificationSocket.close(); } catch (e) { }
           this.notificationSocket = null;
