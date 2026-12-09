@@ -229,17 +229,17 @@ async def upload_group_image(
     old_image_url = group.image_url
 
     # Salvar a nova imagem primeiro
-    image_url = save_group_image(file, group.id)
+    image_url = await save_group_image(file, group.id)
 
     try:
         group = await service.group_repo.update(group, image_url=image_url)
     except Exception:
-        remove_file(image_url)
+        await remove_file(image_url)
         raise
 
     # Remover a imagem antiga depois de salvar a nova no banco
     if old_image_url:
-        remove_file(old_image_url)
+        await remove_file(old_image_url)
 
     members = await service.member_repo.list_members(group_id)
     return service._group_to_read(group, members)
@@ -256,7 +256,7 @@ async def remove_group_image(
     await service._require_owner_or_admin(group_id, current_user.id)
 
     if group.image_url:
-        remove_file(group.image_url)
+        await remove_file(group.image_url)
 
     await service.group_repo.update(group, image_url=None)
     return None

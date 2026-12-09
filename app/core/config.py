@@ -1,7 +1,7 @@
 import os
 from typing import List, Any
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -68,9 +68,30 @@ class Settings(BaseSettings):
     RATE_LIMIT_REFRESH: int = 10
     RATE_LIMIT_INVITE: int = 10
 
+    # Armazenamento de uploads via Backblaze B2 (API compatível com S3).
+    # Sem credenciais, usa disco local (desenvolvimento/testes).
+    B2_KEY_ID: str = ""
+    B2_APPLICATION_KEY: str = ""
+    B2_BUCKET_NAME: str = "bip-chat"
+    B2_S3_ENDPOINT: str = ""
+    B2_REGION: str = ""
+    B2_PRESIGNED_URL_TTL_SECONDS: int = 300
+
     @property
     def allowed_origins_list(self) -> List[str]:
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+
+    @model_validator(mode="after")
+    def _validate_b2(self):
+        required = [self.B2_KEY_ID, self.B2_APPLICATION_KEY, self.B2_S3_ENDPOINT]
+        if any(required) and not all(required):
+            raise ValueError(
+                "Configuração parcial do Backblaze B2: defina B2_KEY_ID, "
+                "B2_APPLICATION_KEY e B2_S3_ENDPOINT."
+            )
+        if self.B2_PRESIGNED_URL_TTL_SECONDS <= 0:
+            raise ValueError("B2_PRESIGNED_URL_TTL_SECONDS deve ser positivo")
+        return self
 
     @property
     def is_production(self) -> bool:

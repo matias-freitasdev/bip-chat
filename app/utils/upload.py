@@ -1,17 +1,20 @@
 import io
-import os
 import uuid
 from pathlib import Path
-from typing import Tuple
 
 from fastapi import UploadFile, HTTPException, status
 from PIL import Image
 
-# Diretórios de upload
-UPLOAD_DIR = Path("uploads")
-AVATARS_DIR = UPLOAD_DIR / "avatars"
-BANNERS_DIR = UPLOAD_DIR / "banners"
-GROUPS_DIR = UPLOAD_DIR / "groups"
+from app.services.storage import (
+    LOCAL_ROOT,
+    StorageError,
+    delete_url,
+    local_path,
+    save_bytes,
+)
+
+# Compatibilidade com código/testes que referenciam o diretório local.
+UPLOAD_DIR = LOCAL_ROOT
 
 # Configurações
 MAX_AVATAR_SIZE = 2 * 1024 * 1024  # 2 MB
@@ -33,13 +36,6 @@ MAGIC_BYTES = {
     ".mp4": b"ftyp",  # MP4: box type 'ftyp' nos bytes 4-8
     ".webm": b"\x1a\x45\xdf\xa3",  # WebM: cabeçalho EBML
 }
-
-
-def ensure_directories() -> None:
-    """Criar diretórios de upload se não existirem."""
-    AVATARS_DIR.mkdir(parents=True, exist_ok=True)
-    BANNERS_DIR.mkdir(parents=True, exist_ok=True)
-    GROUPS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _validate_image_file(file: UploadFile, max_size: int) -> None:
@@ -180,28 +176,8 @@ def _generate_safe_filename(original_filename: str) -> str:
     return f"{uuid.uuid4().hex}{ext}"
 
 
-def _is_within_uploads(file_path: Path) -> bool:
-    """Verificar se o caminho resolvido permanece dentro do diretório uploads."""
-    try:
-        resolved = file_path.resolve()
-        uploads_resolved = UPLOAD_DIR.resolve()
-        return resolved.is_relative_to(uploads_resolved)
-    except (OSError, ValueError):
-        return False
-
-
-def _delete_file_if_exists(file_path: Path) -> None:
-    """Remover arquivo se existir."""
-    try:
-        if file_path.exists():
-            file_path.unlink()
-    except OSError:
-        pass
-
-
-def save_avatar(file: UploadFile, user_id: int) -> str:
+async def save_avatar(file: UploadFile, user_id: int) -> str:
     """Salvar arquivo de avatar e retornar a URL relativa."""
-    ensure_directories()
     _validate_image_file(file, MAX_AVATAR_SIZE)
 
     # Ler conteúdo para validar tamanho e conteúdo real da imagem
@@ -216,16 +192,17 @@ def save_avatar(file: UploadFile, user_id: int) -> str:
     _validate_image_content(content, ext)
 
     filename = _generate_safe_filename(file.filename)
-    file_path = AVATARS_DIR / filename
+    try:
+        return await save_bytes(f"avatars/{filename}", content, file.content_type)
+    except StorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Não foi possível armazenar a imagem. Tente novamente.",
+        ) from exc
 
-    file_path.write_bytes(content)
-    return f"/uploads/avatars/{filename}"
 
-
-def save_banner(file: UploadFile, user_id: int) -> str:
+async def save_banner(file: UploadFile, user_id: int) -> str:
     """Salvar arquivo de banner e retornar a URL relativa."""
-    ensure_directories()
-
     ext = Path(file.filename).suffix.lower()
     is_video = ext in {".mp4", ".webm"}
     max_size = MAX_BANNER_VIDEO_SIZE if is_video else MAX_BANNER_IMAGE_SIZE
@@ -245,15 +222,17 @@ def save_banner(file: UploadFile, user_id: int) -> str:
         _validate_image_content(content, ext)
 
     filename = _generate_safe_filename(file.filename)
-    file_path = BANNERS_DIR / filename
+    try:
+        return await save_bytes(f"banners/{filename}", content, file.content_type)
+    except StorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Não foi possível armazenar o banner. Tente novamente.",
+        ) from exc
 
-    file_path.write_bytes(content)
-    return f"/uploads/banners/{filename}"
 
-
-def save_group_image(file: UploadFile, group_id: uuid.UUID) -> str:
+async def save_group_image(file: UploadFile, group_id: uuid.UUID) -> str:
     """Salvar imagem de perfil do grupo e retornar a URL relativa."""
-    ensure_directories()
     _validate_image_file(file, MAX_AVATAR_SIZE)
 
     content = file.file.read()
@@ -266,35 +245,22 @@ def save_group_image(file: UploadFile, group_id: uuid.UUID) -> str:
     ext = Path(file.filename).suffix.lower()
     _validate_image_content(content, ext)
 
-    filename = f"{group_id.hex}{ext}"
-    file_path = GROUPS_DIR / filename
-
-    file_path.write_bytes(content)
-    return f"/uploads/groups/{filename}"
-
-
-def remove_file(url: str | None) -> None:
-    """Remover arquivo do disco a partir de uma URL relativa.
-
-    Garante que o caminho resolvido permanece dentro do diretório uploads,
-    impedindo path traversal.
-    """
-    if not url:
-        return
+    filename = f"{group_id.hex}-{uuid.uuid4().hex}{ext}"
     try:
-        # URLs são do tipo /uploads/avatars/xxx.jpg ou /uploads/banners/xxx.jpg
-        path = Path(url.lstrip("/"))
-        if not _is_within_uploads(path):
-            return
-        if path.exists():
-            path.unlink()
-    except OSError:
-        pass
+        return await save_bytes(f"groups/{filename}", content, file.content_type)
+    except StorageError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Não foi possível armazenar a imagem do grupo. Tente novamente.",
+        ) from exc
+
+
+async def remove_file(url: str | None) -> None:
+    """Remover arquivo do armazenamento (best-effort)."""
+    await delete_url(url)
 
 
 def get_file_path(url: str | None) -> Path | None:
-    """Retornar o caminho do arquivo a partir de uma URL relativa."""
-    if not url:
-        return None
-    path = Path(url.lstrip("/"))
-    return path if path.exists() else None
+    """Retornar o caminho local legado, se o arquivo existir."""
+    path = local_path(url)
+    return path if path is not None and path.exists() else None

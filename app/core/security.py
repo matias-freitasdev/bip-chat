@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import asyncio
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
@@ -39,12 +40,14 @@ ph = PasswordHasher()
 
 
 async def get_password_hash(password: str) -> str:
-    return ph.hash(password)
+    # Argon2 é CPU-bound: executa em thread para não bloquear o event loop
+    # (WebSockets, heartbeats e demais requisições).
+    return await asyncio.to_thread(ph.hash, password)
 
 
 async def verify_password(plain_password: str, hash_password) -> bool:
     try:
-        return ph.verify(hash_password, plain_password)
+        return await asyncio.to_thread(ph.verify, hash_password, plain_password)
     except (VerifyMismatchError, InvalidHashError):
         return False
 

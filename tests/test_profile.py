@@ -545,13 +545,13 @@ class TestPathTraversalSecurity:
         try:
             # Tentar remover um arquivo fora de uploads via path traversal
             traversal_url = "../../../../etc/passwd"
-            remove_file(traversal_url)
+            await remove_file(traversal_url)
 
             # O arquivo sentinela deve continuar existindo
             assert sentinel.exists(), "Arquivo dentro de uploads não deveria ser removido"
 
             # Tentar caminho absoluto fora de uploads
-            remove_file("/etc/passwd")
+            await remove_file("/etc/passwd")
             assert sentinel.exists()
         finally:
             if sentinel.exists():
