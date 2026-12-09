@@ -421,6 +421,722 @@
     const store = new Store();
 
     // ============================================================================
+    // 3.1 MERGE PURO DE ESTADO
+    // Funções determinísticas para preservar mensagens/metadados já carregados
+    // quando o dashboard ou o histórico REST chegam com dados parciais.
+    // Contrato:
+    //   - Nunca modificam os arrays/objetos recebidos.
+    //   - Devolvem a mesma referência quando nada mudou.
+    //   - Mensagens são identificadas por id ou, quando pendentes, por
+    //     clientRequestId (camelCase) / client_request_id (snake_case).
+    //   - Listas vazias entrantes significam "sem dados novos" e não apagam
+    //     o estado existente.
+    // ==== BIP_STATE_MERGE_START ====
+    const BipStateMerge = (() => {
+      const isNil = (value) => value === null || value === undefined;
+
+      const toArray = (value) => (Array.isArray(value) ? value : []);
+
+      // Comparação estrutural usada para detectar "nada mudou". Arrays e
+      // objetos são comparados por conteúdo; referências iguais são atalho.
+      const sameValue = (a, b) => {
+        if (Object.is(a, b)) return true;
+        if (Array.isArray(a) && Array.isArray(b)) {
+          if (a.length !== b.length) return false;
+          return a.every((item, index) => sameValue(item, b[index]));
+        }
+        if (
+          a && b &&
+          typeof a === 'object' && typeof b === 'object'
+        ) {
+          const aKeys = Object.keys(a);
+          const bKeys = Object.keys(b);
+          if (aKeys.length !== bKeys.length) return false;
+          return aKeys.every(
+            (key) => Object.prototype.hasOwnProperty.call(b, key) && sameValue(a[key], b[key])
+          );
+        }
+        return false;
+      };
+
+      const requestIdOf = (message) => {
+        if (!message) return null;
+        if (!isNil(message.clientRequestId)) return message.clientRequestId;
+        if (!isNil(message.client_request_id)) return message.client_request_id;
+        return null;
+      };
+
+      // Chaves possíveis de uma mensagem: id (confirmada), clientRequestId
+      // (pendente) e localId (otimista sem chave de servidor).
+      const messageKeys = (message) => {
+        const keys = [];
+        if (!message) return keys;
+        if (!isNil(message.id)) keys.push(`id:${String(message.id)}`);
+        const requestId = requestIdOf(message);
+        if (!isNil(requestId)) keys.push(`req:${String(requestId)}`);
+        if (!isNil(message.localId)) keys.push(`local:${String(message.localId)}`);
+        return keys;
+      };
+
+      const messageTimestamp = (message) => {
+        if (!message) return null;
+        const raw = message.createdAt ?? message.created_at ?? message.timestamp;
+        if (isNil(raw) || raw === '') return null;
+        const parsed = typeof raw === 'number' ? raw : Date.parse(raw);
+        return Number.isNaN(parsed) ? null : parsed;
+      };
+
+      const compareMessages = (a, b) => {
+        const ta = messageTimestamp(a);
+        const tb = messageTimestamp(b);
+        if (ta !== null && tb !== null && ta !== tb) return ta - tb;
+        if (ta === null && tb !== null) return 1;
+        if (ta !== null && tb === null) return -1;
+
+        const ida = a && !isNil(a.id) ? Number(a.id) : null;
+        const idb = b && !isNil(b.id) ? Number(b.id) : null;
+        const hasIda = ida !== null && !Number.isNaN(ida);
+        const hasIdb = idb !== null && !Number.isNaN(idb);
+        if (hasIda && hasIdb && ida !== idb) return ida - idb;
+
+        // Empate: a ordenação estável do JS preserva a ordem de entrada.
+        return 0;
+      };
+
+      const IDENTITY_FIELDS = ['id', 'clientRequestId', 'client_request_id', 'localId'];
+
+      const mergeMessage = (previous, incoming) => {
+        const merged = { ...previous, ...incoming };
+        // Identidades nunca são apagadas por um payload parcial.
+        IDENTITY_FIELDS.forEach((field) => {
+          if (isNil(merged[field]) && !isNil(previous[field])) {
+            merged[field] = previous[field];
+          }
+        });
+        // Pendente confirmada: com id de servidor, o status local deixa
+        // de valer (o servidor é a fonte de verdade).
+        if (!isNil(merged.id) && merged.status === 'pending') {
+          delete merged.status;
+        }
+        return merged;
+      };
+
+      // key -> TODOS os índices donos da chave. Um Map<key, index> esconderia
+      // duplicatas preexistentes no estado.
+      const buildKeyIndex = (list) => {
+        const index = new Map();
+        list.forEach((message, position) => {
+          messageKeys(message).forEach((key) => {
+            if (!index.has(key)) index.set(key, new Set());
+            index.get(key).add(position);
+          });
+        });
+        return index;
+      };
+
+      const foldMessages = (messages) =>
+        messages.reduce((combined, message) => mergeMessage(combined, message));
+
+      // Grupos de índices conectados por qualquer identidade compartilhada
+      // (fecho transitivo via union-find).
+      const identityGroups = (list) => {
+        const index = buildKeyIndex(list);
+        const parent = list.map((_, position) => position);
+
+        const find = (position) => {
+          while (parent[position] !== position) {
+            parent[position] = parent[parent[position]];
+            position = parent[position];
+          }
+          return position;
+        };
+
+        const union = (a, b) => {
+          const rootA = find(a);
+          const rootB = find(b);
+          if (rootA === rootB) return;
+          // Menor índice permanece como representante (determinístico).
+          if (rootA < rootB) parent[rootB] = rootA;
+          else parent[rootA] = rootB;
+        };
+
+        index.forEach((owners) => {
+          const positions = [...owners];
+          for (let i = 1; i < positions.length; i++) {
+            union(positions[0], positions[i]);
+          }
+        });
+
+        const groups = new Map();
+        list.forEach((_, position) => {
+          const root = find(position);
+          if (!groups.has(root)) groups.set(root, []);
+          groups.get(root).push(position);
+        });
+
+        return [...groups.values()];
+      };
+
+      // Normalização: consolida grupos preexistentes que compartilham
+      // identidade mesmo sem a chegada de uma mensagem nova.
+      const consolidateMessages = (list) => {
+        const working = list.slice();
+        const removed = new Set();
+        let changed = false;
+
+        identityGroups(list).forEach((positions) => {
+          if (positions.length < 2) return;
+          changed = true;
+          working[positions[0]] = foldMessages(
+            positions.map((position) => list[position])
+          );
+          positions.slice(1).forEach((position) => removed.add(position));
+        });
+
+        if (!changed) return { list, changed: false };
+        return {
+          list: working.filter((_, position) => !removed.has(position)),
+          changed: true,
+        };
+      };
+
+      const mergeMessageLists = (existing, incoming) => {
+        const previous = toArray(existing);
+        const next = toArray(incoming);
+        if (next.length === 0) return previous;
+
+        let working = previous.slice();
+        let changed = false;
+
+        next.forEach((message) => {
+          if (!message) return;
+
+          // O incoming entra como nó virtual: o grupo resultante é o fecho
+          // transitivo de todas as identidades que ele conecta.
+          const extended = [...working, message];
+          const virtualIndex = extended.length - 1;
+          const group = identityGroups(extended).find((positions) =>
+            positions.includes(virtualIndex)
+          );
+          const positions = group
+            .filter((position) => position !== virtualIndex)
+            .sort((a, b) => a - b);
+
+          if (positions.length === 0) {
+            working.push(message);
+            changed = true;
+            return;
+          }
+
+          let combined = working[positions[0]];
+          positions.slice(1).forEach((position) => {
+            combined = mergeMessage(combined, working[position]);
+          });
+          // Incoming por último: é a fonte mais recente de verdade.
+          combined = mergeMessage(combined, message);
+
+          const survivor = positions[0];
+          if (positions.length > 1 || !sameValue(working[survivor], combined)) {
+            changed = true;
+          }
+
+          working[survivor] = combined;
+          // Remove do maior para o menor para não deslocar índices pendentes.
+          positions.slice(1).reverse().forEach((position) => working.splice(position, 1));
+        });
+
+        const consolidated = consolidateMessages(working);
+        if (consolidated.changed) changed = true;
+        working = consolidated.list;
+
+        if (!changed) return previous;
+
+        const ordered = working
+          .map((message, index) => ({ message, index }))
+          .sort((a, b) => compareMessages(a.message, b.message) || (a.index - b.index))
+          .map((entry) => entry.message);
+
+        return sameValue(previous, ordered) ? previous : ordered;
+      };
+
+      const mergeConversation = (previous, incoming, options = {}) => {
+        if (!previous) {
+          return { ...incoming, messages: mergeMessageLists([], incoming.messages) };
+        }
+
+        const merged = {
+          ...previous,
+          ...incoming,
+          messages: mergeMessageLists(previous.messages, incoming.messages),
+        };
+
+        // O dashboard não envia contagem confiável de não lidas: preserva a
+        // contagem local quando o valor recebido não é um inteiro positivo.
+        if (options.preserveUnreadCount === true && !isNil(previous.unreadCount)) {
+          const incomingUnread = incoming.unreadCount;
+          const reliable = Number.isInteger(incomingUnread) && incomingUnread > 0;
+          if (!reliable) merged.unreadCount = previous.unreadCount;
+        }
+
+        if (previous.participant || incoming.participant) {
+          merged.participant = {
+            ...(previous.participant || {}),
+            ...(incoming.participant || {}),
+          };
+        }
+
+        return sameValue(previous, merged) ? previous : merged;
+      };
+
+      const mergeConversationList = (previousList, incomingList, options = {}) => {
+        const previous = toArray(previousList);
+        const incoming = toArray(incomingList);
+        const removeMissing = options.removeMissing === true;
+
+        // Lista vazia = ausência de dados (falha/parcial): preserva tudo.
+        if (incoming.length === 0) return previous;
+
+        const previousById = new Map(previous.map((item) => [String(item.id), item]));
+        const merged = incoming.map((item) => mergeConversation(previousById.get(String(item.id)), item, options));
+
+        if (!removeMissing) {
+          const incomingIds = new Set(incoming.map((item) => String(item.id)));
+          const remaining = previous.filter((item) => !incomingIds.has(String(item.id)));
+          const result = [...merged, ...remaining];
+          return sameValue(previous, result) ? previous : result;
+        }
+
+        return sameValue(previous, merged) ? previous : merged;
+      };
+
+      const mergeChannel = (previous, incoming) => {
+        if (!previous) {
+          return { ...incoming, messages: mergeMessageLists([], incoming.messages) };
+        }
+
+        const merged = {
+          ...previous,
+          ...incoming,
+          messages: mergeMessageLists(previous.messages, incoming.messages),
+        };
+
+        // conversationId é a chave usada pelos WebSockets: nunca perder.
+        if (isNil(incoming.conversationId) && !isNil(previous.conversationId)) {
+          merged.conversationId = previous.conversationId;
+        }
+
+        return sameValue(previous, merged) ? previous : merged;
+      };
+
+      const mergeChannelList = (previousList, incomingList, options = {}) => {
+        const previous = toArray(previousList);
+        const incoming = toArray(incomingList);
+        const removeMissing = options.removeMissing === true;
+
+        if (incoming.length === 0) return previous;
+
+        const previousById = new Map(previous.map((channel) => [String(channel.id), channel]));
+        const merged = incoming.map((channel) => mergeChannel(previousById.get(String(channel.id)), channel));
+
+        if (!removeMissing) {
+          const incomingIds = new Set(incoming.map((channel) => String(channel.id)));
+          const remaining = previous.filter((channel) => !incomingIds.has(String(channel.id)));
+          const result = [...merged, ...remaining];
+          return sameValue(previous, result) ? previous : result;
+        }
+
+        return sameValue(previous, merged) ? previous : merged;
+      };
+
+      const mergeGroup = (previous, incoming, options) => {
+        if (!previous) {
+          return {
+            ...incoming,
+            channels: mergeChannelList([], incoming.channels, options),
+          };
+        }
+
+        const hasIncomingChannels = Array.isArray(incoming.channels) && incoming.channels.length > 0;
+        const merged = { ...previous, ...incoming };
+
+        if (hasIncomingChannels) {
+          merged.channels = mergeChannelList(previous.channels, incoming.channels, options);
+        } else {
+          // Payload sem canais (dashboard): preserva canais, mensagens e flag.
+          merged.channels = previous.channels;
+          if (isNil(incoming.channelsLoaded)) {
+            merged.channelsLoaded = previous.channelsLoaded;
+          }
+        }
+
+        return sameValue(previous, merged) ? previous : merged;
+      };
+
+      const mergeGroups = (previousGroups, incomingGroups, options = {}) => {
+        const previous = toArray(previousGroups);
+        const incoming = toArray(incomingGroups);
+        const removeMissing = options.removeMissing === true;
+
+        if (incoming.length === 0) return previous;
+
+        const previousById = new Map(previous.map((group) => [String(group.id), group]));
+        const merged = incoming.map((group) => mergeGroup(previousById.get(String(group.id)), group, options));
+
+        if (!removeMissing) {
+          const incomingIds = new Set(incoming.map((group) => String(group.id)));
+          const remaining = previous.filter((group) => !incomingIds.has(String(group.id)));
+          const result = [...merged, ...remaining];
+          return sameValue(previous, result) ? previous : result;
+        }
+
+        return sameValue(previous, merged) ? previous : merged;
+      };
+
+      // Gate de requisições por recurso: cada nova requisição de uma chave
+      // recebe um token novo. Usado apenas para efeitos secundários (ex.:
+      // scroll), nunca para descartar respostas válidas.
+      const createRequestGate = () => {
+        const epochs = new Map();
+        return {
+          begin(key) {
+            const next = (epochs.get(key) || 0) + 1;
+            epochs.set(key, next);
+            return next;
+          },
+          isCurrent(key, token) {
+            return epochs.get(key) === token;
+          },
+        };
+      };
+
+      return { mergeMessageLists, mergeConversationList, mergeGroups, createRequestGate };
+    })();
+
+    if (typeof window !== 'undefined') {
+      window.BipStateMerge = BipStateMerge;
+    }
+    // ==== BIP_STATE_MERGE_END ====
+
+    // ============================================================================
+    // 3.2 INGESTÃO DE MENSAGENS EM TEMPO REAL
+    // Decide, de forma pura, como uma mensagem recebida (WebSocket nativo ou
+    // Socket.IO) entra no estado. O estado é a fonte de verdade da
+    // deduplicação; processedIds é apenas uma otimização e nunca pode
+    // descartar uma mensagem ausente do estado. Mensagens que chegam antes de
+    // o destino existir ficam em um buffer por conversationId e são drenadas
+    // quando a conversa/canal é carregado.
+    // ==== BIP_MESSAGE_INGEST_START ====
+    const BipMessageIngest = (() => {
+      const isNil = (value) => value === null || value === undefined;
+
+      const requestIdOf = (message) => {
+        if (!message) return null;
+        if (!isNil(message.clientRequestId)) return message.clientRequestId;
+        if (!isNil(message.client_request_id)) return message.client_request_id;
+        return null;
+      };
+
+      // Identidades estáveis: id do servidor, clientRequestId e localId.
+      const identityKeys = (message) => {
+        const keys = [];
+        if (!message) return keys;
+        if (!isNil(message.id)) keys.push(`id:${String(message.id)}`);
+        const requestId = requestIdOf(message);
+        if (!isNil(requestId)) keys.push(`req:${String(requestId)}`);
+        if (!isNil(message.localId)) keys.push(`local:${String(message.localId)}`);
+        return keys;
+      };
+
+      const sameIdentity = (a, b) => {
+        const keysB = new Set(identityKeys(b));
+        return identityKeys(a).some((key) => keysB.has(key));
+      };
+
+      const containsIdentity = (messages, message) =>
+        Array.isArray(messages) &&
+        messages.some((existing) => sameIdentity(existing, message));
+
+      const locateTargets = (conversations, groups, conversationId) => {
+        const conversationIndex = (conversations || []).findIndex(
+          (conversation) => String(conversation.id) === String(conversationId)
+        );
+        const channelTargets = [];
+        (groups || []).forEach((group, groupIndex) => {
+          (group.channels || []).forEach((channel, channelIndex) => {
+            if (String(channel.conversationId) === String(conversationId)) {
+              channelTargets.push({ groupIndex, channelIndex });
+            }
+          });
+        });
+        return { conversationIndex, channelTargets };
+      };
+
+      const hasTarget = (targets) =>
+        targets.conversationIndex !== -1 || targets.channelTargets.length > 0;
+
+      const isInTargets = (conversations, groups, targets, message) => {
+        if (
+          targets.conversationIndex !== -1 &&
+          containsIdentity(conversations[targets.conversationIndex].messages, message)
+        ) {
+          return true;
+        }
+        return targets.channelTargets.some(({ groupIndex, channelIndex }) =>
+          containsIdentity(groups[groupIndex].channels[channelIndex].messages, message)
+        );
+      };
+
+      // Insere em todos os alvos existentes usando mergeMessageLists.
+      // Devolve as mesmas referências quando nada mudou.
+      const insertIntoAll = (conversations, groups, targets, message) => {
+        let nextConversations = conversations;
+        if (targets.conversationIndex !== -1) {
+          const current = conversations[targets.conversationIndex];
+          const messages = BipStateMerge.mergeMessageLists(current.messages, [message]);
+          if (messages !== current.messages) {
+            nextConversations = conversations.map((item, position) =>
+              position === targets.conversationIndex ? { ...item, messages } : item
+            );
+          }
+        }
+
+        let nextGroups = groups;
+        if (targets.channelTargets.length > 0) {
+          let groupsChanged = false;
+          const updatedGroups = groups.map((group, groupIndex) => {
+            const groupTargets = targets.channelTargets.filter(
+              (target) => target.groupIndex === groupIndex
+            );
+            if (groupTargets.length === 0) return group;
+
+            let channelsChanged = false;
+            const channels = group.channels.map((channel, channelIndex) => {
+              const matches = groupTargets.some(
+                (target) => target.channelIndex === channelIndex
+              );
+              if (!matches) return channel;
+              const messages = BipStateMerge.mergeMessageLists(channel.messages, [message]);
+              if (messages === channel.messages) return channel;
+              channelsChanged = true;
+              return { ...channel, messages };
+            });
+
+            if (!channelsChanged) return group;
+            groupsChanged = true;
+            return { ...group, channels };
+          });
+          if (groupsChanged) nextGroups = updatedGroups;
+        }
+
+        return { conversations: nextConversations, groups: nextGroups };
+      };
+
+      const markProcessed = (processedIds, id) => {
+        if (isNil(id) || processedIds.has(id)) return processedIds;
+        const next = new Set(processedIds);
+        next.add(id);
+        return next;
+      };
+
+      const unmarkProcessed = (processedIds, id) => {
+        if (isNil(id) || !processedIds.has(id)) return processedIds;
+        const next = new Set(processedIds);
+        next.delete(id);
+        return next;
+      };
+
+      // Drena o buffer do conversationId para alvos existentes.
+      // Cada órfã só é marcada em processedIds depois de inserida.
+      const drainForTargets = (
+        conversations,
+        groups,
+        processedIds,
+        orphans,
+        conversationId,
+        targets
+      ) => {
+        const buffered = orphans.get(conversationId);
+        if (!buffered || buffered.length === 0) {
+          return { conversations, groups, processedIds, orphans, drained: [] };
+        }
+
+        let nextConversations = conversations;
+        let nextGroups = groups;
+        let nextProcessed = processedIds;
+
+        buffered.forEach((orphan) => {
+          const inserted = insertIntoAll(nextConversations, nextGroups, targets, orphan);
+          nextConversations = inserted.conversations;
+          nextGroups = inserted.groups;
+          nextProcessed = markProcessed(nextProcessed, orphan.id);
+        });
+
+        const nextOrphans = new Map(orphans);
+        nextOrphans.delete(conversationId);
+
+        return {
+          conversations: nextConversations,
+          groups: nextGroups,
+          processedIds: nextProcessed,
+          orphans: nextOrphans,
+          drained: buffered.slice(),
+        };
+      };
+
+      const normalizeState = (state) => ({
+        conversations: Array.isArray(state && state.conversations) ? state.conversations : [],
+        groups: Array.isArray(state && state.groups) ? state.groups : [],
+        processedIds:
+          state && state.processedIds && typeof state.processedIds.has === 'function'
+            ? state.processedIds
+            : new Set(),
+        orphans:
+          state && state.orphans && typeof state.orphans.get === 'function'
+            ? state.orphans
+            : new Map(),
+      });
+
+      const planIncomingMessage = (state, message, conversationIdHint = null) => {
+        const current = normalizeState(state);
+        const conversationId = !isNil(conversationIdHint)
+          ? conversationIdHint
+          : (!isNil(message.conversationId) ? message.conversationId : message.conversation_id);
+
+        const targets = locateTargets(
+          current.conversations,
+          current.groups,
+          conversationId
+        );
+
+        if (!hasTarget(targets)) {
+          const buffered = current.orphans.get(conversationId) || [];
+          if (buffered.some((orphan) => sameIdentity(orphan, message))) {
+            return {
+              ...current,
+              action: 'orphaned',
+              target: null,
+              drained: [],
+              staleMarkerRemoved: null,
+            };
+          }
+          const orphans = new Map(current.orphans);
+          orphans.set(conversationId, [...buffered, message]);
+          return {
+            conversations: current.conversations,
+            groups: current.groups,
+            processedIds: current.processedIds,
+            orphans,
+            action: 'orphaned',
+            target: null,
+            drained: [],
+            staleMarkerRemoved: null,
+          };
+        }
+
+        if (isInTargets(current.conversations, current.groups, targets, message)) {
+          const processedIds = markProcessed(current.processedIds, message.id);
+          // Mesmo em duplicata, órfãs do destino podem ser drenadas.
+          const drained = drainForTargets(
+            current.conversations,
+            current.groups,
+            processedIds,
+            current.orphans,
+            conversationId,
+            targets
+          );
+          return {
+            conversations: drained.conversations,
+            groups: drained.groups,
+            processedIds: drained.processedIds,
+            orphans: drained.orphans,
+            action: 'duplicate',
+            target: { conversationId },
+            drained: drained.drained,
+            staleMarkerRemoved: null,
+          };
+        }
+
+        let processedIds = current.processedIds;
+        let staleMarkerRemoved = null;
+        if (!isNil(message.id) && processedIds.has(message.id)) {
+          // Marcador obsoleto: a mensagem não está no estado.
+          processedIds = unmarkProcessed(processedIds, message.id);
+          staleMarkerRemoved = message.id;
+        }
+
+        const inserted = insertIntoAll(
+          current.conversations,
+          current.groups,
+          targets,
+          message
+        );
+        processedIds = markProcessed(processedIds, message.id);
+
+        const drained = drainForTargets(
+          inserted.conversations,
+          inserted.groups,
+          processedIds,
+          current.orphans,
+          conversationId,
+          targets
+        );
+
+        return {
+          conversations: drained.conversations,
+          groups: drained.groups,
+          processedIds: drained.processedIds,
+          orphans: drained.orphans,
+          action: 'inserted',
+          target: { conversationId },
+          drained: drained.drained,
+          staleMarkerRemoved,
+        };
+      };
+
+      // Drenagem independente: chamada quando um alvo é criado/carregado,
+      // sem depender de nova entrega do WebSocket.
+      const planOrphanDrain = (state, conversationId = null) => {
+        const current = normalizeState(state);
+        const keys = isNil(conversationId)
+          ? [...current.orphans.keys()]
+          : [conversationId];
+
+        let conversations = current.conversations;
+        let groups = current.groups;
+        let processedIds = current.processedIds;
+        let orphans = current.orphans;
+        const drained = [];
+
+        keys.forEach((key) => {
+          const targets = locateTargets(conversations, groups, key);
+          if (!hasTarget(targets)) return;
+          const result = drainForTargets(
+            conversations,
+            groups,
+            processedIds,
+            orphans,
+            key,
+            targets
+          );
+          conversations = result.conversations;
+          groups = result.groups;
+          processedIds = result.processedIds;
+          orphans = result.orphans;
+          drained.push(...result.drained);
+        });
+
+        return { conversations, groups, processedIds, orphans, drained };
+      };
+
+      return { planIncomingMessage, planOrphanDrain };
+    })();
+
+    if (typeof window !== 'undefined') {
+      window.BipMessageIngest = BipMessageIngest;
+    }
+    // ==== BIP_MESSAGE_INGEST_END ====
+
+    // ============================================================================
     // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
     // Transmite APENAS dados públicos (avatar_url, etc.) - NUNCA tokens, refresh tokens ou dados de sessão
     // Cada aba mantém seu próprio sessionStorage isolado; apenas recebe avisos de atualização pública
@@ -660,6 +1376,8 @@
         this.notificationSocket = null;
         this.reconnectAttempts = 0;
         this.processedIds = new Set();
+        // conversationId -> mensagens recebidas antes de o destino existir.
+        this.orphans = new Map();
       }
 
       /**
@@ -974,47 +1692,62 @@
           conversationId,
           message
         });
-        // Prevenção de mensagens duplicadas
-        if (this.processedIds.has(message.id)) { console.log('[DEDUP] rejected', message.id, 'source=WS'); return; }
-        // Verificar se já existe no estado (race condition)
-        const alreadyInState = store.state.conversations.some(c => c.id === conversationId && c.messages.some(m => m.id === message.id)) ||
-          store.state.groups.some(g => g.channels.some(ch => ch.conversationId === conversationId && ch.messages && ch.messages.some(m => m.id === message.id)));
-        if (alreadyInState) { console.log('[DEDUP] already in state', message.id); this.processedIds.add(message.id); return; }
-        this.processedIds.add(message.id);
+
+        const plan = BipMessageIngest.planIncomingMessage({
+          conversations: store.state.conversations,
+          groups: store.state.groups,
+          processedIds: this.processedIds,
+          orphans: this.orphans,
+        }, message, conversationId);
+
+        this.processedIds = plan.processedIds;
+        this.orphans = plan.orphans;
+
+        let { conversations, groups } = plan;
+
+        // Só mensagens novas atualizam atividade/contador de não lidas.
+        if (
+          plan.action === 'inserted' &&
+          conversations.some((conversation) => conversation.id === conversationId)
+        ) {
+          const currentUserId = store.state.session?.user?.id;
+          const isOwn = message.senderId === currentUserId;
+          conversations = conversations.map((conversation) => {
+            if (conversation.id !== conversationId) return conversation;
+            return {
+              ...conversation,
+              lastActivity: message.timestamp,
+              unreadCount:
+                isOwn || store.state.selectedConversationId === conversationId
+                  ? 0
+                  : conversation.unreadCount + 1,
+            };
+          });
+        }
+
+        if (
+          conversations !== store.state.conversations ||
+          groups !== store.state.groups
+        ) {
+          store.setState({ conversations, groups });
+        }
+
+        if (plan.drained.length > 0) {
+          console.log('[INGEST] drained', plan.drained.length, 'orphan message(s) for conversation', conversationId);
+        }
+
+        if (plan.action === 'orphaned') {
+          console.log('[INGEST] orphan buffered', message.id, 'conversation', conversationId);
+          return;
+        }
+        if (plan.action === 'duplicate') {
+          console.log('[DEDUP] already in state', message.id);
+          return;
+        }
+
         console.log('[DEDUP] accepted', message.id, 'source=WS');
 
-        const currentUserId = store.state.session?.user?.id;
-        const isOwn = message.senderId === currentUserId;
-
-        const conversations = store.state.conversations.map(conv => {
-          if (conv.id !== conversationId) return conv;
-          return {
-            ...conv,
-            lastActivity: message.timestamp,
-            unreadCount:
-              isOwn || store.state.selectedConversationId === conversationId
-                ? 0
-                : conv.unreadCount + 1,
-            messages: [...conv.messages, message]
-          };
-        });
-
-        // Also handle channel messages (same conversation_id used by channels)
-        const groups = store.state.groups.map(g => {
-          const channelIdx = g.channels.findIndex(ch => ch.conversationId === conversationId);
-          if (channelIdx === -1) return g;
-          const ch = g.channels[channelIdx];
-          return {
-            ...g,
-            channels: g.channels.map((ch2, i) => {
-              if (i !== channelIdx) return ch2;
-              return { ...ch2, messages: [...ch2.messages, message] };
-            })
-          };
-        });
-
-        store.setState({ conversations, groups });
-        // Quando uma mensagem chega, remover o remetente do estado de digitação
+        // Quando uma mensagem nova chega, remover o remetente do estado de digitação
         const typingUsers = { ...store.state.typingUsers };
         if (typingUsers[conversationId] && typingUsers[conversationId][message.senderId]) {
           delete typingUsers[conversationId][message.senderId];
@@ -1025,6 +1758,33 @@
         }
         if (store.state.settings.soundEnabled) {
           SoundEffects.playBip();
+        }
+      }
+
+      // Drena órfãs quando um destino é criado/carregado, sem depender de
+      // nova entrega do WebSocket.
+      drainOrphans(conversationId = null) {
+        if (!this.orphans || this.orphans.size === 0) return;
+
+        const plan = BipMessageIngest.planOrphanDrain({
+          conversations: store.state.conversations,
+          groups: store.state.groups,
+          processedIds: this.processedIds,
+          orphans: this.orphans,
+        }, conversationId);
+
+        this.processedIds = plan.processedIds;
+        this.orphans = plan.orphans;
+
+        if (
+          plan.conversations !== store.state.conversations ||
+          plan.groups !== store.state.groups
+        ) {
+          store.setState({ conversations: plan.conversations, groups: plan.groups });
+        }
+
+        if (plan.drained.length > 0) {
+          console.log('[INGEST] drained', plan.drained.length, 'orphan message(s)');
         }
       }
 
@@ -1529,6 +2289,9 @@
 
     const api = new ApiClient();
     const wsClient = new WebSocketClient();
+    // Chaves distintas por alvo: uma resposta de DM nunca invalida um canal
+    // e vice-versa (o recurso REST é o mesmo, mas o alvo de estado é outro).
+    const requestGate = BipStateMerge.createRequestGate();
 
     // ============================================================================
     // 5. SOUND EFFECTS (Web Audio API sutil sem URLs externas)
@@ -1820,7 +2583,15 @@
                 messages: []
               };
             });
-          store.setState({ conversations: formatted });
+          // Merge preserva histórico e contador local; a listagem de
+          // /conversations/ é completa (sem paginação) e autoritativa.
+          const mergedConversations = BipStateMerge.mergeConversationList(
+            store.state.conversations,
+            formatted,
+            { removeMissing: true, preserveUnreadCount: true }
+          );
+          store.setState({ conversations: mergedConversations });
+          wsClient.drainOrphans();
           // Conectar WebSocket para todas as conversas para receber mensagens em tempo real
           // mesmo quando a conversa não está selecionada (contador de não lidas)
           formatted.forEach(c => wsClient.connectConversation(c.id));
@@ -1874,7 +2645,15 @@
         try {
           const groups = await api.request('/groups/', { method: 'GET' });
           const formattedGroups = this.formatGroups(groups, usersLookup, currentUserId);
-          store.setState({ groups: formattedGroups });
+          // Merge preserva canais, mensagens e channelsLoaded; a listagem de
+          // /groups/ é completa (sem paginação) e autoritativa.
+          const mergedGroups = BipStateMerge.mergeGroups(
+            store.state.groups,
+            formattedGroups,
+            { removeMissing: true }
+          );
+          store.setState({ groups: mergedGroups });
+          wsClient.drainOrphans();
 
           // Carregar canais de cada grupo em paralelo (não bloqueia um no outro)
           await Promise.all(
@@ -2776,11 +3555,20 @@
               replyToSenderName: m.reply_to_sender_name ?? null
             };
           });
+          // Merge com o estado atual: mensagens recebidas por WS/Socket.IO ou
+          // enviadas pelo usuário durante o GET não podem ser perdidas.
           const conversations = store.state.conversations.map(c =>
-            c.id === convId ? { ...c, messages: formatted, unreadCount: 0 } : c
+            c.id === convId
+              ? {
+                  ...c,
+                  messages: BipStateMerge.mergeMessageLists(c.messages, formatted),
+                  unreadCount: 0,
+                }
+              : c
           );
           console.log('[DEDUP] history loaded', convId, 'count', formatted.length);
           store.setState({ conversations });
+          wsClient.drainOrphans(convId);
         } catch (e) {
           console.error('[loadMessages]', e);
         }
@@ -2837,13 +3625,18 @@
 
         if (conversation) {
           const formatted = this.formatConversation(conversation);
-          const conversations = [formatted, ...store.state.conversations.filter(c => c.id !== formatted.id)];
+          const conversations = BipStateMerge.mergeConversationList(
+            store.state.conversations,
+            [formatted],
+            { preserveUnreadCount: true }
+          );
           store.setState({
             activeNav: 'dms',
             conversations,
             selectedConversationId: formatted.id,
             mobileDrawerOpen: false
           });
+          wsClient.drainOrphans(formatted.id);
           await this.selectConversation(formatted.id);
           return;
         }
@@ -2854,13 +3647,18 @@
             body: JSON.stringify({ recipient_id: userId })
           });
           const formatted = this.formatConversation(created);
-          const conversations = [formatted, ...store.state.conversations];
+          const conversations = BipStateMerge.mergeConversationList(
+            store.state.conversations,
+            [formatted],
+            { preserveUnreadCount: true }
+          );
           store.setState({
             activeNav: 'dms',
             conversations,
             selectedConversationId: formatted.id,
             mobileDrawerOpen: false
           });
+          wsClient.drainOrphans(formatted.id);
           await this.selectConversation(formatted.id);
         } catch (e) {
           console.error('[startDmWithUser]', e);
@@ -3102,11 +3900,15 @@
           }));
           store.setState({ categories: categoriesByGroup });
 
-          const groups = store.state.groups.map(g => {
-            if (g.id !== groupId) return g;
-            return { ...g, channels: formatted, channelsLoaded: true };
-          });
+          const currentGroup = store.state.groups.find(g => g.id === groupId);
+          const mergedGroup = BipStateMerge.mergeGroups(
+            currentGroup ? [currentGroup] : [],
+            [{ id: groupId, channels: formatted, channelsLoaded: true }],
+            { removeMissing: true }
+          )[0];
+          const groups = store.state.groups.map(g => g.id === groupId ? mergedGroup : g);
           store.setState({ groups });
+          wsClient.drainOrphans();
 
           const defaultChannel = formatted.find(c => c.isDefault) || formatted[0];
           if (defaultChannel) {
@@ -3241,6 +4043,10 @@
       },
 
       async loadChannelMessages(conversationId, channelId) {
+        // Gate apenas para efeitos secundários (scroll): toda resposta válida
+        // é mesclada, independentemente da ordem de chegada.
+        const gateKey = `channel:${channelId}`;
+        const requestToken = requestGate.begin(gateKey);
         try {
           const messages = await api.request(`/conversations/${conversationId}/messages`, { method: 'GET' });
           const currentUserId = store.state.session?.user?.id;
@@ -3269,12 +4075,18 @@
               ...g,
               channels: g.channels.map(ch => {
                 if (ch.id !== channelId) return ch;
-                return { ...ch, messages: formatted };
+                return {
+                  ...ch,
+                  messages: BipStateMerge.mergeMessageLists(ch.messages, formatted),
+                };
               })
             };
           });
           store.setState({ groups });
-          setTimeout(() => this.scrollMessagesToBottom(), 30);
+          wsClient.drainOrphans(conversationId);
+          if (requestGate.isCurrent(gateKey, requestToken)) {
+            setTimeout(() => this.scrollMessagesToBottom(), 30);
+          }
         } catch (e) {
           console.error('[loadChannelMessages]', e);
         }
