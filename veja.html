@@ -1137,6 +1137,179 @@
     // ==== BIP_MESSAGE_INGEST_END ====
 
     // ============================================================================
+    // 3.3 PRESERVAÇÃO DO COMPOSITOR ENTRE RENDERIZAÇÕES
+    // O render global recria o DOM via innerHTML. Capturamos valor, foco,
+    // seleção e o guard de envio antes, e restauramos depois, sem disparar
+    // eventos sintéticos.
+    // ==== BIP_COMPOSER_STATE_START ====
+    const BipComposerState = (() => {
+      const COMPOSER_IDS = ['chat-message-input', 'channel-message-input'];
+      const isNil = (value) => value === null || value === undefined;
+
+      const clampSelection = (value, position) => {
+        const length = typeof value === 'string' ? value.length : 0;
+        const numeric = Number(position);
+        if (!Number.isFinite(numeric)) return length;
+        return Math.max(0, Math.min(length, Math.trunc(numeric)));
+      };
+
+      // Decisão pura: não toca no DOM.
+      const planElement = (captured, available, options = {}) => {
+        if (!captured) return null;
+        if (!available || available.exists !== true) return null;
+
+        const capturedKey = isNil(captured.composerKey) ? null : captured.composerKey;
+        const availableKey = isNil(available.composerKey) ? null : available.composerKey;
+        // Contexto diferente (outra conversa/canal): não restaura nada.
+        if (capturedKey !== availableKey) return null;
+
+        const value = typeof captured.value === 'string' ? captured.value : '';
+        const focus = captured.focused === true && options.blockFocus !== true;
+
+        let selection = null;
+        if (focus && !isNil(captured.selectionStart)) {
+          const start = clampSelection(value, captured.selectionStart);
+          const end = clampSelection(value, captured.selectionEnd ?? captured.selectionStart);
+          selection = {
+            start: Math.min(start, end),
+            end: Math.max(start, end),
+            direction: captured.selectionDirection || 'none',
+          };
+        }
+
+        return {
+          value,
+          focus,
+          selection,
+          sending: captured.sending === true,
+        };
+      };
+
+      const describeElement = (element) => ({
+        exists: Boolean(element),
+        composerKey:
+          element && element.dataset ? element.dataset.composerKey || null : null,
+      });
+
+      // Captura o estado dos compositores presentes no DOM.
+      const capture = () => {
+        if (typeof document === 'undefined') return {};
+        const result = {};
+        COMPOSER_IDS.forEach((id) => {
+          const element = document.getElementById(id);
+          if (!element) return;
+
+          const captured = {
+            composerKey: describeElement(element).composerKey,
+            value: typeof element.value === 'string' ? element.value : '',
+            sending: Boolean(element.dataset && element.dataset.sending === 'true'),
+            focused: document.activeElement === element,
+            selectionStart: null,
+            selectionEnd: null,
+            selectionDirection: null,
+          };
+
+          if (captured.focused) {
+            try {
+              captured.selectionStart = element.selectionStart;
+              captured.selectionEnd = element.selectionEnd;
+              captured.selectionDirection = element.selectionDirection ?? null;
+            } catch (_) {
+              // Tipos de input sem suporte a seleção.
+            }
+          }
+
+          result[id] = captured;
+        });
+        return result;
+      };
+
+      // Planeja a restauração para os elementos existentes no novo DOM.
+      const planAll = (capturedMap, options = {}) => {
+        const result = {};
+        Object.keys(capturedMap || {}).forEach((id) => {
+          const element =
+            typeof document !== 'undefined' ? document.getElementById(id) : null;
+          const planned = planElement(capturedMap[id], describeElement(element), options);
+          if (planned) result[id] = planned;
+        });
+        return result;
+      };
+
+      // Aplica o plano sem disparar input/change nem eventos de envio.
+      const restore = (planMap) => {
+        if (typeof document === 'undefined') return;
+        Object.keys(planMap || {}).forEach((id) => {
+          const element = document.getElementById(id);
+          const planned = planMap[id];
+          if (!element || !planned) return;
+
+          element.value = planned.value;
+          if (element.dataset) {
+            if (planned.sending) element.dataset.sending = 'true';
+            else delete element.dataset.sending;
+          }
+
+          if (!planned.focus) return;
+          try {
+            element.focus({ preventScroll: true });
+          } catch (_) {
+            try { element.focus(); } catch (_) {}
+          }
+
+          if (planned.selection) {
+            try {
+              element.setSelectionRange(
+                planned.selection.start,
+                planned.selection.end,
+                planned.selection.direction
+              );
+            } catch (_) {
+              try {
+                element.setSelectionRange(
+                  planned.selection.start,
+                  planned.selection.end
+                );
+              } catch (_) {}
+            }
+          }
+        });
+      };
+
+      // Libera o compositor somente se ele ainda pertence ao contexto
+      // original do envio (evita limpar o rascunho de outra conversa/canal).
+      const canRelease = (currentKey, expectedKey) => {
+        if (isNil(expectedKey)) return true;
+        return (isNil(currentKey) ? null : currentKey) === expectedKey;
+      };
+
+      const release = (element, expectedKey = null, options = {}) => {
+        if (!element) return false;
+        const currentKey = element.dataset ? element.dataset.composerKey : null;
+        if (!canRelease(currentKey, expectedKey)) return false;
+        if (options.clear === true) element.value = '';
+        if (element.dataset) delete element.dataset.sending;
+        return true;
+      };
+
+      return {
+        COMPOSER_IDS,
+        clampSelection,
+        planElement,
+        capture,
+        planAll,
+        restore,
+        canRelease,
+        release,
+      };
+    })();
+
+    if (typeof window !== 'undefined') {
+      window.BipComposerState = BipComposerState;
+    }
+    // ==== BIP_COMPOSER_STATE_END ====
+
+    // ============================================================================
     // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
     // Transmite APENAS dados públicos (avatar_url, etc.) - NUNCA tokens, refresh tokens ou dados de sessão
     // Cada aba mantém seu próprio sessionStorage isolado; apenas recebe avisos de atualização pública
@@ -3707,6 +3880,29 @@
       },
 
       /**
+       * Ignora o blur causado pela substituição do nó DOM durante um render
+       * (o input antigo deixa de estar conectado). O atraso de 0 ms permite
+       * que a troca de DOM termine antes da verificação.
+       */
+      handleComposerBlur(event, conversationId) {
+        const target = event && event.target;
+        setTimeout(() => {
+          if (!target || !target.isConnected) return;
+          this.stopTyping(conversationId);
+        }, 0);
+      },
+
+      /**
+       * Opera sempre sobre o input atual do DOM: um render pode substituir
+       * o nó durante operações assíncronas de envio.
+       */
+      releaseComposer(id, { clear = false, composerKey = null } = {}) {
+        const element = document.getElementById(id);
+        if (!element) return;
+        BipComposerState.release(element, composerKey, { clear });
+      },
+
+      /**
        * Limpa todo o estado de digitação (troca de conversa, logout, etc.)
        */
       clearAllTyping() {
@@ -3735,6 +3931,7 @@
 
         const convId = store.state.selectedConversationId;
         if (!convId) return;
+        const composerKey = `dm:${convId}`;
         if (input.dataset.sending === 'true') return;
         input.dataset.sending = 'true';
 
@@ -3785,7 +3982,7 @@
 
           if (window.wsClient && window.wsClient.processedIds && window.wsClient.processedIds.has(created.id)) {
             console.log('[DEDUP] rejected', created.id, 'source=REST');
-            input.value = '';
+            this.releaseComposer('chat-message-input', { clear: true, composerKey });
             Actions.stopTyping(convId);
             store.setState({ replyingTo: null });
             this.scrollMessagesToBottom();
@@ -3793,7 +3990,7 @@
           }
           const alreadyInState = store.state.conversations.some(c => c.id === convId && c.messages.some(m => m.id === created.id)) ||
             store.state.groups.some(g => g.channels.some(ch => ch.conversationId === convId && ch.messages && ch.messages.some(m => m.id === created.id)));
-          if (alreadyInState) { console.log('[DEDUP] already in state', created.id, 'source=REST'); input.value=''; Actions.stopTyping(convId); store.setState({replyingTo:null}); this.scrollMessagesToBottom(); return; }
+          if (alreadyInState) { console.log('[DEDUP] already in state', created.id, 'source=REST'); this.releaseComposer('chat-message-input', { clear: true, composerKey }); Actions.stopTyping(convId); store.setState({replyingTo:null}); this.scrollMessagesToBottom(); return; }
           if (window.wsClient && window.wsClient.processedIds) { window.wsClient.processedIds.add(created.id); console.log('[DEDUP] accepted', created.id, 'source=REST'); }
 
           const conversations = store.state.conversations.map(c => {
@@ -3805,7 +4002,7 @@
             };
           });
 
-          input.value = '';
+          this.releaseComposer('chat-message-input', { clear: true, composerKey });
           Actions.stopTyping(convId);
           store.setState({ conversations, replyingTo: null });
           this.scrollMessagesToBottom();
@@ -3813,7 +4010,7 @@
           console.error('[sendDmMessage]', e);
           ToastManager.show('Não foi possível enviar a mensagem.', 'error');
         } finally {
-          delete input.dataset.sending;
+          this.releaseComposer('chat-message-input', { composerKey });
         }
       },
 
@@ -4133,6 +4330,7 @@
         if (!group) return;
         const channel = group.channels.find(ch => ch.id === selectedChannelId);
         if (!channel || !channel.conversationId) return;
+        const composerKey = `channel:${channel.id}`;
 
         if (input.dataset.sending === 'true') return;
         input.dataset.sending = 'true';
@@ -4186,14 +4384,14 @@
 
           if (window.wsClient && window.wsClient.processedIds && window.wsClient.processedIds.has(created.id)) {
             console.log('[DEDUP] rejected', created.id, 'source=REST-channel');
-            input.value = '';
+            this.releaseComposer('channel-message-input', { clear: true, composerKey });
             Actions.stopTyping(channel.conversationId);
             store.setState({ replyingTo: null });
             this.scrollMessagesToBottom();
             return;
           }
           const alreadyInState = store.state.groups.some(g => g.channels.some(ch => ch.conversationId === channel.conversationId && ch.messages && ch.messages.some(m => m.id === created.id)));
-          if (alreadyInState) { console.log('[DEDUP] already in state', created.id, 'source=REST-channel'); input.value=''; Actions.stopTyping(channel.conversationId); store.setState({replyingTo:null}); this.scrollMessagesToBottom(); return; }
+          if (alreadyInState) { console.log('[DEDUP] already in state', created.id, 'source=REST-channel'); this.releaseComposer('channel-message-input', { clear: true, composerKey }); Actions.stopTyping(channel.conversationId); store.setState({replyingTo:null}); this.scrollMessagesToBottom(); return; }
           if (window.wsClient && window.wsClient.processedIds) { window.wsClient.processedIds.add(created.id); console.log('[DEDUP] accepted', created.id, 'source=REST-channel'); }
 
           const groups = store.state.groups.map(g => {
@@ -4207,17 +4405,16 @@
             };
           });
 
-          input.value = '';
-          delete input.dataset.sending;
+          this.releaseComposer('channel-message-input', { clear: true, composerKey });
           Actions.stopTyping(channel.conversationId);
           store.setState({ groups, replyingTo: null });
           this.scrollMessagesToBottom();
         } catch (e) {
           console.error('[sendChannelMessage]', e);
-          input.value = '';
+          this.releaseComposer('channel-message-input', { composerKey });
           ToastManager.show('Não foi possível enviar a mensagem.', 'error');
         } finally {
-          delete input.dataset.sending;
+          this.releaseComposer('channel-message-input', { composerKey });
         }
       },
 
@@ -7211,10 +7408,11 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     ${Assets.icon('mic', 'w-5 h-5')}
                   </button>
                   <input id="chat-message-input" type="text" autocomplete="off"
+                    data-composer-key="dm:${conv.id}"
                     placeholder="Escreva uma mensagem para ${conv.participant.displayName}..."
                     class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0"
                     oninput="Actions.startTyping(${conv.id})"
-                    onblur="Actions.stopTyping(${conv.id})" />
+                    onblur="Actions.handleComposerBlur(event, ${conv.id})" />
                   <button type="submit"
                     class="px-4 py-2 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-xs transition flex items-center gap-1.5 shrink-0">
                     <span class="hidden sm:inline">Enviar</span>
@@ -7589,9 +7787,10 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
               <form onsubmit="Actions.sendChannelMessage(event)" class="p-3 sm:p-4 border-t border-bip-border bg-bip-panel/40">
                 <div class="flex items-center gap-2 bg-bip-bg border border-bip-border focus-within:border-bip-sand rounded-2xl px-4 py-2.5 transition">
                   <input id="channel-message-input" type="text" autocomplete="off"
+                    data-composer-key="channel:${channel?.id ?? 'none'}"
                     placeholder="Enviar mensagem em #${channel?.name || 'geral'}..."
                     class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0"
-                    ${channel ? `oninput="Actions.startTyping(${channel.conversationId})" onblur="Actions.stopTyping(${channel.conversationId})"` : ''} />
+                    ${channel ? `oninput="Actions.startTyping(${channel.conversationId})" onblur="Actions.handleComposerBlur(event, ${channel.conversationId})"` : ''} />
                   <button type="submit"
                     class="px-4 py-1.5 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-xs transition flex items-center gap-1.5 shrink-0">
                     <span>Enviar</span>
@@ -8368,6 +8567,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
         console.error('[renderProfileOverlay]', e);
       }
 
+      const composerState = BipComposerState.capture();
+
       app.innerHTML = `
         <div class="h-screen w-screen flex overflow-hidden bg-bip-bg relative">
           <!-- Global Sidebar -->
@@ -8400,6 +8601,12 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
         </div>
         ${profileOverlayHtml}
       `;
+
+      BipComposerState.restore(
+        BipComposerState.planAll(composerState, {
+          blockFocus: ModalManager.isOpen === true,
+        })
+      );
     }
 
     // Fechar modal ao clicar fora
