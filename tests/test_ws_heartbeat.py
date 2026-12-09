@@ -306,3 +306,81 @@ async def test_notification_heartbeat_ack_without_notification(ws_server_port):
             )
         except asyncio.TimeoutError:
             pass
+
+
+# ---------------------------------------------------------------------------
+# F1: a sessão só ocupa conexão do pool enquanto há transação aberta
+# ---------------------------------------------------------------------------
+
+async def test_session_releases_pool_connection_after_commit():
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from tests.conftest import TEST_DATABASE_URL
+
+    engine = create_async_engine(TEST_DATABASE_URL, pool_size=1, max_overflow=0)
+    Session = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        session = Session()
+        await session.execute(text("select 1"))
+        assert engine.pool.checkedout() == 1
+
+        await session.commit()
+        assert engine.pool.checkedout() == 0, "commit devolve a conexão ao pool"
+
+        # A sessão continua utilizável e re-adquire conexão sob demanda.
+        await session.execute(text("select 1"))
+        assert engine.pool.checkedout() == 1
+
+        await session.close()
+        assert engine.pool.checkedout() == 0
+    finally:
+        await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# F7: validação das configurações de presença
+# ---------------------------------------------------------------------------
+
+def test_ws_presence_settings_defaults():
+    from app.core.config import Settings
+
+    settings = Settings(_env_file=None)
+    assert settings.WS_PRESENCE_TIMEOUT_SECONDS == 90
+    assert settings.WS_PRESENCE_CLEANUP_INTERVAL_SECONDS == 15
+
+
+def test_ws_presence_settings_accepts_valid_custom_values():
+    from app.core.config import Settings
+
+    settings = Settings(
+        _env_file=None,
+        WS_PRESENCE_TIMEOUT_SECONDS=120,
+        WS_PRESENCE_CLEANUP_INTERVAL_SECONDS=5,
+    )
+    assert settings.WS_PRESENCE_TIMEOUT_SECONDS == 120
+    assert settings.WS_PRESENCE_CLEANUP_INTERVAL_SECONDS == 5
+
+
+@pytest.mark.parametrize(
+    "timeout,cleanup",
+    [
+        (25, 15),   # igual ao intervalo de heartbeat do frontend
+        (0, 15),    # timeout zero
+        (-1, 15),   # timeout negativo
+        (60, 0),    # cleanup zero
+        (60, -5),   # cleanup negativo
+    ],
+)
+def test_ws_presence_settings_rejects_invalid_values(timeout, cleanup):
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(
+            _env_file=None,
+            WS_PRESENCE_TIMEOUT_SECONDS=timeout,
+            WS_PRESENCE_CLEANUP_INTERVAL_SECONDS=cleanup,
+        )
+    assert "WS_PRESENCE" in str(excinfo.value)

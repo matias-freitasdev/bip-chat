@@ -24,7 +24,8 @@ const source = html.slice(start, end);
 
 const context = vm.createContext({ window: {} });
 vm.runInContext(source, context, { filename: 'veja.html#BipWsHeartbeat' });
-const { createHeartbeat, computeReconnectDelay } = context.window.BipWsHeartbeat;
+const { createHeartbeat, computeReconnectDelay, planReconnectAfterRefresh } =
+  context.window.BipWsHeartbeat;
 
 // Relógio controlado com setInterval/setTimeout determinísticos.
 const createFakeTimers = (startAt = 0) => {
@@ -208,4 +209,87 @@ test('9. heartbeat não provoca renderização nem toca no store', () => {
   timers.advance(25000);
   heartbeat.ack(sent[0].data.timestamp);
   assert.equal(timeouts.length, 0);
+});
+
+test('10. ACK sem heartbeat pendente retorna false', () => {
+  const { heartbeat } = setup();
+  heartbeat.start();
+  assert.equal(heartbeat.ack(123), false);
+  assert.equal(heartbeat.getState().pendingTimestamp, null);
+  heartbeat.stop();
+});
+
+test('11. ACK duplicado retorna false na segunda vez', () => {
+  const { timers, sent, heartbeat } = setup();
+  heartbeat.start();
+  timers.advance(25000);
+
+  assert.equal(heartbeat.ack(sent[0].data.timestamp), true);
+  assert.equal(heartbeat.ack(sent[0].data.timestamp), false);
+});
+
+test('12. ACK depois do timeout retorna false', () => {
+  const { timers, sent, heartbeat } = setup();
+  heartbeat.start();
+  timers.advance(25000 + 10000);
+  assert.equal(heartbeat.ack(sent[0].data.timestamp), false);
+});
+
+test('13. ACK depois de stop retorna false', () => {
+  const { timers, sent, heartbeat } = setup();
+  heartbeat.start();
+  timers.advance(25000);
+  heartbeat.stop();
+  assert.equal(heartbeat.ack(sent[0].data.timestamp), false);
+});
+
+test('14. plano de reconexão após refresh do token', () => {
+  // Sucesso.
+  assert.equal(
+    planReconnectAfterRefresh({ refreshOk: true, hasSession: true, intentionalClose: false }),
+    'connect'
+  );
+  // Falha transitória com sessão ainda presente: reagenda.
+  assert.equal(
+    planReconnectAfterRefresh({ refreshOk: false, hasSession: true, intentionalClose: false }),
+    'retry'
+  );
+  // Erro definitivo (sessão inválida/removida): para.
+  assert.equal(
+    planReconnectAfterRefresh({ refreshOk: false, hasSession: false, intentionalClose: false }),
+    'stop'
+  );
+  // Logout durante a tentativa: para, mesmo com refresh aparentemente ok.
+  assert.equal(
+    planReconnectAfterRefresh({ refreshOk: true, hasSession: true, intentionalClose: true }),
+    'stop'
+  );
+  assert.equal(
+    planReconnectAfterRefresh({ refreshOk: false, hasSession: true, intentionalClose: true }),
+    'stop'
+  );
+});
+
+test('15. beatNow envia imediatamente sem criar intervalo duplicado', () => {
+  const { timers, sent, heartbeat } = setup();
+  heartbeat.start();
+  timers.advance(5000);
+  assert.equal(sent.length, 0);
+
+  assert.equal(heartbeat.beatNow(), true);
+  assert.equal(sent.length, 1);
+  heartbeat.ack(sent[0].data.timestamp);
+
+  // O intervalo original continua ativo (sem segundo intervalo).
+  timers.advance(20000);
+  assert.equal(sent.length, 2);
+  heartbeat.stop();
+});
+
+test('16. beatNow após stop não envia', () => {
+  const { sent, heartbeat } = setup();
+  heartbeat.start();
+  heartbeat.stop();
+  assert.equal(heartbeat.beatNow(), false);
+  assert.equal(sent.length, 0);
 });

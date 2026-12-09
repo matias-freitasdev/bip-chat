@@ -1,7 +1,7 @@
 import os
 from typing import List, Any
 from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -57,11 +57,27 @@ class Settings(BaseSettings):
             return False
         raise ValueError(f"Invalid TESTING value: {v!r}")
 
+    @model_validator(mode="after")
+    def _validate_ws_presence(self):
+        # Intervalo de heartbeat do frontend: BipWsHeartbeat.HEARTBEAT_INTERVAL_MS (25 s).
+        if self.WS_PRESENCE_TIMEOUT_SECONDS <= 25:
+            raise ValueError(
+                "WS_PRESENCE_TIMEOUT_SECONDS deve ser maior que o intervalo de "
+                "heartbeat do frontend (25 s)"
+            )
+        if self.WS_PRESENCE_CLEANUP_INTERVAL_SECONDS <= 0:
+            raise ValueError(
+                "WS_PRESENCE_CLEANUP_INTERVAL_SECONDS deve ser positivo"
+            )
+        return self
+
     ALLOWED_ORIGINS: str = "http://localhost:8080,http://127.0.0.1:8080,https://bip-chat.netlify.app"
     # WebSocket: presença (o intervalo do heartbeat do cliente é a constante
-    # BipWsHeartbeat.HEARTBEAT_INTERVAL_MS no frontend e deve ser menor que
-    # este timeout).
-    WS_PRESENCE_TIMEOUT_SECONDS: int = 60
+    # BipWsHeartbeat.HEARTBEAT_INTERVAL_MS no frontend, 25 s, e deve ser menor
+    # que este timeout). 90 s tolera um intervalo atrasado por throttling de
+    # aba em segundo plano mantendo a detecção de conexões mortas abaixo de
+    # ~2 minutos.
+    WS_PRESENCE_TIMEOUT_SECONDS: int = 90
     WS_PRESENCE_CLEANUP_INTERVAL_SECONDS: int = 15
     RATE_LIMIT_LOGIN: int = 5
     RATE_LIMIT_REGISTER: int = 10

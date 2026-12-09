@@ -1332,6 +1332,15 @@
         return Math.round(base / 2 + (base / 2) * jitter);
       };
 
+      // Decide o próximo passo depois de tentar renovar o token numa
+      // reconexão: conectar, tentar de novo (falha transitória) ou parar
+      // (logout/sessão definitivamente inválida).
+      const planReconnectAfterRefresh = ({ refreshOk, hasSession, intentionalClose }) => {
+        if (intentionalClose) return 'stop';
+        if (refreshOk) return 'connect';
+        return hasSession ? 'retry' : 'stop';
+      };
+
       const createHeartbeat = ({
         intervalMs = HEARTBEAT_INTERVAL_MS,
         ackTimeoutMs = HEARTBEAT_ACK_TIMEOUT_MS,
@@ -1387,8 +1396,8 @@
 
         // Só confirma o ACK correspondente ao último heartbeat enviado.
         const ack = (timestamp) => {
+          if (pendingTimestamp === null) return false;
           if (
-            pendingTimestamp !== null &&
             timestamp !== null &&
             timestamp !== undefined &&
             String(timestamp) !== String(pendingTimestamp)
@@ -1400,9 +1409,17 @@
           return true;
         };
 
+        // Envia imediatamente (ex.: aba voltou a ficar visível), sem esperar
+        // o próximo intervalo. Não faz nada se o controller estiver parado.
+        const beatNow = () => {
+          if (!running) return false;
+          tick();
+          return true;
+        };
+
         const getState = () => ({ running, pendingTimestamp, lastAckAt });
 
-        return { start, stop, ack, getState };
+        return { start, stop, ack, beatNow, getState };
       };
 
       return {
@@ -1411,6 +1428,7 @@
         RECONNECT_BASE_MS,
         RECONNECT_MAX_MS,
         computeReconnectDelay,
+        planReconnectAfterRefresh,
         createHeartbeat,
       };
     })();
@@ -1675,6 +1693,8 @@
         if (this.conversationSockets.has(conversationId)) return;
         const token = store.state.session?.accessToken;
         if (!token || !conversationId) return;
+        // Uma reconexão intencional torna o marcador anterior obsoleto.
+        if (this._intentionalDisconnects) this._intentionalDisconnects.delete(conversationId);
 
         const backendUrl = new URL(BIP_API_BASE_URL);
         const protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1699,6 +1719,7 @@
         this.conversationHeartbeats.set(conversationId, heartbeat);
 
         socket.onopen = () => {
+          if (this.conversationSockets.get(conversationId) !== socket) return;
           if (this._reconnectAttemptCounts) this._reconnectAttemptCounts.delete(conversationId);
           heartbeat.start();
           store.setState({ wsStatus: 'connected' });
@@ -1709,8 +1730,7 @@
           try {
             const data = JSON.parse(event.data);
             if (data.type === 'heartbeat_ack') {
-              const controller = this.conversationHeartbeats.get(conversationId);
-              if (controller) controller.ack(data.data && data.data.timestamp);
+              heartbeat.ack(data.data && data.data.timestamp);
               return;
             }
             console.log('[WS RECEBIDO]', event.data);
@@ -1768,11 +1788,12 @@
         };
 
         socket.onclose = () => {
-          const controller = this.conversationHeartbeats.get(conversationId);
-          if (controller) {
-            controller.stop();
+          heartbeat.stop();
+          if (this.conversationHeartbeats.get(conversationId) === heartbeat) {
             this.conversationHeartbeats.delete(conversationId);
           }
+          // Callback de socket antigo: não interfere no socket atual.
+          if (this.conversationSockets.get(conversationId) !== socket) return;
           this.conversationSockets.delete(conversationId);
           if (this._intentionalDisconnects && this._intentionalDisconnects.has(conversationId)) return;
           this.scheduleConversationReconnect(conversationId);
@@ -1820,12 +1841,26 @@
         const t = setTimeout(async () => {
           this._reconnectTimers.delete(conversationId);
           this._intentionalDisconnects.delete(conversationId);
+
+          let refreshOk = true;
           try {
             if (typeof AuthService !== 'undefined' && AuthService.refreshSession) {
-              const ok = await AuthService.refreshSession();
-              if (!ok) return;
+              refreshOk = await AuthService.refreshSession();
             }
-          } catch (e) { }
+          } catch (e) {
+            refreshOk = false;
+          }
+
+          const outcome = BipWsHeartbeat.planReconnectAfterRefresh({
+            refreshOk,
+            hasSession: Boolean(store.state.session?.accessToken),
+            intentionalClose: false,
+          });
+          if (outcome === 'retry') {
+            this.scheduleConversationReconnect(conversationId);
+            return;
+          }
+          if (outcome !== 'connect') return;
           this.connectConversation(conversationId);
         }, delay);
         this._reconnectTimers.set(conversationId, t);
@@ -1918,7 +1953,7 @@
         }
 
         const notificationSocket = this.notificationSocket;
-        this.notificationHeartbeat = BipWsHeartbeat.createHeartbeat({
+        const notificationHeartbeat = BipWsHeartbeat.createHeartbeat({
           send: (payload) => {
             if (!notificationSocket || notificationSocket.readyState !== WebSocket.OPEN) return false;
             notificationSocket.send(JSON.stringify(payload));
@@ -1929,14 +1964,13 @@
             try { notificationSocket.close(); } catch (e) { }
           },
         });
+        this.notificationHeartbeat = notificationHeartbeat;
 
         this.notificationSocket.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
             if (data.type === 'heartbeat_ack') {
-              if (this.notificationHeartbeat) {
-                this.notificationHeartbeat.ack(data.data && data.data.timestamp);
-              }
+              notificationHeartbeat.ack(data.data && data.data.timestamp);
               return;
             }
             console.log('[NOTIFICATION WS] RECEBIDO:', event.data);
@@ -1965,10 +1999,12 @@
             wasClean: event.wasClean
           });
 
-          if (this.notificationHeartbeat) {
-            this.notificationHeartbeat.stop();
+          notificationHeartbeat.stop();
+          if (this.notificationHeartbeat === notificationHeartbeat) {
             this.notificationHeartbeat = null;
           }
+          // Callback de socket antigo: não interfere no socket atual.
+          if (this.notificationSocket !== notificationSocket) return;
           this.notificationSocket = null;
 
           if (this._intentionalClose) return;
@@ -1982,11 +2018,12 @@
         };
 
         this.notificationSocket.onopen = () => {
+          if (this.notificationSocket !== notificationSocket) return;
           console.log('[NOTIFICATION WS] CONECTADO');
 
           this._reconnectAttempts = 0;
           this.clearNotificationReconnectTimer();
-          if (this.notificationHeartbeat) this.notificationHeartbeat.start();
+          notificationHeartbeat.start();
           this.maybeStopPolling();
 
           if (this.syncNow) this.syncNow();
@@ -2000,12 +2037,26 @@
         this._reconnectAttempts = (this._reconnectAttempts || 0) + 1;
         this._reconnectTimer = setTimeout(async () => {
           this._reconnectTimer = null;
+
+          let refreshOk = true;
           try {
             if (typeof AuthService !== 'undefined' && AuthService.refreshSession) {
-              const ok = await AuthService.refreshSession();
-              if (!ok) return;
+              refreshOk = await AuthService.refreshSession();
             }
-          } catch (e) { }
+          } catch (e) {
+            refreshOk = false;
+          }
+
+          const outcome = BipWsHeartbeat.planReconnectAfterRefresh({
+            refreshOk,
+            hasSession: Boolean(store.state.session?.accessToken),
+            intentionalClose: this._intentionalClose === true,
+          });
+          if (outcome === 'retry') {
+            this.scheduleNotificationReconnect();
+            return;
+          }
+          if (outcome !== 'connect') return;
           this.connectNotifications();
         }, delay);
       }
@@ -2105,6 +2156,13 @@
         if (store.state.settings.soundEnabled) {
           SoundEffects.playBip();
         }
+      }
+
+      // Abas em segundo plano têm timers atrasados; ao ficar visível de novo,
+      // envia heartbeat imediato em todas as conexões abertas.
+      beatAll() {
+        this.conversationHeartbeats.forEach((controller) => controller.beatNow());
+        if (this.notificationHeartbeat) this.notificationHeartbeat.beatNow();
       }
 
       // Drena órfãs quando um destino é criado/carregado, sem depender de
@@ -8791,6 +8849,12 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
 
     // Inicializar reatividade
     store.subscribe(renderApp);
+
+    // Abas ocultas podem ter timers atrasados além do timeout de presença.
+    // Ao voltar a ficar visível, reenvia heartbeat imediatamente.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') wsClient.beatAll();
+    });
     window.onload = async () => {
       if (store.state.session) {
         if (typeof window.connectSocketIO === 'function' && store.state.session.accessToken) {
