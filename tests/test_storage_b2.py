@@ -12,21 +12,33 @@ from app.services import storage
 from tests.conftest import unique_email, unique_username
 
 
+class FakeNotFound(Exception):
+    """Imita o ClientError do botocore para objeto ausente."""
+
+    def __init__(self):
+        self.response = {"Error": {"Code": "NoSuchKey"}}
+
+
 class FakeS3:
     """Cliente S3 falso em memória (mesma superfície usada pela aplicação)."""
 
     def __init__(self):
         self.objects = {}
+        self.put_calls = []
+        self.fail_head = False
 
     def put_object(self, Bucket, Key, Body, **kwargs):
+        self.put_calls.append({"Bucket": Bucket, "Key": Key, "kwargs": kwargs})
         self.objects[(Bucket, Key)] = bytes(Body)
 
     def delete_object(self, Bucket, Key):
         self.objects.pop((Bucket, Key), None)
 
     def head_object(self, Bucket, Key):
+        if self.fail_head:
+            raise RuntimeError("B2 indisponível")
         if (Bucket, Key) not in self.objects:
-            raise Exception("404 NoSuchKey")
+            raise FakeNotFound()
         return {"ContentLength": len(self.objects[(Bucket, Key)])}
 
     def generate_presigned_url(self, operation, Params=None, ExpiresIn=None):
@@ -210,3 +222,74 @@ def test_key_mapping_rejects_traversal():
 def test_partial_b2_configuration_is_rejected():
     with pytest.raises(ValidationError):
         Settings(_env_file=None, B2_KEY_ID="chave-sem-o-resto")
+
+
+def test_b2_environment_variable_names(monkeypatch):
+    """Os nomes usados no Render devem ser lidos exatamente assim."""
+    monkeypatch.setenv("B2_KEY_ID", "key-id")
+    monkeypatch.setenv("B2_APPLICATION_KEY", "app-key")
+    monkeypatch.setenv("B2_BUCKET_NAME", "bip-chat")
+    monkeypatch.setenv("B2_S3_ENDPOINT", "https://s3.us-east-005.backblazeb2.com")
+    monkeypatch.setenv("B2_REGION", "us-east-005")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.B2_KEY_ID == "key-id"
+    assert settings.B2_APPLICATION_KEY == "app-key"
+    assert settings.B2_BUCKET_NAME == "bip-chat"
+    assert settings.B2_S3_ENDPOINT == "https://s3.us-east-005.backblazeb2.com"
+    assert settings.B2_REGION == "us-east-005"
+
+
+async def test_upload_sets_immutable_cache_control(client, fake_b2):
+    headers = await _auth_headers(client)
+    await client.post(
+        "/profile/me/avatar",
+        headers=headers,
+        files={"file": ("avatar.png", _png_bytes(), "image/png")},
+    )
+    cache_control = fake_b2.put_calls[-1]["kwargs"].get("CacheControl", "")
+    assert cache_control.startswith("private,")
+
+
+async def test_media_route_returns_503_when_b2_is_unavailable(client, fake_b2):
+    fake_b2.fail_head = True
+    response = await client.get("/uploads/avatars/qualquer.png")
+    assert response.status_code == 503
+
+
+async def test_backfill_does_not_duplicate_concurrent_uploads(fake_b2):
+    import asyncio
+
+    target = storage.LOCAL_ROOT / "avatars" / "legacy.png"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(_png_bytes())
+    url = "/uploads/avatars/legacy.png"
+
+    await asyncio.gather(
+        storage.backfill_local(url),
+        storage.backfill_local(url),
+    )
+
+    puts = [call for call in fake_b2.put_calls if call["Key"] == "avatars/legacy.png"]
+    assert len(puts) == 1
+    assert (storage.settings.B2_BUCKET_NAME, "avatars/legacy.png") in fake_b2.objects
+
+
+async def test_group_image_filenames_are_unique(local_only):
+    import uuid
+    from io import BytesIO
+
+    from starlette.datastructures import UploadFile
+
+    from app.utils.upload import save_group_image
+
+    group_id = uuid.uuid4()
+    first = await save_group_image(
+        UploadFile(file=BytesIO(_png_bytes()), filename="g.png"), group_id
+    )
+    second = await save_group_image(
+        UploadFile(file=BytesIO(_png_bytes()), filename="g.png"), group_id
+    )
+
+    assert first != second

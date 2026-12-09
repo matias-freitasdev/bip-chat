@@ -24,9 +24,14 @@ async def serve_upload(path: str):
         await storage.backfill_local(url)
         return FileResponse(local)
 
-    if storage.is_configured() and await storage.object_exists(url):
-        signed = await storage.presigned_url(url)
-        if signed:
-            return RedirectResponse(signed, status_code=307)
+    if storage.is_configured():
+        try:
+            exists = await storage.object_exists(url)
+        except storage.StorageError:
+            raise HTTPException(status_code=503, detail="Armazenamento indisponível")
+        if exists:
+            signed = await storage.presigned_url(url)
+            if signed:
+                return RedirectResponse(signed, status_code=307)
 
     raise HTTPException(status_code=404, detail="Arquivo não encontrado")

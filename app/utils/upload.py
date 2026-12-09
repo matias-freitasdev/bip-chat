@@ -245,7 +245,7 @@ async def save_group_image(file: UploadFile, group_id: uuid.UUID) -> str:
     ext = Path(file.filename).suffix.lower()
     _validate_image_content(content, ext)
 
-    filename = f"{group_id.hex}{ext}"
+    filename = f"{group_id.hex}-{uuid.uuid4().hex}{ext}"
     try:
         return await save_bytes(f"groups/{filename}", content, file.content_type)
     except StorageError as exc:

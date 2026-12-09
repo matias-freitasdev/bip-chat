@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 LOCAL_ROOT = Path("uploads")
 UPLOADS_PREFIX = "uploads"
 _client_cache = None
+# Evita uploads duplicados do mesmo arquivo legado em requisições concorrentes.
+_backfill_locks: dict[str, asyncio.Lock] = {}
 
 
 class StorageError(Exception):
@@ -103,7 +105,9 @@ def _write_local(key: str, content: bytes) -> Path:
 
 
 def _upload_sync(key: str, content: bytes, content_type: str | None) -> None:
-    extra = {"ContentType": content_type} if content_type else {}
+    extra = {"CacheControl": "private, max-age=31536000, immutable"}
+    if content_type:
+        extra["ContentType"] = content_type
     _get_client().put_object(
         Bucket=settings.B2_BUCKET_NAME,
         Key=key,
@@ -120,8 +124,12 @@ def _exists_sync(key: str) -> bool:
     try:
         _get_client().head_object(Bucket=settings.B2_BUCKET_NAME, Key=key)
         return True
-    except Exception:
-        return False
+    except Exception as exc:
+        response = getattr(exc, "response", None) or {}
+        code = str(((response.get("Error") or {}).get("Code")) or "").lower()
+        if code in ("404", "notfound", "nosuchkey"):
+            return False
+        raise
 
 
 def _presign_sync(key: str, expires_in: int) -> str:
@@ -172,7 +180,11 @@ async def object_exists(url: str | None) -> bool:
     key = key_from_url(url)
     if not key or not is_configured():
         return False
-    return await asyncio.to_thread(_exists_sync, key)
+    try:
+        return await asyncio.to_thread(_exists_sync, key)
+    except Exception as exc:
+        logger.exception("Falha ao consultar %s no B2", key)
+        raise StorageError("Armazenamento indisponível") from exc
 
 
 async def presigned_url(
@@ -192,17 +204,21 @@ async def presigned_url(
 async def backfill_local(url: str | None) -> None:
     """Enviar ao B2 um arquivo legado que ainda exista no disco local.
 
-    Não sobrescreve objetos já existentes no bucket.
+    Não sobrescreve objetos já existentes e não duplica uploads concorrentes
+    do mesmo arquivo. Nunca levanta erro (best-effort).
     """
     key = key_from_url(url)
     path = local_path(url)
     if not key or path is None or not path.is_file() or not is_configured():
         return
-    if await object_exists(url):
-        return
-    content = path.read_bytes()
-    content_type = mimetypes.guess_type(path.name)[0]
-    try:
-        await asyncio.to_thread(_upload_sync, key, content, content_type)
-    except Exception:
-        logger.exception("Falha no backfill de %s para o B2", key)
+
+    lock = _backfill_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        try:
+            if await object_exists(url):
+                return
+            content = path.read_bytes()
+            content_type = mimetypes.guess_type(path.name)[0]
+            await asyncio.to_thread(_upload_sync, key, content, content_type)
+        except Exception:
+            logger.exception("Falha no backfill de %s para o B2", key)
