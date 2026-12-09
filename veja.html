@@ -1439,6 +1439,45 @@
     // ==== BIP_WS_HEARTBEAT_END ====
 
     // ============================================================================
+    // 3.5 ISOLAMENTO DE SESSÃO DOS WEBSOCKETS
+    // Decide se um evento pertence à conexão/sessão atuais antes de processar
+    // o payload, e poda marcadores de desconexão intencional já inofensivos.
+    // ==== BIP_SOCKET_SESSION_START ====
+    const BipSocketSession = (() => {
+      // Retorna 'process' ou 'ignore'. Nunca altera estado.
+      const planSocketEvent = ({
+        connectionSocket,
+        eventSocket,
+        connectionUserId = null,
+        sessionUserId = null,
+      }) => {
+        if (!connectionSocket || connectionSocket !== eventSocket) return 'ignore';
+        if (connectionUserId !== null && sessionUserId !== connectionUserId) {
+          return 'ignore';
+        }
+        return 'process';
+      };
+
+      // Remove marcadores que não protegem mais nada: sem socket vivo e sem
+      // timer de reconexão, nenhum callback futuro os consultaria.
+      const pruneIntentionalDisconnects = (markers, isProtected) => {
+        if (!markers || typeof markers.forEach !== 'function') return markers;
+        const next = new Set(markers);
+        next.forEach((id) => {
+          if (!isProtected || !isProtected(id)) next.delete(id);
+        });
+        return next;
+      };
+
+      return { planSocketEvent, pruneIntentionalDisconnects };
+    })();
+
+    if (typeof window !== 'undefined') {
+      window.BipSocketSession = BipSocketSession;
+    }
+    // ==== BIP_SOCKET_SESSION_END ====
+
+    // ============================================================================
     // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
     // Transmite APENAS dados públicos (avatar_url, etc.) - NUNCA tokens, refresh tokens ou dados de sessão
     // Cada aba mantém seu próprio sessionStorage isolado; apenas recebe avisos de atualização pública
@@ -1693,6 +1732,9 @@
         if (this.conversationSockets.has(conversationId)) return;
         const token = store.state.session?.accessToken;
         if (!token || !conversationId) return;
+        // Dono da sessão no momento da conexão: eventos de socket antigo não
+        // podem ser aplicados à sessão de outra conta.
+        const socketUserId = store.state.session?.user?.id ?? null;
         // Uma reconexão intencional torna o marcador anterior obsoleto.
         if (this._intentionalDisconnects) this._intentionalDisconnects.delete(conversationId);
 
@@ -1727,6 +1769,14 @@
         };
 
         socket.onmessage = (event) => {
+          // Antes de qualquer processamento: o socket que entregou o evento
+          // ainda é a conexão atual da conversa e da mesma sessão?
+          if (BipSocketSession.planSocketEvent({
+            connectionSocket: this.conversationSockets.get(conversationId),
+            eventSocket: socket,
+            connectionUserId: socketUserId,
+            sessionUserId: store.state.session?.user?.id ?? null,
+          }) !== 'process') return;
           try {
             const data = JSON.parse(event.data);
             if (data.type === 'heartbeat_ack') {
@@ -1937,6 +1987,8 @@
       connectNotifications() {
         const token = store.state.session?.accessToken;
         if (!token) return;
+        // Dono da sessão no momento da conexão.
+        const notificationUserId = store.state.session?.user?.id ?? null;
         this._intentionalClose = false;
         if (this.notificationSocket && this.notificationSocket.readyState < 2) return;
 
@@ -1967,6 +2019,14 @@
         this.notificationHeartbeat = notificationHeartbeat;
 
         this.notificationSocket.onmessage = (event) => {
+          // Antes de qualquer processamento: evento de socket substituído ou
+          // de sessão diferente é ignorado.
+          if (BipSocketSession.planSocketEvent({
+            connectionSocket: this.notificationSocket,
+            eventSocket: notificationSocket,
+            connectionUserId: notificationUserId,
+            sessionUserId: store.state.session?.user?.id ?? null,
+          }) !== 'process') return;
           try {
             const data = JSON.parse(event.data);
             if (data.type === 'heartbeat_ack') {
@@ -2190,6 +2250,18 @@
         if (plan.drained.length > 0) {
           console.log('[INGEST] drained', plan.drained.length, 'orphan message(s)');
         }
+      }
+
+      // Remove marcadores de desconexão intencional que já não protegem
+      // nenhum socket/timer (evita acúmulo entre sessões).
+      pruneIntentionalDisconnects() {
+        if (!this._intentionalDisconnects || this._intentionalDisconnects.size === 0) return;
+        this._intentionalDisconnects = BipSocketSession.pruneIntentionalDisconnects(
+          this._intentionalDisconnects,
+          (id) =>
+            this.conversationSockets.has(id) ||
+            Boolean(this._reconnectTimers && this._reconnectTimers.has(id))
+        );
       }
 
       handleTypingStart(conversationId, data) {
@@ -2996,6 +3068,7 @@
           );
           store.setState({ conversations: mergedConversations });
           wsClient.drainOrphans();
+          wsClient.pruneIntentionalDisconnects();
           // Conectar WebSocket para todas as conversas para receber mensagens em tempo real
           // mesmo quando a conversa não está selecionada (contador de não lidas)
           formatted.forEach(c => wsClient.connectConversation(c.id));

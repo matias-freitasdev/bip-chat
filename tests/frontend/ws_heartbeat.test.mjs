@@ -27,6 +27,22 @@ vm.runInContext(source, context, { filename: 'veja.html#BipWsHeartbeat' });
 const { createHeartbeat, computeReconnectDelay, planReconnectAfterRefresh } =
   context.window.BipWsHeartbeat;
 
+const SESSION_START = '// ==== BIP_SOCKET_SESSION_START ====';
+const SESSION_END = '// ==== BIP_SOCKET_SESSION_END ====';
+const sessionStart = html.indexOf(SESSION_START);
+const sessionEnd = html.indexOf(SESSION_END);
+assert.ok(sessionStart >= 0 && sessionEnd > sessionStart, 'bloco BIP_SOCKET_SESSION não encontrado em veja.html');
+vm.runInContext(html.slice(sessionStart, sessionEnd), context, {
+  filename: 'veja.html#BipSocketSession',
+});
+const { planSocketEvent, pruneIntentionalDisconnects } = context.window.BipSocketSession;
+
+// Aplica o evento somente quando a decisão real permitir.
+const applySocketEvent = (descriptor, state, event) => {
+  if (planSocketEvent(descriptor) !== 'process') return state;
+  return { ...state, events: [...state.events, event] };
+};
+
 // Relógio controlado com setInterval/setTimeout determinísticos.
 const createFakeTimers = (startAt = 0) => {
   let current = startAt;
@@ -292,4 +308,189 @@ test('16. beatNow após stop não envia', () => {
   heartbeat.stop();
   assert.equal(heartbeat.beatNow(), false);
   assert.equal(sent.length, 0);
+});
+
+test('17. conversa: evento do socket atual é processado', () => {
+  const socket = {};
+  const descriptor = {
+    connectionSocket: socket,
+    eventSocket: socket,
+    connectionUserId: 1,
+    sessionUserId: 1,
+  };
+  assert.equal(planSocketEvent(descriptor), 'process');
+
+  const state = { events: [] };
+  const next = applySocketEvent(descriptor, state, { id: 1 });
+  assert.deepEqual(next.events, [{ id: 1 }]);
+});
+
+test('18. conversa: evento de socket antigo é ignorado sem alterar estado', () => {
+  const current = {};
+  const old = {};
+  const descriptor = {
+    connectionSocket: current,
+    eventSocket: old,
+    connectionUserId: 1,
+    sessionUserId: 1,
+  };
+  const state = { events: [{ id: 0 }] };
+
+  assert.equal(planSocketEvent(descriptor), 'ignore');
+  assert.equal(applySocketEvent(descriptor, state, { id: 1 }), state);
+});
+
+test('19. conversa: evento após logout ou login em outra conta é ignorado', () => {
+  const socket = {};
+  // Logout: mesma conexão, mas a sessão não tem mais usuário.
+  assert.equal(
+    planSocketEvent({
+      connectionSocket: socket,
+      eventSocket: socket,
+      connectionUserId: 1,
+      sessionUserId: null,
+    }),
+    'ignore'
+  );
+  // Login em outra conta.
+  assert.equal(
+    planSocketEvent({
+      connectionSocket: socket,
+      eventSocket: socket,
+      connectionUserId: 1,
+      sessionUserId: 2,
+    }),
+    'ignore'
+  );
+});
+
+test('20. conversa: socket antigo após reconexão é ignorado; o atual segue funcionando', () => {
+  const oldSocket = {};
+  const newSocket = {};
+  const stale = {
+    connectionSocket: newSocket,
+    eventSocket: oldSocket,
+    connectionUserId: 1,
+    sessionUserId: 1,
+  };
+  assert.equal(planSocketEvent(stale), 'ignore');
+
+  const current = {
+    connectionSocket: newSocket,
+    eventSocket: newSocket,
+    connectionUserId: 1,
+    sessionUserId: 1,
+  };
+  assert.equal(planSocketEvent(current), 'process');
+});
+
+test('21. conversa: socket antigo de uma conversa não interfere em outra', () => {
+  const socketA = {};
+  const socketB = {};
+  const oldA = {};
+
+  assert.equal(
+    planSocketEvent({
+      connectionSocket: socketA,
+      eventSocket: oldA,
+      connectionUserId: 1,
+      sessionUserId: 1,
+    }),
+    'ignore'
+  );
+  assert.equal(
+    planSocketEvent({
+      connectionSocket: socketB,
+      eventSocket: socketB,
+      connectionUserId: 1,
+      sessionUserId: 1,
+    }),
+    'process'
+  );
+});
+
+test('22. notificação: evento do socket atual é processado e do antigo é ignorado', () => {
+  const current = {};
+  const old = {};
+
+  const processed = {
+    connectionSocket: current,
+    eventSocket: current,
+    connectionUserId: 1,
+    sessionUserId: 1,
+  };
+  assert.equal(planSocketEvent(processed), 'process');
+  const state = { events: [] };
+  assert.deepEqual(applySocketEvent(processed, state, { id: 1 }).events, [{ id: 1 }]);
+
+  const stale = {
+    connectionSocket: current,
+    eventSocket: old,
+    connectionUserId: 1,
+    sessionUserId: 1,
+  };
+  assert.equal(planSocketEvent(stale), 'ignore');
+  assert.equal(applySocketEvent(stale, state, { id: 2 }), state);
+});
+
+test('23. notificação: evento antigo após logout, outra conta ou reconexão é ignorado', () => {
+  const socket = {};
+  assert.equal(
+    planSocketEvent({ connectionSocket: socket, eventSocket: socket, connectionUserId: 1, sessionUserId: null }),
+    'ignore'
+  );
+  assert.equal(
+    planSocketEvent({ connectionSocket: socket, eventSocket: socket, connectionUserId: 1, sessionUserId: 2 }),
+    'ignore'
+  );
+
+  const newSocket = {};
+  assert.equal(
+    planSocketEvent({ connectionSocket: newSocket, eventSocket: socket, connectionUserId: 1, sessionUserId: 1 }),
+    'ignore'
+  );
+  // O socket atual continua funcionando.
+  assert.equal(
+    planSocketEvent({ connectionSocket: newSocket, eventSocket: newSocket, connectionUserId: 1, sessionUserId: 1 }),
+    'process'
+  );
+});
+
+test('24. A4: poda remove marcadores sem socket e sem timer, preservando os protegidos', () => {
+  const markers = new Set([1, 2, 3]);
+  const withSocket = new Set([2]);
+  const withTimer = new Set([3]);
+
+  const pruned = pruneIntentionalDisconnects(
+    markers,
+    (id) => withSocket.has(id) || withTimer.has(id)
+  );
+
+  assert.deepEqual(Array.from(pruned), [2, 3]);
+  // Set original não é mutado.
+  assert.deepEqual(Array.from(markers), [1, 2, 3]);
+});
+
+test('25. A4: poda é idempotente e não afeta conversas protegidas', () => {
+  const markers = new Set([1, 2]);
+  const first = pruneIntentionalDisconnects(markers, (id) => id === 2);
+  const second = pruneIntentionalDisconnects(first, (id) => id === 2);
+
+  assert.deepEqual(Array.from(first), [2]);
+  assert.deepEqual(Array.from(second), [2]);
+});
+
+test('26. A4: após logout/login marcadores de conversas removidas são podados', () => {
+  // Após logout, marcadores existem para as conversas antigas.
+  const markers = new Set([10, 11, 12]);
+  // No novo dashboard existem 10 e 11 (com socket) e 12 não voltou.
+  const liveConversations = new Set([10, 11]);
+  const reconnectTimers = new Set();
+
+  const pruned = pruneIntentionalDisconnects(
+    markers,
+    (id) => liveConversations.has(id) || reconnectTimers.has(id)
+  );
+
+  assert.deepEqual(Array.from(pruned), [10, 11]);
 });
