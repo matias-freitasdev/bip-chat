@@ -163,19 +163,19 @@ class ProfileService:
         old_avatar_url = user.avatar_url
 
         # 1. Salvar a nova imagem primeiro
-        avatar_url = save_avatar(file, current_user_id)
+        avatar_url = await save_avatar(file, current_user_id)
 
         try:
             # 2. Atualizar a referência no banco
             user = await self.profile_repo.update_avatar_url(user, avatar_url)
         except Exception:
             # Banco falhou: remover o novo arquivo e preservar o antigo
-            remove_file(avatar_url)
+            await remove_file(avatar_url)
             raise
 
         # 3. Somente depois remover a imagem antiga
         if old_avatar_url:
-            remove_file(old_avatar_url)
+            await remove_file(old_avatar_url)
 
         return {"avatar_url": avatar_url}
 
@@ -189,7 +189,7 @@ class ProfileService:
             )
 
         if user.avatar_url:
-            remove_file(user.avatar_url)
+            await remove_file(user.avatar_url)
 
         await self.profile_repo.update_avatar_url(user, None)
 
@@ -213,19 +213,19 @@ class ProfileService:
         old_banner_url = user.banner_url
 
         # 1. Salvar a nova imagem primeiro
-        banner_url = save_banner(file, current_user_id)
+        banner_url = await save_banner(file, current_user_id)
 
         try:
             # 2. Atualizar a referência no banco
             user = await self.profile_repo.update_banner_url(user, banner_url)
         except Exception:
             # Banco falhou: remover o novo arquivo e preservar o antigo
-            remove_file(banner_url)
+            await remove_file(banner_url)
             raise
 
         # 3. Somente depois remover a imagem antiga
         if old_banner_url:
-            remove_file(old_banner_url)
+            await remove_file(old_banner_url)
 
         return {"banner_url": banner_url}
 
@@ -239,7 +239,7 @@ class ProfileService:
             )
 
         if user.banner_url:
-            remove_file(user.banner_url)
+            await remove_file(user.banner_url)
 
         await self.profile_repo.update_banner_url(user, None)
 

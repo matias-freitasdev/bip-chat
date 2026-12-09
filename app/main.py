@@ -3,7 +3,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
 import asyncio
 
 from app.core.config import settings
@@ -23,6 +22,7 @@ from app.routers.channel import router as channel_router
 from app.routers.category import router as category_router
 from app.routers.profile import router as profile_router
 from app.routers.admin import router as admin_router
+from app.routers.media import router as media_router
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.friendship import Friendship
@@ -101,9 +101,9 @@ app.include_router(channel_router)
 app.include_router(category_router)
 app.include_router(profile_router)
 app.include_router(admin_router)
+app.include_router(media_router)
 
-# Arquivos estáticos de upload (avatar e banner)
-app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+# Uploads são servidos por app/routers/media.py (B2 ou disco local legado).
 
 
 
