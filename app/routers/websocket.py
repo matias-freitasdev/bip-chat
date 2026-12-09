@@ -94,12 +94,6 @@ async def websocket_endpoint(
         while True:
             raw_data = await websocket.receive_text()
 
-            # Update heartbeat
-            try:
-                presence_manager.update_heartbeat(conn_id)
-            except Exception:
-                pass
-
             # Validate session token on every message: if user was kicked/removed,
             # the token will differ and the connection is terminated immediately.
             if not manager.is_session_valid(conversation_id, user.id, session_token):
@@ -128,18 +122,52 @@ async def websocket_endpoint(
 
             # Validate the event type
             event_type: str | None = data.get("type")
-            if event_type not in ("message", "typing:start", "typing:stop"):
+            if event_type not in (
+                "message",
+                "typing:start",
+                "typing:stop",
+                "heartbeat",
+                "heartbeat_ack",
+            ):
                 error_event = {
                     "type": "error",
                     "data": {
                         "code": "UNKNOWN_EVENT",
-                        "message": "Unknown event type. Expected message, typing:start, or typing:stop.",
+                        "message": (
+                            "Unknown event type. Expected message, typing:start, "
+                            "typing:stop, heartbeat or heartbeat_ack."
+                        ),
                     },
                 }
                 try:
                     await websocket.send_json(error_event)
                 except Exception:
                     break
+                continue
+
+            # Somente eventos reconhecidos contam como atividade da conexão.
+            try:
+                presence_manager.update_heartbeat(conn_id)
+            except Exception:
+                pass
+
+            # Heartbeat de aplicação: responde ecoando o timestamp, sem
+            # persistir nada, sem notificar e sem entrar na conversa.
+            if event_type in ("heartbeat", "heartbeat_ack"):
+                if event_type == "heartbeat":
+                    payload = data.get("data")
+                    timestamp = (
+                        payload.get("timestamp")
+                        if isinstance(payload, dict)
+                        else None
+                    )
+                    try:
+                        await websocket.send_json({
+                            "type": "heartbeat_ack",
+                            "data": {"timestamp": timestamp},
+                        })
+                    except Exception:
+                        break
                 continue
 
             # Handle typing indicators (no persistence, broadcast only)
@@ -339,7 +367,6 @@ async def notifications_websocket(
         while True:
             raw_data = await websocket.receive_text()
 
-            presence_manager.update_heartbeat(notif_conn_id)
             try:
                 data = json.loads(raw_data)
             except json.JSONDecodeError:
@@ -354,6 +381,42 @@ async def notifications_websocket(
 
             event_type = data.get("type")
             notification_id = data.get("notification_id")
+
+            if event_type not in (
+                "mark_as_read",
+                "mark_all_as_read",
+                "heartbeat",
+                "heartbeat_ack",
+            ):
+                await websocket.send_json({
+                    "type": "error",
+                    "data": {
+                        "code": "UNKNOWN_EVENT",
+                        "message": (
+                            "Unknown event type. Use mark_as_read, "
+                            "mark_all_as_read or heartbeat."
+                        ),
+                    },
+                })
+                continue
+
+            # Somente eventos reconhecidos contam como atividade da conexão.
+            presence_manager.update_heartbeat(notif_conn_id)
+
+            # Heartbeat de aplicação: não é notificação nem evento de conversa.
+            if event_type in ("heartbeat", "heartbeat_ack"):
+                if event_type == "heartbeat":
+                    payload = data.get("data")
+                    timestamp = (
+                        payload.get("timestamp")
+                        if isinstance(payload, dict)
+                        else None
+                    )
+                    await websocket.send_json({
+                        "type": "heartbeat_ack",
+                        "data": {"timestamp": timestamp},
+                    })
+                continue
 
             if event_type == "mark_as_read" and notification_id is not None:
                 updated = await notification_service.mark_as_read(
