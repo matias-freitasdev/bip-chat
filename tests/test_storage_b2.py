@@ -25,7 +25,9 @@ class FakeS3:
     def __init__(self):
         self.objects = {}
         self.put_calls = []
+        self.head_calls = 0
         self.fail_head = False
+        self.fail_presign = False
 
     def put_object(self, Bucket, Key, Body, **kwargs):
         self.put_calls.append({"Bucket": Bucket, "Key": Key, "kwargs": kwargs})
@@ -35,6 +37,7 @@ class FakeS3:
         self.objects.pop((Bucket, Key), None)
 
     def head_object(self, Bucket, Key):
+        self.head_calls += 1
         if self.fail_head:
             raise RuntimeError("B2 indisponível")
         if (Bucket, Key) not in self.objects:
@@ -42,6 +45,8 @@ class FakeS3:
         return {"ContentLength": len(self.objects[(Bucket, Key)])}
 
     def generate_presigned_url(self, operation, Params=None, ExpiresIn=None):
+        if self.fail_presign:
+            raise RuntimeError("falha ao assinar")
         return (
             f"https://fake-b2.example/{Params['Bucket']}/{Params['Key']}"
             f"?expires={ExpiresIn}"
@@ -130,11 +135,16 @@ async def test_media_route_redirects_to_signed_url(client, fake_b2):
     assert response.status_code == 307
     assert response.headers["location"].startswith("https://fake-b2.example/")
     assert "avatars/legacy.png" in response.headers["location"]
+    assert fake_b2.head_calls == 0, "a rota de mídia não deve fazer HEAD"
 
 
-async def test_media_route_404_when_object_missing(client, fake_b2):
+async def test_media_route_redirects_even_when_object_missing(client, fake_b2):
+    # A existência é decidida pelo próprio B2 no GET; a rota não faz HEAD.
     response = await client.get("/uploads/avatars/nao-existe.png")
-    assert response.status_code == 404
+
+    assert response.status_code == 307
+    assert response.headers["location"].startswith("https://fake-b2.example/")
+    assert fake_b2.head_calls == 0
 
 
 async def test_remove_avatar_deletes_object_and_clears_profile(client, fake_b2):
@@ -252,9 +262,20 @@ async def test_upload_sets_immutable_cache_control(client, fake_b2):
     assert cache_control.startswith("private,")
 
 
-async def test_media_route_returns_503_when_b2_is_unavailable(client, fake_b2):
+async def test_media_route_does_not_call_head_object(client, fake_b2):
+    # Mesmo que o HEAD viesse a falhar, ele não é chamado pela rota.
     fake_b2.fail_head = True
     response = await client.get("/uploads/avatars/qualquer.png")
+
+    assert response.status_code == 307
+    assert fake_b2.head_calls == 0
+
+
+async def test_media_route_returns_503_when_presign_fails(client, fake_b2):
+    fake_b2.fail_presign = True
+    response = await client.get("/uploads/avatars/qualquer.png")
+
+    # Falha ao assinar não é "arquivo ausente".
     assert response.status_code == 503
 
 
@@ -274,6 +295,8 @@ async def test_backfill_does_not_duplicate_concurrent_uploads(fake_b2):
     puts = [call for call in fake_b2.put_calls if call["Key"] == "avatars/legacy.png"]
     assert len(puts) == 1
     assert (storage.settings.B2_BUCKET_NAME, "avatars/legacy.png") in fake_b2.objects
+    # O backfill continua usando HEAD para não sobrescrever objetos.
+    assert fake_b2.head_calls >= 1
 
 
 async def test_group_image_filenames_are_unique(local_only):
