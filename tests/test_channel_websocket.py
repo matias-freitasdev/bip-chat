@@ -7,7 +7,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.conftest import unique_email, unique_username, ws_server_port, TEST_DATABASE_URL
+from tests.conftest import unique_email, unique_username, ws_server_port, TEST_DATABASE_URL, ws_ticket
 
 pytestmark = pytest.mark.asyncio
 
@@ -92,7 +92,7 @@ class TestChannelWebSocket:
         token1, user1_id = await self._register_and_login(base_url, "cws_owner_a", "cws_owner_a")
         headers1, group_id, channel_id, conv_id = await self._create_group_and_channel(base_url, token1)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             await ws.send(json.dumps({"type": "message", "content": "Olá do canal"}))
             response = await ws.recv()
@@ -124,9 +124,9 @@ class TestChannelWebSocket:
         await self._add_member_to_group(base_url, headers1, group_id, user2_id)
 
         # Owner connects to channel WebSocket
-        uri1 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri1 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         # Member connects to channel WebSocket
-        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token2}"
+        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token2)}"
 
         async with websockets.connect(uri1) as ws1, websockets.connect(uri2) as ws2:
             # Owner sends a message
@@ -165,8 +165,8 @@ class TestChannelWebSocket:
             conv_id_dev = channel_dev["conversation_id"]
 
         # Connect to both channels
-        uri_geral = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id_geral}?token={token1}"
-        uri_dev = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id_dev}?token={token1}"
+        uri_geral = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id_geral}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
+        uri_dev = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id_dev}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
 
         async with websockets.connect(uri_geral) as ws_geral, websockets.connect(uri_dev) as ws_dev:
             # Send message in "geral"
@@ -197,7 +197,7 @@ class TestChannelWebSocket:
         headers1, group_id, channel_id, conv_id = await self._create_group_and_channel(base_url, token1)
         # user3 is NOT added to the group
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token3}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token3)}"
         try:
             async with websockets.connect(uri) as ws:
                 assert False, "Usuário não membro deve ser rejeitado"
@@ -214,7 +214,7 @@ class TestChannelWebSocket:
         token1, user1_id = await self._register_and_login(base_url, "cws_owner_e", "cws_owner_e")
         headers1, group_id, channel_id, conv_id = await self._create_group_and_channel(base_url, token1)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             await ws.send(json.dumps({"type": "message", "content": "Mensagem persistida"}))
             response = await ws.recv()
@@ -242,7 +242,7 @@ class TestChannelWebSocket:
         token1, user1_id = await self._register_and_login(base_url, "cws_owner_f", "cws_owner_f")
         headers1, group_id, channel_id, conv_id = await self._create_group_and_channel(base_url, token1)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
 
         # First connection
         async with websockets.connect(uri) as ws:
@@ -252,7 +252,8 @@ class TestChannelWebSocket:
             assert data["type"] == "message"
 
         # Reconnect after disconnect
-        async with websockets.connect(uri) as ws2:
+        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
+        async with websockets.connect(uri2) as ws2:
             await ws2.send(json.dumps({"type": "message", "content": "Após reconexão"}))
             response = await ws2.recv()
             data = json.loads(response)
@@ -271,7 +272,7 @@ class TestChannelWebSocket:
         headers1, group_id, channel_id, conv_id = await self._create_group_and_channel(base_url, token1)
         await self._add_member_directly_to_db(group_id, user2_id)
 
-        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token2}"
+        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token2)}"
         async with websockets.connect(uri2) as ws:
             await ws.send(json.dumps({"type": "message", "content": "Mensagem sem amizade"}))
             response = await ws.recv()
@@ -304,9 +305,9 @@ class TestChannelWebSocket:
         await self._add_member_to_group(base_url, headers1, group_id, user2_id)
 
         # Owner connects to channel WebSocket
-        uri1 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri1 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         # Member connects to channel WebSocket
-        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token2}"
+        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token2)}"
 
         async with websockets.connect(uri1) as ws1, websockets.connect(uri2) as ws2:
             # Verify both can communicate
@@ -396,8 +397,8 @@ class TestChannelWebSocket:
 
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users_websocket(base_url)
 
-        uri1 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
-        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token2}"
+        uri1 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
+        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token2)}"
 
         async with websockets.connect(uri1) as ws1, websockets.connect(uri2) as ws2:
             await ws1.send(json.dumps({"type": "message", "content": "Oi DM"}))

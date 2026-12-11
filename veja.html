@@ -1717,7 +1717,8 @@
       }
 
       /**
-       * Conecta ao WebSocket real: /ws/conversations/{conversation_id}?token={jwt}
+       * Conecta ao WebSocket real: /ws/conversations/{conversation_id}
+       * (ticket via subprotocolo bip-ticket.<ticket>)
        * Mantém conexões ativas para múltiplas conversas simultaneamente.
        */
       connectConversation(conversationId) {
@@ -1974,7 +1975,8 @@
       }
 
       /**
-       * Conecta ao WebSocket global de notificações: /ws/notifications?ticket=...
+       * Conecta ao WebSocket global de notificações: /ws/notifications
+       * (ticket via subprotocolo bip-ticket.<ticket>)
        */
       connectNotifications() {
         const token = store.state.session?.accessToken;

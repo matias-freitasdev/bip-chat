@@ -3,7 +3,7 @@ from fastapi import WebSocket, WebSocketDisconnect, Depends, status
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.core.security import get_current_user, validate_token_password_version
+from app.core.security import get_current_user
 from app.database.database import get_session
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
@@ -23,15 +23,13 @@ router = APIRouter(prefix="/ws", tags=["websocket"])
 async def _authenticate_ws(
     session: AsyncSession,
     ticket: str | None,
-    token: str | None,
     subprotocols: list[str] | None = None,
 ) -> User | None:
-    """Autenticar o handshake: ticket efêmero (preferido) ou JWT legado.
+    """Autenticar o handshake exclusivamente por ticket efêmero.
 
     O ticket pode vir pelo subprotocolo ``bip-ticket.<valor>`` (não aparece em
-    logs de URL) ou pela query ``?ticket=`` (compatibilidade). Quando um
-    ticket é enviado, ele é a única via aceita (sem fallback para token),
-    evitando downgrade de autenticação.
+    logs de URL) ou pela query ``?ticket=`` (compatibilidade). JWT de acesso
+    não é aceito na URL.
     """
     if not ticket:
         prefix = "bip-ticket."
@@ -40,19 +38,18 @@ async def _authenticate_ws(
                 ticket = value[len(prefix):]
                 break
 
-    if ticket:
-        entry = ws_ticket_store.consume(ticket)
-        if entry is None:
-            return None
-        user = await session.get(User, entry.user_id)
-        if user is None:
-            return None
-        if (user.password_version or 0) != entry.password_version:
-            return None
-        return user
+    if not ticket:
+        return None
 
-    # Compatibilidade temporária com clientes antigos que ainda usam ?token=.
-    return await validate_token_password_version(token, session)
+    entry = ws_ticket_store.consume(ticket)
+    if entry is None:
+        return None
+    user = await session.get(User, entry.user_id)
+    if user is None:
+        return None
+    if (user.password_version or 0) != entry.password_version:
+        return None
+    return user
 
 
 @router.post("/tickets")
@@ -71,7 +68,6 @@ async def create_ws_ticket(
 async def websocket_endpoint(
     websocket: WebSocket,
     conversation_id: int,
-    token: str | None = None,
     ticket: str | None = None,
     session: "AsyncSession" = Depends(get_session),
 ):
@@ -80,7 +76,6 @@ async def websocket_endpoint(
     user = await _authenticate_ws(
         session,
         ticket,
-        token,
         subprotocols=websocket.scope.get("subprotocols") or [],
     )
     if user is None:
@@ -361,7 +356,6 @@ async def websocket_endpoint(
 @router.websocket("/notifications")
 async def notifications_websocket(
     websocket: WebSocket,
-    token: str | None = None,
     ticket: str | None = None,
     session: AsyncSession = Depends(get_session),
 ):
@@ -374,7 +368,6 @@ async def notifications_websocket(
     user = await _authenticate_ws(
         session,
         ticket,
-        token,
         subprotocols=websocket.scope.get("subprotocols") or [],
     )
 

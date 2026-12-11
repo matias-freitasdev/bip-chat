@@ -16,6 +16,7 @@ import pytest
 import pytest_asyncio
 import websockets
 import uvicorn
+import httpx
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
@@ -288,6 +289,17 @@ def pytest_sessionfinish(session, exitstatus):
 def unique_email(base: str) -> str:
     """Gera um e-mail único para evitar conflitos entre testes."""
     return f"{base}_{uuid.uuid4().hex[:8]}@test.com"
+
+
+def ws_ticket(base_url: str, token: str) -> str:
+    """Obtém um ticket efêmero de WebSocket para um access token."""
+    resp = httpx.post(
+        f"{base_url}/ws/tickets",
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=15,
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()["ticket"]
 
 
 def unique_username(base: str) -> str:
