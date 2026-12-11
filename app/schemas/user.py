@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, EmailStr, ConfigDict, field_validator
+from pydantic import BaseModel, EmailStr, ConfigDict, Field, field_validator
 
 
 import re as _re
@@ -24,7 +24,7 @@ def _validate_password_strength(password: str) -> str:
 
 
 class CreateUser(BaseModel):
-    username: str
+    username: str = Field(min_length=1, max_length=50)
     email: EmailStr
     password: str
 
@@ -32,6 +32,16 @@ class CreateUser(BaseModel):
     @classmethod
     def validate_password(cls, v: str) -> str:
         return _validate_password_strength(v)
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, v: str) -> str:
+        value = v.strip()
+        if not value:
+            raise ValueError("Nome de usuário não pode ser vazio")
+        if any(char in "<>" or ord(char) < 32 for char in value):
+            raise ValueError("Nome de usuário contém caracteres inválidos")
+        return value
 
 
 class LoginUser(BaseModel):

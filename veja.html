@@ -1421,6 +1421,55 @@
     // ==== BIP_WS_HEARTBEAT_END ====
 
     // ============================================================================
+    // 3.7 ESCAPE SEGURO POR CONTEXTO
+    // Texto HTML usa escapeHtml; atributos usam escapeAttr; CSS usa safeColor;
+    // URLs de mídia usam safeMediaUrl. JavaScript inline não recebe dados.
+    // ==== BIP_SAFE_HTML_START ====
+    const BipSafeHtml = (() => {
+      const HTML_ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+      const ATTR_ENTITIES = { ...HTML_ENTITIES, '"': '&quot;', "'": '&#39;' };
+
+      const escapeHtml = (value) =>
+        String(value ?? '').replace(/[&<>]/g, (char) => HTML_ENTITIES[char]);
+
+      const escapeAttr = (value) =>
+        String(value ?? '').replace(/[&<>"']/g, (char) => ATTR_ENTITIES[char]);
+
+      // Cores entram em contexto CSS: apenas hex de 6 dígitos.
+      const safeColor = (value, fallback = '#6E6960') =>
+        /^#[0-9A-Fa-f]{6}$/.test(String(value ?? '')) ? value : fallback;
+
+      // URLs de mídia: caminho relativo do próprio site/API, blob ou data URL
+      // de imagem/vídeo com formatos estritamente permitidos (sem SVG).
+      // Rejeita URLs protocol-relative (//host), inclusive variantes com
+      // barras invertidas que o navegador normalizaria para //host.
+      const safeMediaUrl = (value) => {
+        const raw = String(value ?? '').trim();
+        if (!raw) return '';
+        if (raw.startsWith('/')) {
+          if (raw.startsWith('//')) return '';
+          if (raw.includes('\\')) return '';
+          return escapeAttr(raw);
+        }
+        if (raw.startsWith('blob:')) return escapeAttr(raw);
+        if (/^data:image\/(png|jpe?g|webp|gif);/i.test(raw)) return escapeAttr(raw);
+        if (/^data:video\/(mp4|webm);/i.test(raw)) return escapeAttr(raw);
+        return '';
+      };
+
+      return { escapeHtml, escapeAttr, safeColor, safeMediaUrl };
+    })();
+
+    // Aliases usados nos templates.
+    const escapeHtml = BipSafeHtml.escapeHtml;
+    const escapeAttr = BipSafeHtml.escapeAttr;
+
+    if (typeof window !== 'undefined') {
+      window.BipSafeHtml = BipSafeHtml;
+    }
+    // ==== BIP_SAFE_HTML_END ====
+
+    // ============================================================================
     // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
     // Transmite APENAS dados públicos (avatar_url, etc.) - NUNCA tokens, refresh tokens ou dados de sessão
     // Cada aba mantém seu próprio sessionStorage isolado; apenas recebe avisos de atualização pública
@@ -3200,8 +3249,8 @@
                   <div class="flex items-center gap-3">
                     ${Components.avatarWithFrame(f, 'sm')}
                     <div>
-                      <div class="text-sm font-medium text-bip-text">${f.displayName}</div>
-                      <div class="text-xs text-bip-muted">@${f.username}</div>
+                      <div class="text-sm font-medium text-bip-text">${escapeHtml(f.displayName)}</div>
+                      <div class="text-xs text-bip-muted">@${escapeHtml(f.username)}</div>
                     </div>
                   </div>
                   <span class="text-xs font-medium text-bip-sand">Conversar →</span>
@@ -3253,7 +3302,7 @@
         const group = store.state.groups.find(g => g.id === groupId);
         const cats = (store.state.categories[groupId] || []).filter(c => !categoryId || c.id === categoryId || true);
         const catOptions = (store.state.categories[groupId] || []).map(c => `
-          <option value="${c.id}" ${categoryId === c.id ? 'selected' : ''}>${c.name}</option>
+          <option value="${c.id}" ${categoryId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>
         `).join('');
         const uncategorizedOpt = categoryId === null ? 'selected' : '';
         this.open(`
@@ -3316,7 +3365,7 @@
         if (group.image_url) {
           currentImageHtml = '<img src="' + api.baseUrl + group.image_url + '" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />';
         } else {
-          currentImageHtml = '<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">' + group.name.charAt(0).toUpperCase() + '</div>';
+          currentImageHtml = '<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">' + escapeHtml(group.name.charAt(0).toUpperCase()) + '</div>';
         }
 
         // Construir HTML do seletor de imagem customizado
@@ -3380,7 +3429,7 @@
               rolesHtml += '</div>';
               rolesHtml += '<div class="flex items-center gap-1 shrink-0">';
               rolesHtml += '<button onclick="ModalManager.openEditRoleModal(\'' + groupId + '\', \'' + r.id + '\')" class="p-1 rounded text-bip-muted hover:text-bip-sand hover:bg-bip-bg transition" title="Editar">' + Assets.icon('edit', 'w-3 h-3') + '</button>';
-              rolesHtml += '<button onclick="ModalManager.confirmDeleteRole(\'' + groupId + '\', \'' + r.id + '\', \'' + ToastManager.escape(r.name) + '\')" class="p-1 rounded text-bip-muted hover:text-bip-danger hover:bg-bip-bg transition" title="Excluir">' + Assets.icon('trash', 'w-3 h-3') + '</button>';
+              rolesHtml += '<button onclick="ModalManager.confirmDeleteRole(\'' + groupId + '\', \'' + r.id + '\')" class="p-1 rounded text-bip-muted hover:text-bip-danger hover:bg-bip-bg transition" title="Excluir">' + Assets.icon('trash', 'w-3 h-3') + '</button>';
               rolesHtml += '</div>';
               rolesHtml += '</div>';
             });
@@ -3635,7 +3684,7 @@
             <div class="p-5 space-y-4">
               <div>
                 <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome do cargo *</label>
-                <input id="role-name" type="text" required maxlength="50" value="${ToastManager.escape(role.name)}"
+                <input id="role-name" type="text" required maxlength="50" value="${escapeAttr(role.name)}"
                   class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition" />
               </div>
               <div>
@@ -3663,7 +3712,10 @@
         `);
       }
 
-      static confirmDeleteRole(groupId, roleId, roleName) {
+      static confirmDeleteRole(groupId, roleId) {
+        const group = store.state.groups.find(g => g.id === groupId);
+        const role = ((group && group.roles) || []).find(r => r.id === roleId);
+        const roleName = role ? role.name : 'cargo';
         this.open(`
           <div class="p-5 border-b border-bip-border flex items-center justify-between">
             <h3 class="text-base font-semibold text-bip-text">Excluir cargo</h3>
@@ -3685,7 +3737,10 @@
         `);
       }
 
-      static openRenameCategoryModal(groupId, categoryId, currentName, currentColor) {
+      static openRenameCategoryModal(groupId, categoryId) {
+        const category = (store.state.categories[groupId] || []).find(c => c.id === categoryId);
+        const currentName = category ? category.name : '';
+        const currentColor = category ? category.color : null;
         const colors = ['#3B7A57', '#7C3AED', '#B91C1C', '#D97706', '#0891B2', '#BE185D'];
         const colorButtons = colors.map(c => `
           <button type="button" onclick="document.getElementById('cat-color-edit').value='${c}'; this.parentElement.querySelectorAll('button').forEach(b=>b.classList.remove('ring-2','ring-bip-sand')); this.classList.add('ring-2','ring-bip-sand')"
@@ -3703,13 +3758,13 @@
             <div class="p-5 space-y-4">
               <div>
                 <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome da categoria *</label>
-                <input id="rename-category-name" type="text" required maxlength="100" value="${ToastManager.escape(currentName)}"
+                <input id="rename-category-name" type="text" required maxlength="100" value="${escapeAttr(currentName)}"
                   class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand transition" />
               </div>
               <div>
                 <label class="block text-xs font-medium text-bip-muted mb-1.5">Cor (opcional)</label>
                 <div class="flex gap-2">
-                  <input type="hidden" id="cat-color-edit" value="${currentColor || '#3B7A57'}" />
+                  <input type="hidden" id="cat-color-edit" value="${escapeAttr(currentColor || '#3B7A57')}" />
                   ${colorButtons}
                 </div>
               </div>
@@ -3845,17 +3900,43 @@
         setTimeout(() => this.scrollMessagesToBottom(), 30);
       },
 
-      setReplyingTo(messageId, senderId, content, conversationId) {
+      _findMessageById(messageId) {
+        for (const conv of store.state.conversations) {
+          const message = (conv.messages || []).find(m => m.id === messageId);
+          if (message) return { message, conversationId: conv.id };
+        }
+        for (const group of store.state.groups) {
+          for (const channel of group.channels || []) {
+            const message = (channel.messages || []).find(m => m.id === messageId);
+            if (message) return { message, conversationId: channel.conversationId };
+          }
+        }
+        return null;
+      },
+
+      setReplyingTo(messageId) {
+        const found = this._findMessageById(messageId);
+        if (!found) return;
+
         store.setState({
           replyingTo: {
             messageId,
-            senderId,
-            content,
-            conversationId
+            senderId: found.message.senderId,
+            content: found.message.content,
+            conversationId: found.conversationId
           }
         });
         const input = document.getElementById('chat-message-input');
         if (input) input.focus();
+      },
+
+      previewBip(messageId) {
+        const found = this._findMessageById(messageId);
+        SoundEffects.playBip();
+        ToastManager.show(
+          `Reproduzindo ${found ? found.message.content : 'bip'}`,
+          'info'
+        );
       },
 
       clearReplyingTo() {
@@ -5118,7 +5199,7 @@
           if (group.image_url) {
             html = '<img src="' + api.baseUrl + group.image_url + '" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />';
           } else {
-            html = '<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">' + group.name.charAt(0).toUpperCase() + '</div>';
+            html = '<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">' + escapeHtml(group.name.charAt(0).toUpperCase()) + '</div>';
           }
           const preview = document.getElementById('group-image-preview');
           if (preview) preview.innerHTML = html;
@@ -5352,9 +5433,9 @@
           </div>
           <div class="p-5 flex flex-col items-center justify-center gap-4">
             <div class="w-48 h-48 rounded-2xl object-cover border border-bip-border shadow-lg bg-bip-elevated">
-              <img src="${api.baseUrl}${group.image_url}" alt="${group.name}" class="w-full h-full object-cover rounded-2xl" />
+              <img src="${escapeAttr(api.baseUrl + (group.image_url || ''))}" alt="${escapeAttr(group.name)}" class="w-full h-full object-cover rounded-2xl" />
             </div>
-            <p class="text-xs text-bip-muted text-center">${group.name}</p>
+            <p class="text-xs text-bip-muted text-center">${escapeHtml(group.name)}</p>
           </div>
           <div class="px-5 py-4 bg-bip-bg/60 border-t border-bip-border flex justify-end">
             <button onclick="ModalManager.close()" class="px-4 py-2 rounded-xl text-xs font-semibold bg-bip-elevated border border-bip-border text-bip-text hover:bg-bip-hover transition">
@@ -5434,8 +5515,8 @@
 
       showGroupJoinConfirmation(groupData, code) {
         const groupAvatar = groupData.image_url
-          ? `<img src="${api.baseUrl}${groupData.image_url}" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />`
-          : `<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">${groupData.group_name.charAt(0).toUpperCase()}</div>`;
+          ? `<img src="${escapeAttr(api.baseUrl + (groupData.image_url || ''))}" alt="Grupo" class="w-16 h-16 rounded-2xl object-cover border border-bip-border" />`
+          : `<div class="w-16 h-16 rounded-2xl bg-bip-muted border border-bip-border flex items-center justify-center text-[14px] font-bold">${escapeHtml(groupData.group_name.charAt(0).toUpperCase())}</div>`;
 
         ModalManager.open(`
           <div class="p-5 border-b border-bip-border flex items-center justify-between">
@@ -5449,7 +5530,7 @@
               ${groupAvatar}
             </div>
             <div>
-              <h4 class="text-sm font-semibold text-bip-text">${groupData.group_name}</h4>
+              <h4 class="text-sm font-semibold text-bip-text">${escapeHtml(groupData.group_name)}</h4>
               <p class="text-xs text-bip-muted mt-1">${groupData.member_count} membros</p>
             </div>
             <p class="text-sm text-bip-text">Você deseja entrar neste grupo?</p>
@@ -6668,8 +6749,8 @@
 
         return `
           <div class="relative inline-flex items-center justify-center rounded-full font-semibold shrink-0 select-none ${sizeCls}"
-               style="background-color: ${bgColor}26; color: ${bgColor === '#D2B48C' ? '#D2B48C' : '#F3EFEA'}; border: 1px solid ${bgColor}55;">
-            <span>${initials}</span>
+               style="background-color: ${BipSafeHtml.safeColor(bgColor)}26; color: ${bgColor === '#D2B48C' ? '#D2B48C' : '#F3EFEA'}; border: 1px solid ${BipSafeHtml.safeColor(bgColor)}55;">
+            <span>${escapeHtml(initials)}</span>
             ${status ? `
               <span class="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-bip-panel ${statusColors[status] || statusColors.offline}"></span>
             ` : ''}
@@ -6684,7 +6765,7 @@
         const sizeCls = size === 'sm' ? 'w-8 h-8' : size === 'lg' ? 'w-14 h-14' : 'w-10 h-10';
 
         const avatarHtml = user.avatarUrl
-          ? `<img src="${api.baseUrl}${user.avatarUrl}" alt="Avatar" class="${sizeCls} rounded-full object-cover border border-bip-border relative z-0" />`
+          ? `<img src="${escapeAttr(api.baseUrl + (user.avatarUrl || ''))}" alt="Avatar" class="${sizeCls} rounded-full object-cover border border-bip-border relative z-0" />`
           : Components.avatar(user.displayName || '?', user.avatarColor || '#D2B48C', null, size);
 
         if (!frameId) return avatarHtml;
@@ -6737,7 +6818,7 @@
               ${firstConv ? `
                 <button onclick="Actions.selectConversation('${firstConv.id}')"
                   class="mt-6 px-5 py-2.5 rounded-full bg-bip-elevated hover:bg-bip-hover border border-bip-border text-xs font-medium text-bip-sand transition flex items-center gap-2 shadow-md">
-                  <span>Abrir conversa com ${firstConv.participant.displayName}</span>
+                  <span>Abrir conversa com ${escapeHtml(firstConv.participant.displayName)}</span>
                   <span>→</span>
                 </button>
               ` : ''}
@@ -6966,7 +7047,7 @@
 
             <!-- Perfil & Logout rápido no rodapé -->
             <div class="flex flex-col items-center gap-3">
-              <button onclick="Actions.setNav('profile')" title="${user.displayName} (@${user.username})"
+              <button onclick="Actions.setNav('profile')" title="${escapeAttr(user.displayName)} (@${escapeAttr(user.username)})"
                 class="relative rounded-full p-0.5 border border-transparent hover:border-bip-sand transition">
                 ${Components.avatarWithFrame(user, 'md')}
               </button>
@@ -7033,11 +7114,11 @@
                       ${Components.avatarWithFrame(conv.participant, 'md')}
                       <div class="flex-1 min-w-0">
                         <div class="flex items-center justify-between gap-1">
-                          <span class="text-xs font-semibold text-bip-text truncate">${conv.participant.displayName}</span>
+                          <span class="text-xs font-semibold text-bip-text truncate">${escapeHtml(conv.participant.displayName)}</span>
                           <span class="text-[10px] text-bip-subtle shrink-0">${conv.lastActivity}</span>
                         </div>
                         <div class="flex items-center justify-between gap-1 mt-0.5">
-                          <p class="text-[11px] text-bip-muted truncate">${preview}</p>
+                          <p class="text-[11px] text-bip-muted truncate">${escapeHtml(preview)}</p>
                           ${conv.unreadCount > 0 ? `
                             <span class="px-1.5 py-0.2 rounded-full bg-bip-sand text-bip-bg text-[10px] font-bold shrink-0">
                               ${conv.unreadCount > 99 ? '99+' : conv.unreadCount}
@@ -7137,7 +7218,7 @@
               }">
                 <button onclick="Actions.selectChannel('${ch.id}')" class="flex items-center gap-2 flex-1 min-w-0 text-left text-xs">
                   <span class="opacity-75">#</span>
-                  <span class="truncate">${ch.name}</span>
+                  <span class="truncate">${escapeHtml(ch.name)}</span>
                 </button>
                 <div class="flex gap-1 shrink-0">
                   ${moveBtn}
@@ -7150,14 +7231,14 @@
           // Função auxiliar para render uma categoria com seus canais
           const renderCategoryBlock = (cat, groupId, catChannels, isExpanded, chSelected, canCreate, canManage) => {
             const colorDiv = cat.color ? `
-              <div class="w-2 h-2 rounded-full" style="background-color: ${cat.color}"></div>
+              <div class="w-2 h-2 rounded-full" style="background-color: ${BipSafeHtml.safeColor(cat.color)}"></div>
             ` : `
               <div class="w-2 h-2 rounded-full bg-bip-muted"></div>
             `;
             const chevron = isExpanded ? Assets.icon('chevronUp', 'w-4 h-4') : Assets.icon('chevronDown', 'w-4 h-4');
             const channelsHtml = catChannels.map(ch => renderChannelItem(ch, groupId, cat.id, ch.id === state.selectedChannelId, canCreate, canManage)).join('');
             const renameBtn = canManage ? `
-              <button onclick="event.stopPropagation(); ModalManager.openRenameCategoryModal('${groupId}', '${cat.id}', '${ToastManager.escape(cat.name)}', '${cat.color || ''}')"
+              <button onclick="event.stopPropagation(); ModalManager.openRenameCategoryModal('${groupId}', '${cat.id}')"
                 class="flex-1 py-1 rounded-lg text-[10px] text-bip-muted hover:text-bip-text hover:bg-bip-hover transition">
                 Renomear
               </button>
@@ -7197,7 +7278,7 @@
                   onclick="event.stopPropagation(); Actions.toggleCategory('${groupId}', '${cat.id}')">
                   <div class="flex items-center gap-2">
                     ${colorDiv}
-                    <span class="text-xs font-semibold text-bip-text truncate flex-1">${cat.name}</span>
+                    <span class="text-xs font-semibold text-bip-text truncate flex-1">${escapeHtml(cat.name)}</span>
                     <span class="text-[10px] text-bip-muted">${catChannels.length}</span>
                   </div>
                   <button class="p-1 text-bip-muted hover:text-bip-text transition shrink-0">
@@ -7268,8 +7349,8 @@
                 ${state.groups.map(g => {
             const selected = g.id === state.selectedGroupId;
             const groupAvatar = g.image_url
-              ? `<img src="${api.baseUrl}${g.image_url}" alt="Grupo" class="w-8 h-8 rounded-xl object-cover border border-bip-border shrink-0" />`
-              : `<div class="w-8 h-8 rounded-xl bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${g.name.charAt(0).toUpperCase()}</div>`;
+              ? `<img src="${escapeAttr(api.baseUrl + (g.image_url || ''))}" alt="Grupo" class="w-8 h-8 rounded-xl object-cover border border-bip-border shrink-0" />`
+              : `<div class="w-8 h-8 rounded-xl bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${escapeHtml(g.name.charAt(0).toUpperCase())}</div>`;
             return `
                     <button onclick="Actions.selectGroup('${g.id}')"
                       class="w-full flex items-center justify-between p-2.5 rounded-xl text-left transition ${selected ? 'bg-bip-elevated border border-bip-border' : 'hover:bg-bip-hover/60 border border-transparent'
@@ -7277,7 +7358,7 @@
                       <div class="flex items-center gap-2.5 min-w-0">
                         ${groupAvatar}
                         <div class="min-w-0">
-                          <div class="text-xs font-semibold text-bip-text truncate">${g.name}</div>
+                          <div class="text-xs font-semibold text-bip-text truncate">${escapeHtml(g.name)}</div>
                           <div class="text-[10px] text-bip-muted">${g.memberCount} membros • ${g.myRole}</div>
                         </div>
                       </div>
@@ -7331,8 +7412,8 @@
                   <div class="space-y-2">
                     ${state.groupInvites.map(inv => `
                       <div class="p-2.5 rounded-xl bg-bip-elevated border border-bip-border">
-                        <div class="text-xs font-semibold text-bip-text">${inv.groupName}</div>
-                        <div class="text-[10px] text-bip-muted mt-0.5">Por ${inv.invitedBy}</div>
+                        <div class="text-xs font-semibold text-bip-text">${escapeHtml(inv.groupName)}</div>
+                        <div class="text-[10px] text-bip-muted mt-0.5">Por ${escapeHtml(inv.invitedBy)}</div>
                         <div class="flex gap-1.5 mt-2">
                           <button onclick="Actions.acceptGroupInvite('${inv.id}')"
                             class="flex-1 py-1 rounded-lg bg-bip-sand text-bip-bg text-[11px] font-semibold hover:bg-bip-sandHover transition">
@@ -7447,10 +7528,10 @@
                   </button>
                   ${Components.avatarWithFrame(conv.participant, 'md')}
                   <div class="min-w-0">
-                    <h2 class="text-sm font-bold text-bip-text truncate" onclick="Actions.viewProfile('${conv.participant.id}')">${conv.participant.displayName}</h2>
+                    <h2 class="text-sm font-bold text-bip-text truncate" onclick="Actions.viewProfile('${conv.participant.id}')">${escapeHtml(conv.participant.displayName)}</h2>
                     <p class="text-[11px] text-bip-muted flex items-center gap-1.5">
                       <span class="w-1.5 h-1.5 rounded-full ${conv.participant.status === 'online' ? 'bg-bip-emerald' : 'bg-bip-subtle'}"></span>
-                      <span>${conv.participant.status === 'online' ? 'Online agora' : 'Ausente'} • @${conv.participant.username}</span>
+                      <span>${conv.participant.status === 'online' ? 'Online agora' : 'Ausente'} • @${escapeHtml(conv.participant.username)}</span>
                     </p>
                   </div>
                 </div>
@@ -7465,8 +7546,8 @@
                 ${conv.messages.length === 0 ? `
                   <div class="h-full flex flex-col items-center justify-center text-center py-12">
                     ${Components.avatarWithFrame(conv.participant, 'lg')}
-                    <h3 class="text-base font-bold text-bip-text mt-3">${conv.participant.displayName}</h3>
-                    <p class="text-xs text-bip-muted max-w-xs mt-1">Este é o início do seu histórico de mensagens diretas com @${conv.participant.username}.</p>
+                    <h3 class="text-base font-bold text-bip-text mt-3">${escapeHtml(conv.participant.displayName)}</h3>
+                    <p class="text-xs text-bip-muted max-w-xs mt-1">Este é o início do seu histórico de mensagens diretas com @${escapeHtml(conv.participant.username)}.</p>
                   </div>
                 ` : conv.messages.map(m => {
             const isMe = m.senderId === (store.state.session?.user?.id ?? -1);
@@ -7474,21 +7555,21 @@
                     <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg" oncontextmenu="Actions.openContextMenu(event, ${m.id}, ${m.senderId}, ${isMe}, ${m.isDeleted})">
                       ${!isMe ? `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
-${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-8 h-8 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-xs font-semibold">${m.senderName.charAt(0)}</div>`}
-                          <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-[11px] font-semibold text-bip-text cursor-pointer hover:underline">${m.senderName}</span>
+${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))}" alt="Avatar" class="w-8 h-8 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-8 h-8 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-xs font-semibold">${escapeHtml(m.senderName.charAt(0))}</div>`}
+                          <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-[11px] font-semibold text-bip-text cursor-pointer hover:underline">${escapeHtml(m.senderName)}</span>
                           <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
                           ${!m.isDeleted ? `
-                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content || '')}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
                             ${Assets.icon('reply', 'w-3 h-3')}
                           </button>
                           ` : ''}
                         </div>
                       ` : `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
-                          <span class="text-[11px] font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${m.senderName}</span>
+                          <span class="text-[11px] font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${escapeHtml(m.senderName)}</span>
                           <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
                           ${!m.isDeleted ? `
-                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content || '')}', ${conv.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                          <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
                             ${Assets.icon('reply', 'w-3 h-3')}
                           </button>
                           ` : ''}
@@ -7499,7 +7580,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                           <div class="max-w-[70%] px-2.5 py-1.5 rounded-xl text-[10px] border-l-2 border-bip-sand bg-bip-sandMuted ${isMe ? 'ml-auto' : ''}">
                             <div class="flex items-center gap-1 mb-0.5">
                               <span class="text-[9px] font-bold text-bip-sand uppercase">Resposta para</span>
-                              <span class="text-[9px] text-bip-muted">${m.replyToSenderName || 'Usuário'}</span>
+                              <span class="text-[9px] text-bip-muted">${escapeHtml(m.replyToSenderName || 'Usuário')}</span>
                             </div>
                             <div class="text-bip-text truncate">${m.replyToContent ? ToastManager.escape(m.replyToContent) : 'Mensagem original indisponível'}</div>
                           </div>
@@ -7508,7 +7589,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                       ${m.type === 'voice' ? `
                         <div class="flex items-center gap-3 px-4 py-2.5 rounded-2xl border ${isMe ? 'bg-bip-sand text-bip-bg border-bip-sandHover' : 'bg-bip-elevated text-bip-text border-bip-border'
                 }">
-                          <button onclick="SoundEffects.playBip(); ToastManager.show('Reproduzindo ${m.content}', 'info')"
+                          <button onclick="Actions.previewBip(${m.id})"
                             class="w-7 h-7 rounded-full flex items-center justify-center ${isMe ? 'bg-bip-bg text-bip-sand' : 'bg-bip-sand text-bip-bg'}">
                             ${Assets.icon('play', 'w-3.5 h-3.5')}
                           </button>
@@ -7549,7 +7630,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
               return `
                   <div id="typing-indicator-dm-${conv.id}"
                     class="flex items-center gap-2 px-4 py-1.5 bg-bip-panel/40 border-t border-bip-border/50"
-                    role="status" aria-live="polite" aria-label="${label}">
+                    role="status" aria-live="polite" aria-label="${escapeAttr(label)}">
                     <div class="flex items-center gap-1" aria-hidden="true">
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-1"></span>
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-emerald bip-typing-dot-2"></span>
@@ -7565,7 +7646,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-1 mb-0.5">
                       <span class="text-[9px] font-bold text-bip-sand uppercase">Respondendo para</span>
-                      <span class="text-[9px] text-bip-muted">${state.replyingTo.senderId ? (store.state.usersLookup[state.replyingTo.senderId]?.displayName || store.state.usersLookup[state.replyingTo.senderId]?.username || 'Usuário') : 'Usuário'}</span>
+                      <span class="text-[9px] text-bip-muted">${state.replyingTo.senderId ? escapeHtml(store.state.usersLookup[state.replyingTo.senderId]?.displayName || store.state.usersLookup[state.replyingTo.senderId]?.username || 'Usuário') : 'Usuário'}</span>
                     </div>
                     <div class="text-[10px] text-bip-text truncate">${ToastManager.escape(state.replyingTo.content || '')}</div>
                   </div>
@@ -7582,7 +7663,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   </button>
                   <input id="chat-message-input" type="text" autocomplete="off"
                     data-composer-key="dm:${conv.id}"
-                    placeholder="Escreva uma mensagem para ${conv.participant.displayName}..."
+                    placeholder="Escreva uma mensagem para ${escapeAttr(conv.participant.displayName)}..."
                     class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0"
                     oninput="Actions.startTyping(${conv.id})"
                     onblur="Actions.handleComposerBlur(event, ${conv.id})" />
@@ -7646,8 +7727,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                           <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
                             ${Components.avatarWithFrame(u, 'md')}
                             <div class="min-w-0">
-                              <div class="text-sm font-semibold text-bip-text truncate">${u.displayName}</div>
-                              <div class="text-xs text-bip-muted truncate">@${u.username}</div>
+                              <div class="text-sm font-semibold text-bip-text truncate">${escapeHtml(u.displayName)}</div>
+                              <div class="text-xs text-bip-muted truncate">@${escapeHtml(u.username)}</div>
                             </div>
                           </div>
                           <div class="shrink-0 ml-3">
@@ -7693,8 +7774,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         <div class="flex items-center gap-3">
                           ${Components.avatarWithFrame(req.user, 'md')}
                           <div>
-                            <div class="text-sm font-semibold text-bip-text">${req.user.displayName}</div>
-                            <div class="text-xs text-bip-muted">@${req.user.username} • ${req.createdAt}</div>
+                            <div class="text-sm font-semibold text-bip-text">${escapeHtml(req.user.displayName)}</div>
+                            <div class="text-xs text-bip-muted">@${escapeHtml(req.user.username)} • ${escapeHtml(req.createdAt)}</div>
                           </div>
                         </div>
                         <div class="flex items-center gap-2">
@@ -7720,8 +7801,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         <div class="flex items-center gap-3">
                           ${Components.avatarWithFrame(req.user, 'md')}
                           <div>
-                            <div class="text-sm font-semibold text-bip-text">${req.user.displayName}</div>
-                            <div class="text-xs text-bip-muted">@${req.user.username} • Enviada ${req.createdAt}</div>
+                            <div class="text-sm font-semibold text-bip-text">${escapeHtml(req.user.displayName)}</div>
+                            <div class="text-xs text-bip-muted">@${escapeHtml(req.user.username)} • Enviada ${escapeHtml(req.createdAt)}</div>
                           </div>
                         </div>
                         <button onclick="Actions.cancelOutgoingRequest('${req.id}')"
@@ -7765,8 +7846,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         <div class="flex items-center gap-3 min-w-0 cursor-pointer" onclick="event.stopPropagation()">
                           ${Components.avatarWithFrame(f, 'md')}
                           <div class="min-w-0">
-                            <div class="text-sm font-semibold text-bip-text truncate">${f.displayName}</div>
-                            <div class="text-xs text-bip-muted truncate">@${f.username} • ${f.bio || ''}</div>
+                            <div class="text-sm font-semibold text-bip-text truncate">${escapeHtml(f.displayName)}</div>
+                            <div class="text-xs text-bip-muted truncate">@${escapeHtml(f.username)} • ${escapeHtml(f.bio || '')}</div>
                           </div>
                         </div>
                         <div class="flex items-center gap-2 shrink-0 ml-3">
@@ -7818,17 +7899,17 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     ${Assets.icon('menu', 'w-5 h-5')}
                   </button>
                   ${group.image_url
-              ? `<img src="${api.baseUrl}${group.image_url}" alt="Grupo" class="w-7 h-7 rounded-lg object-cover border border-bip-border shrink-0" onclick="event.stopPropagation(); Actions.viewGroupImage('${group.id}')" />`
-              : `<div class="w-7 h-7 rounded-lg bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${group.name.charAt(0).toUpperCase()}</div>`}
+              ? `<img src="${escapeAttr(api.baseUrl + (group.image_url || ''))}" alt="Grupo" class="w-7 h-7 rounded-lg object-cover border border-bip-border shrink-0" onclick="event.stopPropagation(); Actions.viewGroupImage('${group.id}')" />`
+              : `<div class="w-7 h-7 rounded-lg bg-bip-muted border border-bip-border flex items-center justify-center shrink-0 text-[10px] font-bold">${escapeHtml(group.name.charAt(0).toUpperCase())}</div>`}
                   <span class="text-bip-sand font-bold text-lg">#</span>
                   <div class="min-w-0">
                     <div class="flex items-center gap-2">
-                      <h2 class="text-sm font-bold text-bip-text truncate">${channel ? channel.name : 'geral'}</h2>
+                      <h2 class="text-sm font-bold text-bip-text truncate">${channel ? escapeHtml(channel.name) : 'geral'}</h2>
                       <span class="text-[10px] px-2 py-0.5 rounded-full bg-bip-bg border border-bip-border text-bip-muted hidden sm:inline">
-                        ${group.name}
+                        ${escapeHtml(group.name)}
                       </span>
                     </div>
-                    <p class="text-[11px] text-bip-muted truncate">${channel?.topic || group.description || ''}</p>
+                    <p class="text-[11px] text-bip-muted truncate">${escapeHtml(channel?.topic || group.description || '')}</p>
                   </div>
                 </div>
 
@@ -7844,7 +7925,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 ${!channel || channel.messages.length === 0 ? `
                   <div class="py-12 text-center max-w-md mx-auto">
                     <div class="w-12 h-12 rounded-2xl bg-bip-sandMuted text-bip-sand flex items-center justify-center mx-auto font-bold text-xl">#</div>
-                    <h3 class="text-base font-bold text-bip-text mt-3">Bem-vindo a #${channel?.name || 'geral'}!</h3>
+                    <h3 class="text-base font-bold text-bip-text mt-3">Bem-vindo a #${escapeHtml(channel?.name || 'geral')}!</h3>
                     <p class="text-xs text-bip-muted mt-1">Este é o começo da conversa neste canal. Envie uma mensagem abaixo para iniciar.</p>
                   </div>
                 ` : channel.messages.map(m => {
@@ -7853,16 +7934,16 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     <div class="flex flex-col ${isMe ? 'items-end' : 'items-start'} animate-msg" oncontextmenu="Actions.openContextMenu(event, ${m.id}, ${m.senderId}, ${isMe}, ${m.isDeleted})">
                       ${!isMe ? `
                         <div class="flex items-baseline gap-2 mb-1 px-1">
-${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" class="w-7 h-7 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-7 h-7 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-[10px] font-semibold">${m.senderName.charAt(0)}</div>`}
+${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))}" alt="Avatar" class="w-7 h-7 rounded-full object-cover border border-bip-border" onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" />` : `<div onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="w-7 h-7 rounded-full bg-bip-muted border border-bip-border flex items-center justify-center text-[10px] font-semibold">${escapeHtml(m.senderName.charAt(0))}</div>`}
                           <div class="flex-1 min-w-0">
                             <div class="flex items-center gap-2">
-                              <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-xs font-semibold text-bip-text cursor-pointer hover:underline truncate">${m.senderName}</span>
+                              <span onclick="event.stopPropagation(); Actions.viewProfile(${m.senderId})" class="text-xs font-semibold text-bip-text cursor-pointer hover:underline truncate">${escapeHtml(m.senderName)}</span>
                               ${m.role ? `
                                 <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
                               ` : ''}
                                <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
                               ${!m.isDeleted ? `
-                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content || '')}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
                                 ${Assets.icon('reply', 'w-3 h-3')}
                               </button>
                               ` : ''}
@@ -7872,7 +7953,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                                 <div class="max-w-[70%] px-2.5 py-1.5 rounded-xl text-[10px] border-l-2 border-bip-sand bg-bip-sandMuted">
                                   <div class="flex items-center gap-1 mb-0.5">
                                     <span class="text-[9px] font-bold text-bip-sand uppercase">Resposta para</span>
-                                    <span class="text-[9px] text-bip-muted">${m.replyToSenderName || 'Usuário'}</span>
+                                    <span class="text-[9px] text-bip-muted">${escapeHtml(m.replyToSenderName || 'Usuário')}</span>
                                   </div>
                                   <div class="text-bip-text truncate">${m.replyToContent ? ToastManager.escape(m.replyToContent) : 'Mensagem original indisponível'}</div>
                                 </div>
@@ -7887,13 +7968,13 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         <div class="flex items-baseline gap-2 mb-1 px-1 justify-end">
                           <div class="flex-1 min-w-0">
                             <div class="flex items-center gap-2 justify-end">
-                              <span class="text-xs font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${m.senderName}</span>
+                              <span class="text-xs font-semibold ${isMe ? 'text-bip-sand' : 'text-bip-text'}">${escapeHtml(m.senderName)}</span>
                               ${m.role ? `
                                 <span class="text-[9px] px-1.5 py-0.2 rounded bg-bip-bg border border-bip-border text-bip-muted font-semibold">${m.role}</span>
                               ` : ''}
                               <span class="text-[10px] text-bip-subtle">${m.timestamp}</span>
                               ${!m.isDeleted ? `
-                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id}, ${m.senderId}, '${ToastManager.escape(m.content || '')}', ${m.conversationId ?? 0})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
+                              <button onclick="event.stopPropagation(); Actions.setReplyingTo(${m.id})" class="ml-2 p-1 rounded text-[10px] text-bip-muted hover:text-bip-sand hover:bg-bip-elevated transition" title="Responder">
                                 ${Assets.icon('reply', 'w-3 h-3')}
                               </button>
                               ` : ''}
@@ -7903,7 +7984,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                                 <div class="max-w-[70%] px-2.5 py-1.5 rounded-xl text-[10px] border-l-2 border-bip-sand bg-bip-sandMuted ml-auto">
                                   <div class="flex items-center gap-1 mb-0.5">
                                     <span class="text-[9px] font-bold text-bip-sand uppercase">Resposta para</span>
-                                    <span class="text-[9px] text-bip-muted">${m.replyToSenderName || 'Usuário'}</span>
+                                    <span class="text-[9px] text-bip-muted">${escapeHtml(m.replyToSenderName || 'Usuário')}</span>
                                   </div>
                                   <div class="text-bip-text truncate">${m.replyToContent ? ToastManager.escape(m.replyToContent) : 'Mensagem original indisponível'}</div>
                                 </div>
@@ -7932,7 +8013,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
               return `
                   <div id="typing-indicator-channel-${ch.conversationId}"
                     class="flex items-center gap-2 px-4 py-1.5 bg-bip-panel/40 border-t border-bip-border/50"
-                    role="status" aria-live="polite" aria-label="${label}">
+                    role="status" aria-live="polite" aria-label="${escapeAttr(label)}">
                     <div class="flex items-center gap-1" aria-hidden="true">
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-sand bip-typing-dot-1"></span>
                       <span class="w-1.5 h-1.5 rounded-full bg-bip-emerald bip-typing-dot-2"></span>
@@ -7948,7 +8029,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-1 mb-0.5">
                       <span class="text-[9px] font-bold text-bip-sand uppercase">Respondendo para</span>
-                      <span class="text-[9px] text-bip-muted">${state.replyingTo.senderId ? (store.state.usersLookup[state.replyingTo.senderId]?.displayName || store.state.usersLookup[state.replyingTo.senderId]?.username || 'Usuário') : 'Usuário'}</span>
+                      <span class="text-[9px] text-bip-muted">${state.replyingTo.senderId ? escapeHtml(store.state.usersLookup[state.replyingTo.senderId]?.displayName || store.state.usersLookup[state.replyingTo.senderId]?.username || 'Usuário') : 'Usuário'}</span>
                     </div>
                     <div class="text-[10px] text-bip-text truncate">${ToastManager.escape(state.replyingTo.content || '')}</div>
                   </div>
@@ -7961,7 +8042,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 <div class="flex items-center gap-2 bg-bip-bg border border-bip-border focus-within:border-bip-sand rounded-2xl px-4 py-2.5 transition">
                   <input id="channel-message-input" type="text" autocomplete="off"
                     data-composer-key="channel:${channel?.id ?? 'none'}"
-                    placeholder="Enviar mensagem em #${channel?.name || 'geral'}..."
+                    placeholder="Enviar mensagem em #${escapeAttr(channel?.name || 'geral')}..."
                     class="flex-1 bg-transparent text-sm text-bip-text placeholder-bip-subtle focus:outline-none min-w-0"
                     ${channel ? `oninput="Actions.startTyping(${channel.conversationId})" onblur="Actions.handleComposerBlur(event, ${channel.conversationId})"` : ''} />
                   <button type="submit"
@@ -8009,9 +8090,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         <div class="flex items-start gap-3">
                           <span class="w-2.5 h-2.5 rounded-full mt-1.5 shrink-0 ${n.read ? 'bg-bip-subtle' : 'bg-bip-sand'}"></span>
                           <div>
-                            <div class="text-xs font-bold text-bip-text">${n.title}</div>
+                            <div class="text-xs font-bold text-bip-text">${escapeHtml(n.title)}</div>
                             ${isFriendRequest && actorName ? `<div class="text-xs text-bip-muted mt-0.5">${actorName} enviou uma solicitação de amizade.</div>` : ''}
-                            <p class="text-xs text-bip-muted mt-0.5">${n.body}</p>
+                            <p class="text-xs text-bip-muted mt-0.5">${escapeHtml(n.body)}</p>
                             <span class="text-[10px] text-bip-subtle mt-1.5 inline-block">${n.timestamp}</span>
                           </div>
                         </div>
@@ -8062,10 +8143,10 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <div class="flex items-center gap-4">
                     <div class="relative">
                       ${user.avatarUrl ? `
-                        <img src="${api.baseUrl}${user.avatarUrl}" alt="Foto de perfil" class="w-20 h-20 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
+                        <img src="${escapeAttr(api.baseUrl + (user.avatarUrl || ''))}" alt="Foto de perfil" class="w-20 h-20 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
                       ` : `
                         <div class="w-20 h-20 rounded-full bg-bip-elevated border border-bip-border flex items-center justify-center text-bip-muted text-xl font-semibold">
-                          ${(user.displayName || 'U').charAt(0).toUpperCase()}
+                          ${escapeHtml((user.displayName || 'U').charAt(0).toUpperCase())}
                         </div>
                       `}
                       <button onclick="document.getElementById('settings-avatar-input').click()"
@@ -8074,14 +8155,14 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                       </button>
                     </div>
                     <div>
-                      <div class="text-sm font-semibold text-bip-text">${user.displayName}</div>
-                      <div class="text-xs text-bip-muted">@${user.username}</div>
+                      <div class="text-sm font-semibold text-bip-text">${escapeHtml(user.displayName)}</div>
+                      <div class="text-xs text-bip-muted">@${escapeHtml(user.username)}</div>
                     </div>
                   </div>
 
                   ${store.state.pendingAvatar ? `
                     <div class="p-4 rounded-2xl bg-bip-bg/30 border border-bip-border/50 space-y-3">
-                      <img src="${store.state.pendingAvatar}" alt="Pré-visualização" class="w-16 h-16 rounded-full object-cover border border-bip-border" />
+                      <img src="${BipSafeHtml.safeMediaUrl(store.state.pendingAvatar)}" alt="Pré-visualização" class="w-16 h-16 rounded-full object-cover border border-bip-border" />
                       <div class="flex gap-2">
                         <button onclick="Actions.confirmAvatarUpload()"
                           class="flex-1 py-2 rounded-xl bg-bip-sand text-bip-bg text-xs font-semibold hover:bg-bip-sandHover transition">
@@ -8126,9 +8207,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   ${store.state.pendingBanner ? `
                     <div class="p-4 rounded-2xl bg-bip-bg/30 border border-bip-border/50 space-y-3">
                       ${store.state.pendingBannerIsVideo ? `
-                        <video src="${store.state.pendingBanner}" alt="Pré-visualização do banner" class="w-full h-24 object-cover border border-bip-border rounded-xl" autoplay muted loop playsinline></video>
+                        <video src="${BipSafeHtml.safeMediaUrl(store.state.pendingBanner)}" alt="Pré-visualização do banner" class="w-full h-24 object-cover border border-bip-border rounded-xl" autoplay muted loop playsinline></video>
                       ` : `
-                        <img src="${store.state.pendingBanner}" alt="Pré-visualização do banner" class="w-full h-24 object-cover border border-bip-border rounded-xl" />
+                        <img src="${BipSafeHtml.safeMediaUrl(store.state.pendingBanner)}" alt="Pré-visualização do banner" class="w-full h-24 object-cover border border-bip-border rounded-xl" />
                       `}
                       <div class="flex gap-2">
                         <button onclick="Actions.confirmBannerUpload()"
@@ -8176,14 +8257,14 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <div class="flex items-center gap-4">
                     <div class="relative">
                       <div id="color-preview-card" class="w-24 h-24 rounded-2xl border border-bip-border flex items-center justify-center shadow-sm transition-colors duration-300"
-                        style="background-color: ${user.profileColor || '#3B7A57'}">
-                        <span class="text-xs font-semibold text-bip-text truncate max-w-[80%]">${user.displayName || user.username}</span>
+                        style="background-color: ${BipSafeHtml.safeColor(user.profileColor, '#3B7A57')}">
+                        <span class="text-xs font-semibold text-bip-text truncate max-w-[80%]">${escapeHtml(user.displayName || user.username)}</span>
                       </div>
                     </div>
                     <div>
                       <div class="text-sm font-semibold text-bip-text">${user.profileColor ? 'Cor personalizada' : 'Cor padrão'}</div>
                       <div class="text-[10px] text-bip-muted">
-                        ${user.profileColor ? user.profileColor : '#3B7A57 (verde Bip)'}
+                        ${user.profileColor ? escapeHtml(user.profileColor) : '#3B7A57 (verde Bip)'}
                       </div>
                     </div>
                   </div>
@@ -8209,11 +8290,11 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <!-- Seletor de cor personalizada -->
                   <div class="flex gap-2">
                     <input type="color" id="profile-color-picker"
-                      value="${user.profileColor || '#3B7A57'}"
+                      value="${escapeAttr(BipSafeHtml.safeColor(user.profileColor, '#3B7A57'))}"
                       onchange="Actions.selectProfileColor(this.value)"
                       class="w-10 h-10 rounded-xl border-0 p-0 cursor-pointer" />
                     <input type="text" id="profile-color-hex"
-                      value="${user.profileColor || '#3B7A57'}"
+                      value="${escapeAttr(BipSafeHtml.safeColor(user.profileColor, '#3B7A57'))}"
                       placeholder="#3B7A57"
                       class="flex-1 px-3 py-2 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />
                     <button onclick="Actions.applyProfileColor()"
@@ -8288,15 +8369,15 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 <div class="flex items-center gap-4">
                   ${Components.avatarWithFrame(user, 'lg')}
                   <div>
-                    <h3 class="text-base font-bold text-bip-text">${user.displayName}</h3>
-                    <p class="text-xs text-bip-muted">@${user.username} • ${user.email}</p>
+                    <h3 class="text-base font-bold text-bip-text">${escapeHtml(user.displayName)}</h3>
+                    <p class="text-xs text-bip-muted">@${escapeHtml(user.username)} • ${escapeHtml(user.email)}</p>
                   </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label class="block text-xs font-medium text-bip-muted mb-1.5">Nome de exibição</label>
-                    <input id="profile-display-name" type="text" value="${user.displayName}" required
+                    <input id="profile-display-name" type="text" value="${escapeAttr(user.displayName)}" required
                       class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />
                   </div>
                   <div>
@@ -8311,7 +8392,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
 
                 <div>
                   <label class="block text-xs font-medium text-bip-muted mb-1.5">Bio / Recado</label>
-                  <input id="profile-bio" type="text" value="${user.bio || ''}" maxlength="120"
+                  <input id="profile-bio" type="text" value="${escapeAttr(user.bio || '')}" maxlength="120"
                     class="w-full px-3.5 py-2.5 rounded-xl bg-bip-bg border border-bip-border text-sm text-bip-text focus:outline-none focus:border-bip-sand" />
                 </div>
 
@@ -8373,7 +8454,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
             ].map(opt => `
                     <div class="flex items-center justify-between py-2 border-b border-bip-border/60 last:border-none">
                       <div>
-                        <div class="text-xs font-semibold text-bip-text">${opt.title}</div>
+                        <div class="text-xs font-semibold text-bip-text">${escapeHtml(opt.title)}</div>
                         <div class="text-[11px] text-bip-muted">${opt.desc}</div>
                       </div>
                       <button type="button" onclick="Actions.toggleSetting('${opt.key}')"
@@ -8446,7 +8527,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
           <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onclick="if (event.target.id === 'profile-backdrop') Actions.closeProfile()">
             <div id="profile-backdrop" class="fixed inset-0"></div>
             <div class="bg-bip-panel border border-bip-border rounded-3xl w-full max-w-3xl shadow-2xl transform transition-all duration-200 animate-in fade-in zoom-in max-h-[90vh] flex flex-col overflow-hidden"
-              ${profileColor ? `style="background-color: ${profileColor}; color: #FFFFFF"` : ''}>
+              ${profileColor ? `style="background-color: ${BipSafeHtml.safeColor(profileColor)}; color: #FFFFFF"` : ''}>
 
               <!-- Header: título e fechar -->
               <div class="p-5 border-b border-bip-border flex items-center justify-between shrink-0">
@@ -8462,9 +8543,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 ${hasBanner ? `
                   <div class="relative h-40 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50">
                     ${user.bannerIsVideo ? `
-                      <video src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-full object-cover" autoplay muted loop playsinline></video>
+                      <video src="${escapeAttr(api.baseUrl + (user.bannerUrl || ''))}" alt="Banner" class="w-full h-full object-cover" autoplay muted loop playsinline></video>
                     ` : `
-                      <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-full object-cover" />
+                      <img src="${escapeAttr(api.baseUrl + (user.bannerUrl || ''))}" alt="Banner" class="w-full h-full object-cover" />
                     `}
                     ${isOwn ? `
                       <div class="absolute top-2 right-2 flex flex-col gap-1.5">
@@ -8527,7 +8608,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                       ` : ''}
                       ${isOwn && store.state.pendingAvatar ? `
                         <div class="absolute bottom-0 right-0 ml-2 flex flex-col gap-1">
-                          <img src="${store.state.pendingAvatar}" alt="Prévia do avatar" class="w-10 h-10 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
+                          <img src="${BipSafeHtml.safeMediaUrl(store.state.pendingAvatar)}" alt="Prévia do avatar" class="w-10 h-10 rounded-full object-cover border-4 border-bip-panel bg-bip-panel" />
                           <div class="flex gap-1">
                             <button onclick="event.stopPropagation(); Actions.confirmAvatarUpload()"
                               class="p-1.5 rounded-full bg-bip-sand text-bip-bg hover:bg-bip-sandHover transition shadow-lg text-[10px]">
@@ -8548,10 +8629,10 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   <!-- Informações ao lado do avatar -->
                   <div class="flex-1 min-w-0 space-y-2">
                     <div class="flex items-baseline gap-2">
-                      <div class="text-xl font-bold text-bip-text truncate">${displayName}</div>
+                      <div class="text-xl font-bold text-bip-text truncate">${escapeHtml(displayName)}</div>
                     </div>
-                    <div class="text-sm text-bip-muted truncate">@${username}</div>
-                    ${customStatus ? `<div class="text-xs text-bip-sand mt-0.5">${customStatus}</div>` : ''}
+                    <div class="text-sm text-bip-muted truncate">@${escapeHtml(username)}</div>
+                    ${customStatus ? `<div class="text-xs text-bip-sand mt-0.5">${escapeHtml(customStatus)}</div>` : ''}
                     <div class="flex items-center gap-2 mt-1">
                       <span class="w-2 h-2 rounded-full ${userStatus === 'online' ? 'bg-bip-emerald' : 'bg-bip-muted'}"></span>
                       <span class="text-xs text-bip-muted">${userStatus === 'online' ? 'Online' : userStatus === 'idle' ? 'Ausente' : 'Offline'}</span>
@@ -8561,8 +8642,8 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                     <div class="mt-3 flex flex-wrap gap-1.5" id="profile-roles-container">
                       ${(state.profileViewRoles || []).map(r => `
                         <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border"
-                          style="background-color: ${r.color}20; color: ${r.color}; border-color: ${r.color}40">
-                          <span class="w-2 h-2 rounded-full" style="background-color: ${r.color}"></span>
+                          style="background-color: ${BipSafeHtml.safeColor(r.color)}20; color: ${BipSafeHtml.safeColor(r.color)}; border-color: ${BipSafeHtml.safeColor(r.color)}40">
+                          <span class="w-2 h-2 rounded-full" style="background-color: ${BipSafeHtml.safeColor(r.color)}"></span>
                           ${ToastManager.escape(r.name)}
                         </span>
                       `).join('')}
@@ -8574,7 +8655,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                       <div class="space-y-1.5">
                         <div class="text-xs font-bold text-bip-text/70 uppercase tracking-wider">Sobre mim</div>
                         <div class="text-[13px] text-bip-text/90 leading-relaxed bg-bip-bg/40 rounded-xl p-3 border border-bip-border/40">
-                          ${user.bio}
+                          ${escapeHtml(user.bio)}
                         </div>
                       </div>
                     ` : ''}
@@ -8622,9 +8703,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         ${store.state.pendingBanner ? `
                           <div class="relative group">
                             ${store.state.pendingBannerIsVideo ? `
-                              <video src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-20 object-cover rounded-xl border border-bip-border" autoplay muted loop playsinline></video>
+                              <video src="${BipSafeHtml.safeMediaUrl(store.state.pendingBanner)}" alt="Prévia do banner" class="w-full h-20 object-cover rounded-xl border border-bip-border" autoplay muted loop playsinline></video>
                             ` : `
-                              <img src="${store.state.pendingBanner}" alt="Prévia do banner" class="w-full h-20 object-cover rounded-xl border border-bip-border" />
+                              <img src="${BipSafeHtml.safeMediaUrl(store.state.pendingBanner)}" alt="Prévia do banner" class="w-full h-20 object-cover rounded-xl border border-bip-border" />
                             `}
                             <div class="flex gap-2 mt-2">
                               <button onclick="event.stopPropagation(); Actions.confirmBannerUpload()"
@@ -8642,9 +8723,9 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                         ` : user.bannerUrl ? `
                           <div class="relative group">
                             ${user.bannerIsVideo ? `
-                              <video src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-20 object-cover rounded-xl border border-bip-border/50" autoplay muted loop playsinline></video>
+                              <video src="${escapeAttr(api.baseUrl + (user.bannerUrl || ''))}" alt="Banner" class="w-full h-20 object-cover rounded-xl border border-bip-border/50" autoplay muted loop playsinline></video>
                             ` : `
-                              <img src="${api.baseUrl}${user.bannerUrl}" alt="Banner" class="w-full h-20 object-cover rounded-xl border border-bip-border/50" />
+                              <img src="${escapeAttr(api.baseUrl + (user.bannerUrl || ''))}" alt="Banner" class="w-full h-20 object-cover rounded-xl border border-bip-border/50" />
                             `}
                             <div class="absolute top-2 right-2 flex gap-1">
                               <button onclick="event.stopPropagation(); document.getElementById('profile-banner-input').click()"
@@ -8681,7 +8762,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   <div class="p-3 rounded-xl bg-bip-bg/40 border border-bip-border/40">
                     <div class="text-[10px] font-bold text-bip-text/60 uppercase tracking-wider mb-1">Nome de usuário</div>
-                    <div class="text-[12px] text-bip-text truncate">@${username}</div>
+                    <div class="text-[12px] text-bip-text truncate">@${escapeHtml(username)}</div>
                   </div>
                   <div class="p-3 rounded-xl bg-bip-bg/40 border border-bip-border/40">
                     <div class="text-[10px] font-bold text-bip-text/60 uppercase tracking-wider mb-1">Status</div>
@@ -8692,7 +8773,7 @@ ${m.senderAvatar ? `<img src="${api.baseUrl}${m.senderAvatar}" alt="Avatar" clas
                   </div>
                   <div class="p-3 rounded-xl bg-bip-bg/40 border border-bip-border/40">
                     <div class="text-[10px] font-bold text-bip-text/60 uppercase tracking-wider mb-1">Moldura</div>
-                    <div class="text-[12px] text-bip-text">${user.frameId ? user.frameId.charAt(0).toUpperCase() + user.frameId.slice(1) : 'Nenhuma'}</div>
+                    <div class="text-[12px] text-bip-text">${escapeHtml(user.frameId ? user.frameId.charAt(0).toUpperCase() + user.frameId.slice(1) : 'Nenhuma')}</div>
                   </div>
                 </div>
               </div>

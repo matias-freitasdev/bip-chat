@@ -6,3 +6,10 @@
   from = "/*"
   to = "/index.html"
   status = 200
+
+# CSP em modo Report-Only: inventaria violações sem bloquear nada.
+# A política efetiva exige remover os handlers inline restantes.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Content-Security-Policy-Report-Only = "default-src 'none'; script-src 'self' https://cdn.tailwindcss.com https://cdn.socket.io; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' https://bip-chat.onrender.com https://s3.us-east-005.backblazeb2.com data: blob:; media-src 'self' https://bip-chat.onrender.com https://s3.us-east-005.backblazeb2.com blob:; connect-src 'self' https://bip-chat.onrender.com wss://bip-chat.onrender.com; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'"

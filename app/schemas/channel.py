@@ -47,7 +47,7 @@ class ChannelUpdate(BaseModel):
 
 class ChannelCategoryBase(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    color: Optional[str] = Field(default=None, max_length=7)
+    color: Optional[str] = Field(default=None, max_length=7, pattern=r"^#[0-9A-Fa-f]{6}$")
 
 
 class ChannelCategoryCreate(ChannelCategoryBase):
@@ -67,4 +67,4 @@ class ChannelCategoryRead(ChannelCategoryBase):
 
 class ChannelCategoryUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=100)
-    color: Optional[str] = Field(default=None, max_length=7)
+    color: Optional[str] = Field(default=None, max_length=7, pattern=r"^#[0-9A-Fa-f]{6}$")
