@@ -11,6 +11,7 @@ import pytest
 import websockets
 
 from app.websocket.presence import ConnectionInfo, PresenceManager, presence_manager
+from tests.conftest import ws_ticket
 
 
 class FakeWebSocket:
@@ -205,7 +206,7 @@ async def test_conversation_heartbeat_ack_and_presence(ws_server_port):
     port = ws_server_port
     base_url = f"http://127.0.0.1:{port}"
     token1, user1_id, _, _, conv_id = await _setup_two_users(base_url)
-    uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+    uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
 
     async with websockets.connect(uri) as ws:
         connections = await _wait_connections(user1_id, 1)
@@ -239,10 +240,14 @@ async def test_conversation_heartbeats_are_independent_and_disconnect_keeps_pres
     port = ws_server_port
     base_url = f"http://127.0.0.1:{port}"
     token1, user1_id, _, _, conv_id = await _setup_two_users(base_url)
-    uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
 
-    ws1 = await websockets.connect(uri)
-    ws2 = await websockets.connect(uri)
+    def uri():
+        # Ticket é de uso único: uma chamada por conexão.
+        ticket = ws_ticket(f'http://127.0.0.1:{port}', token1)
+        return f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ticket}"
+
+    ws1 = await websockets.connect(uri())
+    ws2 = await websockets.connect(uri())
     try:
         await _wait_connections(user1_id, 2)
         for info in presence_manager.get_connections_for_user(user1_id).values():
@@ -280,7 +285,7 @@ async def test_notification_heartbeat_ack_without_notification(ws_server_port):
     port = ws_server_port
     base_url = f"http://127.0.0.1:{port}"
     token, user_id = await _register_and_login(base_url, "hbnotif")
-    uri = f"ws://127.0.0.1:{port}/ws/notifications?token={token}"
+    uri = f"ws://127.0.0.1:{port}/ws/notifications?ticket={ws_ticket(f'http://127.0.0.1:{port}', token)}"
 
     async with websockets.connect(uri) as ws:
         await _recv_until(ws, "unread_count")

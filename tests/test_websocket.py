@@ -5,7 +5,7 @@ import pytest
 import websockets
 import httpx
 
-from tests.conftest import unique_email, unique_username, ws_server_port
+from tests.conftest import unique_email, unique_username, ws_server_port, ws_ticket
 
 
 class TestWebSocket:
@@ -96,7 +96,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             await ws.send(json.dumps({"type": "message", "content": "Hello from user1"}))
             response = await ws.recv()
@@ -110,7 +110,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             await ws.send(json.dumps({"type": "message", "content": "Confirmation test"}))
             response = await ws.recv()
@@ -123,8 +123,8 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri1 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
-        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token2}"
+        uri1 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
+        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token2)}"
 
         async with websockets.connect(uri1) as ws1, websockets.connect(uri2) as ws2:
             # User1 sends a message
@@ -150,7 +150,7 @@ class TestWebSocket:
         # Register a third user who is NOT a participant
         token3, user3_id = await self._register_and_login(base_url, "wsuser_c", "wsc", "Str0ng!Pass")
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token3}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token3)}"
         try:
             async with websockets.connect(uri) as ws:
                 assert False, "Non-participant should be rejected"
@@ -166,7 +166,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             await ws.send(json.dumps({"type": "message", "content": ""}))
             response = await ws.recv()
@@ -179,7 +179,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             await ws.send(json.dumps({"type": "message", "content": "   "}))
             response = await ws.recv()
@@ -192,7 +192,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             long_content = "A" * 5001
             await ws.send(json.dumps({"type": "message", "content": long_content}))
@@ -208,7 +208,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             await ws.send("not json")
             response = await ws.recv()
@@ -221,7 +221,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             await ws.send(json.dumps({"type": "unknown", "content": "test"}))
             response = await ws.recv()
@@ -236,7 +236,7 @@ class TestWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token1, user1_id, token2, user2_id, conv_id = await self._setup_two_users(base_url)
 
-        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
 
         # Connect and disconnect
         async with websockets.connect(uri) as ws:
@@ -246,7 +246,8 @@ class TestWebSocket:
             assert data["type"] == "message"
 
         # After disconnect, a new connection should still work
-        async with websockets.connect(uri) as ws2:
+        uri2 = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
+        async with websockets.connect(uri2) as ws2:
             await ws2.send(json.dumps({"type": "message", "content": "After reconnect"}))
             response = await ws2.recv()
             data = json.loads(response)
@@ -310,7 +311,7 @@ class TestNotificationWebSocket:
         base_url = f"http://127.0.0.1:{port}"
         token, user_id = await self._register_and_login(base_url, "nws1a", "nws1a", "Str0ng!Pass")
 
-        uri = f"ws://127.0.0.1:{port}/ws/notifications?token={token}"
+        uri = f"ws://127.0.0.1:{port}/ws/notifications?ticket={ws_ticket(f'http://127.0.0.1:{port}', token)}"
         async with websockets.connect(uri) as ws:
             # Deve receber unread_count imediatamente após conectar
             response = await ws.recv()
@@ -343,7 +344,7 @@ class TestNotificationWebSocket:
             assert resp.status_code == 201, f"Create notification failed: {resp.text}"
             notif_id = resp.json()["id"]
 
-        uri = f"ws://127.0.0.1:{port}/ws/notifications?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/notifications?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             # Receber unread_count inicial (deve ser 1)
             response = await ws.recv()
@@ -393,7 +394,7 @@ class TestNotificationWebSocket:
                 })
                 assert resp.status_code == 201, f"Create notification failed: {resp.text}"
 
-        uri = f"ws://127.0.0.1:{port}/ws/notifications?token={token1}"
+        uri = f"ws://127.0.0.1:{port}/ws/notifications?ticket={ws_ticket(f'http://127.0.0.1:{port}', token1)}"
         async with websockets.connect(uri) as ws:
             # Receber unread_count inicial (2)
             response = await ws.recv()

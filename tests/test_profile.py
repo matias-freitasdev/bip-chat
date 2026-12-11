@@ -13,7 +13,7 @@ from app.database.database import get_session
 from app.main import app
 from app.core.security import validate_token_password_version
 
-from tests.conftest import unique_email, unique_username
+from tests.conftest import unique_email, unique_username, ws_ticket
 
 pytestmark = pytest.mark.asyncio
 
@@ -876,7 +876,7 @@ class TestTokenTypeSeparation:
             assert resp.status_code == 200, f"Login failed: {resp.text}"
             access_token = resp.json()["access_token"]
 
-        uri = f"ws://127.0.0.1:{ws_server_port}/ws/notifications?token={access_token}"
+        uri = f"ws://127.0.0.1:{ws_server_port}/ws/notifications?ticket={ws_ticket(f'http://127.0.0.1:{ws_server_port}', access_token)}"
         async with websockets.connect(uri) as ws:
             data = json.loads(await ws.recv())
             assert data["type"] == "unread_count"
@@ -933,7 +933,7 @@ class TestTokenTypeSeparation:
             assert resp.status_code == 200, f"Login failed: {resp.text}"
             access_token = resp.json()["access_token"]
 
-        uri = f"ws://127.0.0.1:{ws_server_port}/ws/conversations/99999?token={access_token}"
+        uri = f"ws://127.0.0.1:{ws_server_port}/ws/conversations/99999?ticket={ws_ticket(f'http://127.0.0.1:{ws_server_port}', access_token)}"
         try:
             async with websockets.connect(uri) as ws:
                 await ws.recv()

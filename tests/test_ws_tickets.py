@@ -275,3 +275,15 @@ async def test_subprotocol_ticket_cannot_be_reused(ws_server_port):
     with pytest.raises(Exception):
         async with websockets.connect(uri, subprotocols=[f"bip-ticket.{ticket}"]):
             pass
+
+
+async def test_access_jwt_in_query_is_rejected(ws_server_port):
+    """JWT válido na URL não autentica mais (fallback removido)."""
+    port = ws_server_port
+    base_url = f"http://127.0.0.1:{port}"
+    token1, _, _, _, conv_id = await _setup_conversation(base_url)
+
+    for path in (f"/ws/conversations/{conv_id}", "/ws/notifications"):
+        with pytest.raises(Exception):
+            async with websockets.connect(f"ws://127.0.0.1:{port}{path}?token={token1}"):
+                pass
