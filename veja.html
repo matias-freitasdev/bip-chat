@@ -1725,10 +1725,25 @@
         const token = store.state.session?.accessToken;
         if (!token || !conversationId) return;
 
+        // Evita duas conexões enquanto o ticket é obtido.
+        this._pendingConnections = this._pendingConnections || new Set();
+        if (this._pendingConnections.has(conversationId)) return;
+        this._pendingConnections.add(conversationId);
+
+        this.fetchWsTicket().then((ticket) => {
+          this._pendingConnections.delete(conversationId);
+          if (!ticket) return;
+          if (this.conversationSockets.has(conversationId)) return;
+          if (!store.state.session?.accessToken) return; // logout durante a espera
+          this._openConversationSocket(conversationId, ticket);
+        });
+      }
+
+      _openConversationSocket(conversationId, ticket) {
         const backendUrl = new URL(BIP_API_BASE_URL);
         const protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
         const socket = new WebSocket(
-          `${protocol}//${backendUrl.host}/ws/conversations/${conversationId}?token=${token}`
+          `${protocol}//${backendUrl.host}/ws/conversations/${conversationId}?ticket=${encodeURIComponent(ticket)}`
         );
 
         this.conversationSockets.set(conversationId, socket);
@@ -1945,20 +1960,44 @@
         store.setState({ wsStatus: 'disconnected' });
       }
 
+      async fetchWsTicket() {
+        const token = store.state.session?.accessToken;
+        if (!token) return null;
+        try {
+          const data = await api.request('/ws/tickets', { method: 'POST' });
+          return data && data.ticket ? data.ticket : null;
+        } catch (e) {
+          console.error('[WS ticket] falha ao obter ticket', e);
+          return null;
+        }
+      }
+
       /**
-       * Conecta ao WebSocket global de notificações: /ws/notifications?token={jwt}
+       * Conecta ao WebSocket global de notificações: /ws/notifications?ticket=...
        */
       connectNotifications() {
         const token = store.state.session?.accessToken;
         if (!token) return;
         this._intentionalClose = false;
         if (this.notificationSocket && this.notificationSocket.readyState < 2) return;
+        if (this._pendingNotificationTicket) return;
 
+        this._pendingNotificationTicket = true;
+        this.fetchWsTicket().then((ticket) => {
+          this._pendingNotificationTicket = false;
+          if (!ticket) return;
+          if (this._intentionalClose || !store.state.session?.accessToken) return;
+          if (this.notificationSocket && this.notificationSocket.readyState < 2) return;
+          this._openNotificationSocket(ticket);
+        });
+      }
+
+      _openNotificationSocket(ticket) {
         const backendUrl = new URL(BIP_API_BASE_URL);
         const protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
         try {
           this.notificationSocket = new WebSocket(
-            `${protocol}//${backendUrl.host}/ws/notifications?token=${token}`
+            `${protocol}//${backendUrl.host}/ws/notifications?ticket=${encodeURIComponent(ticket)}`
           );
         } catch (e) {
           this.notificationSocket = null;

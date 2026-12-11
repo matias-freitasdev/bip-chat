@@ -1,4 +1,5 @@
 import json
+import logging
 
 import socketio
 
@@ -9,6 +10,8 @@ from app.services.notification import NotificationService
 from app.repository.notification import NotificationRepository
 from app.websocket.presence import presence_manager, ConnectionInfo
 import uuid
+
+logger = logging.getLogger(__name__)
 
 sio = socketio.AsyncServer(
     async_mode="asgi",
@@ -165,8 +168,19 @@ async def message_send(sid, data):
                 reply_to_id=reply_to_id,
                 client_request_id=client_request_id,
             )
-        except Exception as e:
-            return {"success": False, "error": {"code": "INTERNAL_ERROR", "message": str(e)}}
+        except Exception:
+            # Detalhes ficam somente no log do servidor.
+            logger.exception(
+                "Erro ao persistir mensagem via Socket.IO (conversation_id=%s)",
+                conversation_id,
+            )
+            return {
+                "success": False,
+                "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": "Erro interno ao processar a mensagem.",
+                },
+            }
         broadcast_message = {
             "id": persisted.id,
             "conversation_id": persisted.conversation_id,

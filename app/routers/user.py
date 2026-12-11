@@ -6,7 +6,7 @@ from app.core.security import get_current_user, refresh_token
 from app.database.database import get_session
 from app.models.user import User as UserDB
 from app.repository.user import UserRepository
-from app.schemas.user import CreateUser, LoginUser, TokenResponse, UserRead, UserSearchRead
+from app.schemas.user import CreateUser, LoginUser, PublicUserRead, TokenResponse, UserRead, UserSearchRead
 from app.services.user import UserService
 from app.utils.rate_limit import check_login_rate_limit, check_register_rate_limit, check_refresh_rate_limit
 from app.websocket.presence import presence_manager
@@ -79,13 +79,13 @@ async def get_presence(user_id: int, current_user: UserDB = Depends(get_current_
     return {"user_id": user_id, "online": presence_manager.is_online(user_id)}
 
 
-@router.get("", response_model=list[UserRead])
+@router.get("", response_model=list[PublicUserRead])
 async def list_users(
     current_user: UserDB = Depends(get_current_user),
     service: UserService = Depends(get_user_service),
 ):
     users = await service.repository.get_all()
-    return [UserRead.model_validate(u) for u in users]
+    return [PublicUserRead.model_validate(u) for u in users]
 
 
 @router.get("/me-profile", response_model=UserRead)

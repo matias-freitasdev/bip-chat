@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     # este timeout).
     WS_PRESENCE_TIMEOUT_SECONDS: int = 60
     WS_PRESENCE_CLEANUP_INTERVAL_SECONDS: int = 15
+    WS_TICKET_TTL_SECONDS: int = 30
     RATE_LIMIT_LOGIN: int = 5
     RATE_LIMIT_REGISTER: int = 10
     RATE_LIMIT_REFRESH: int = 10
