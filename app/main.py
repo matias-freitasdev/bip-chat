@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, JSONResponse
 import asyncio
 
 from app.core.config import settings
+from app.core.log_redaction import install_log_redaction
 from app.core.exceptions import EmailAlreadyExistsError, InvalidCredentialsError, UsernameAlreadyExistsError
 from app.database.database import create_db
 from app.routers.user import router as user_router
@@ -31,6 +32,8 @@ from app.models.group import Group, GroupMember
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Reaplica após o Uvicorn configurar o logging.
+    install_log_redaction()
     await create_db()
 
     async def _broadcast_presence(message: dict) -> None:
