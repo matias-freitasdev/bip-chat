@@ -24,12 +24,22 @@ async def _authenticate_ws(
     session: AsyncSession,
     ticket: str | None,
     token: str | None,
+    subprotocols: list[str] | None = None,
 ) -> User | None:
     """Autenticar o handshake: ticket efêmero (preferido) ou JWT legado.
 
-    Quando um ticket é enviado, ele é a única via aceita (sem fallback para
-    token), evitando downgrade de autenticação.
+    O ticket pode vir pelo subprotocolo ``bip-ticket.<valor>`` (não aparece em
+    logs de URL) ou pela query ``?ticket=`` (compatibilidade). Quando um
+    ticket é enviado, ele é a única via aceita (sem fallback para token),
+    evitando downgrade de autenticação.
     """
+    if not ticket:
+        prefix = "bip-ticket."
+        for value in subprotocols or []:
+            if isinstance(value, str) and value.startswith(prefix):
+                ticket = value[len(prefix):]
+                break
+
     if ticket:
         entry = ws_ticket_store.consume(ticket)
         if entry is None:
@@ -67,7 +77,12 @@ async def websocket_endpoint(
 ):
     """WebSocket endpoint for real-time messaging."""
     # Step 1: Authenticate the connection BEFORE accepting
-    user = await _authenticate_ws(session, ticket, token)
+    user = await _authenticate_ws(
+        session,
+        ticket,
+        token,
+        subprotocols=websocket.scope.get("subprotocols") or [],
+    )
     if user is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
@@ -356,7 +371,12 @@ async def notifications_websocket(
 
     logger = logging.getLogger(__name__)
 
-    user = await _authenticate_ws(session, ticket, token)
+    user = await _authenticate_ws(
+        session,
+        ticket,
+        token,
+        subprotocols=websocket.scope.get("subprotocols") or [],
+    )
 
     if user is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)

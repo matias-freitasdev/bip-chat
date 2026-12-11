@@ -230,3 +230,48 @@ async def test_ticket_invalidated_by_password_change(ws_server_port):
     with pytest.raises(Exception):
         async with websockets.connect(uri):
             pass
+
+
+# ---------------------------------------------------------------------------
+# Transporte por subprotocolo (não aparece na URL/logs de acesso)
+# ---------------------------------------------------------------------------
+
+async def test_conversation_websocket_accepts_ticket_subprotocol(ws_server_port):
+    port = ws_server_port
+    base_url = f"http://127.0.0.1:{port}"
+    token1, _, _, _, conv_id = await _setup_conversation(base_url)
+    ticket = await _get_ticket(base_url, token1)
+
+    uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}"
+    async with websockets.connect(uri, subprotocols=[f"bip-ticket.{ticket}"]) as ws:
+        await ws.send(json.dumps({"type": "message", "content": "via subprotocolo"}))
+        data = json.loads(await ws.recv())
+        assert data["type"] == "message"
+        assert data["data"]["content"] == "via subprotocolo"
+
+
+async def test_notification_websocket_accepts_ticket_subprotocol(ws_server_port):
+    port = ws_server_port
+    base_url = f"http://127.0.0.1:{port}"
+    token, _, _ = await _register_and_login(base_url, "tk_sub")
+    ticket = await _get_ticket(base_url, token)
+
+    uri = f"ws://127.0.0.1:{port}/ws/notifications"
+    async with websockets.connect(uri, subprotocols=[f"bip-ticket.{ticket}"]) as ws:
+        first = json.loads(await ws.recv())
+        assert first["type"] == "unread_count"
+
+
+async def test_subprotocol_ticket_cannot_be_reused(ws_server_port):
+    port = ws_server_port
+    base_url = f"http://127.0.0.1:{port}"
+    token1, _, _, _, conv_id = await _setup_conversation(base_url)
+    ticket = await _get_ticket(base_url, token1)
+
+    uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}"
+    async with websockets.connect(uri, subprotocols=[f"bip-ticket.{ticket}"]):
+        pass
+
+    with pytest.raises(Exception):
+        async with websockets.connect(uri, subprotocols=[f"bip-ticket.{ticket}"]):
+            pass
