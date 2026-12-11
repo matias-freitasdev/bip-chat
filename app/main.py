@@ -115,13 +115,19 @@ async def invalid_credentials_handler(request: Request, exc: InvalidCredentialsE
     )
 
 
+_GENERIC_REGISTRATION_CONFLICT = (
+    "Não foi possível concluir o cadastro com os dados informados."
+)
+
+
 @app.exception_handler(EmailAlreadyExistsError)
 async def email_already_exists_handler(
     request: Request, exc: EmailAlreadyExistsError
 ):
+    # Mensagem genérica: não revela se o e-mail já existe.
     return JSONResponse(
         status_code=409,
-        content={"detail": str(exc) or "E-mail já cadastrado"},
+        content={"detail": _GENERIC_REGISTRATION_CONFLICT},
     )
 
 
@@ -129,9 +135,10 @@ async def email_already_exists_handler(
 async def username_already_exists_handler(
     request: Request, exc: UsernameAlreadyExistsError
 ):
+    # Mesma mensagem do conflito de e-mail: não permite enumerar contas.
     return JSONResponse(
         status_code=409,
-        content={"detail": str(exc) or "Usuário já existe"},
+        content={"detail": _GENERIC_REGISTRATION_CONFLICT},
     )
 
 @app.exception_handler(Exception)
