@@ -73,6 +73,8 @@ class UserSearchRead(BaseModel):
     display_name: Optional[str] = None
     avatar_url: Optional[str] = None
 
+    model_config = ConfigDict(from_attributes=True)
+
 
 class PublicUserRead(BaseModel):
     """Dados públicos de usuário: nunca e-mail ou is_admin."""
@@ -83,8 +85,6 @@ class PublicUserRead(BaseModel):
     bio: Optional[str] = None
     frame_id: Optional[str] = None
     profile_color: Optional[str] = None
-
-    model_config = ConfigDict(from_attributes=True)
 
     model_config = ConfigDict(from_attributes=True)
 
