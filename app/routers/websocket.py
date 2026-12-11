@@ -3,19 +3,58 @@ from fastapi import WebSocket, WebSocketDisconnect, Depends, status
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.core.security import validate_token_password_version
+from app.core.security import get_current_user, validate_token_password_version
 from app.database.database import get_session
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
+from app.models.user import User
 from app.repository.conversation import ConversationRepository
 from app.repository.friendship import FriendshipRepository
 from app.services.conversation import ConversationService
 from fastapi import APIRouter
 from app.websocket.connection_manager import manager, notification_manager
 from app.websocket.presence import presence_manager, ConnectionInfo
+from app.websocket.tickets import ws_ticket_store
 import uuid
 
 router = APIRouter(prefix="/ws", tags=["websocket"])
+
+
+async def _authenticate_ws(
+    session: AsyncSession,
+    ticket: str | None,
+    token: str | None,
+) -> User | None:
+    """Autenticar o handshake: ticket efêmero (preferido) ou JWT legado.
+
+    Quando um ticket é enviado, ele é a única via aceita (sem fallback para
+    token), evitando downgrade de autenticação.
+    """
+    if ticket:
+        entry = ws_ticket_store.consume(ticket)
+        if entry is None:
+            return None
+        user = await session.get(User, entry.user_id)
+        if user is None:
+            return None
+        if (user.password_version or 0) != entry.password_version:
+            return None
+        return user
+
+    # Compatibilidade temporária com clientes antigos que ainda usam ?token=.
+    return await validate_token_password_version(token, session)
+
+
+@router.post("/tickets")
+async def create_ws_ticket(
+    current_user: User = Depends(get_current_user),
+):
+    """Trocar o access token (header) por um ticket efêmero de WebSocket."""
+    ticket = ws_ticket_store.issue(
+        user_id=current_user.id,
+        password_version=current_user.password_version or 0,
+    )
+    return {"ticket": ticket, "expires_in": ws_ticket_store.ttl_seconds}
 
 
 @router.websocket("/conversations/{conversation_id}")
@@ -23,11 +62,12 @@ async def websocket_endpoint(
     websocket: WebSocket,
     conversation_id: int,
     token: str | None = None,
+    ticket: str | None = None,
     session: "AsyncSession" = Depends(get_session),
 ):
     """WebSocket endpoint for real-time messaging."""
-    # Step 1: Authenticate the connection via JWT token BEFORE accepting
-    user = await validate_token_password_version(token, session)
+    # Step 1: Authenticate the connection BEFORE accepting
+    user = await _authenticate_ws(session, ticket, token)
     if user is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
@@ -71,7 +111,7 @@ async def websocket_endpoint(
     is_participant = participant_result.first() is not None
     if not is_participant:
         try:
-            await websocket.close(code=status.WS_1003_BAD_DATA)
+            await websocket.close(code=status.WS_1003_UNSUPPORTED_DATA)
         except WebSocketDisconnect:
             pass
         return
@@ -307,6 +347,7 @@ async def websocket_endpoint(
 async def notifications_websocket(
     websocket: WebSocket,
     token: str | None = None,
+    ticket: str | None = None,
     session: AsyncSession = Depends(get_session),
 ):
     """WebSocket endpoint for real-time notifications."""
@@ -315,7 +356,7 @@ async def notifications_websocket(
 
     logger = logging.getLogger(__name__)
 
-    user = await validate_token_password_version(token, session)
+    user = await _authenticate_ws(session, ticket, token)
 
     if user is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
