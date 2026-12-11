@@ -1743,7 +1743,8 @@
         const backendUrl = new URL(BIP_API_BASE_URL);
         const protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
         const socket = new WebSocket(
-          `${protocol}//${backendUrl.host}/ws/conversations/${conversationId}?ticket=${encodeURIComponent(ticket)}`
+          `${protocol}//${backendUrl.host}/ws/conversations/${conversationId}`,
+          [`bip-ticket.${ticket}`]
         );
 
         this.conversationSockets.set(conversationId, socket);
@@ -1997,7 +1998,8 @@
         const protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
         try {
           this.notificationSocket = new WebSocket(
-            `${protocol}//${backendUrl.host}/ws/notifications?ticket=${encodeURIComponent(ticket)}`
+            `${protocol}//${backendUrl.host}/ws/notifications`,
+            [`bip-ticket.${ticket}`]
           );
         } catch (e) {
           this.notificationSocket = null;
