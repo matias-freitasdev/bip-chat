@@ -1470,6 +1470,54 @@
     // ==== BIP_SAFE_HTML_END ====
 
     // ============================================================================
+    // 3.8 RESOLUÇÃO DO USUÁRIO NO OVERLAY DE PERFIL
+    // O próprio perfil usa session.user (fonte com banner) e ids podem chegar
+    // como número ou string.
+    // ==== BIP_PROFILE_USER_START ====
+    const BipProfileUser = (() => {
+      const normalizeId = (value) =>
+        value === null || value === undefined ? null : String(value);
+
+      const isOwnProfile = (profileView, currentUserId) => {
+        const view = normalizeId(profileView);
+        return view !== null && view === normalizeId(currentUserId);
+      };
+
+      const isVideoUrl = (url) => /\.(mp4|webm)(?:[?#]|$)/i.test(String(url || ''));
+
+      const resolve = ({
+        isOwn = false,
+        sessionUser = null,
+        profileData = null,
+        lookupUser = null,
+        fallback = null,
+      }) => {
+        const base = profileData || lookupUser || fallback;
+        if (!isOwn || !sessionUser) return base;
+        // session.user é a fonte de verdade do próprio perfil (banner/avatar);
+        // campos extras do overlay são preservados.
+        return { ...(lookupUser || {}), ...(profileData || {}), ...sessionUser };
+      };
+
+      const banner = (user) => {
+        const url = user && user.bannerUrl ? String(user.bannerUrl) : null;
+        if (!url) return { url: null, isVideo: false };
+        const isVideo =
+          user.bannerIsVideo === null || user.bannerIsVideo === undefined
+            ? isVideoUrl(url)
+            : Boolean(user.bannerIsVideo);
+        return { url, isVideo };
+      };
+
+      return { normalizeId, isOwnProfile, isVideoUrl, resolve, banner };
+    })();
+
+    if (typeof window !== 'undefined') {
+      window.BipProfileUser = BipProfileUser;
+    }
+    // ==== BIP_PROFILE_USER_END ====
+
+    // ============================================================================
     // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
     // Transmite APENAS dados públicos (avatar_url, etc.) - NUNCA tokens, refresh tokens ou dados de sessão
     // Cada aba mantém seu próprio sessionStorage isolado; apenas recebe avisos de atualização pública
@@ -8537,7 +8585,7 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
         if (!state.profileView) return '';
 
         const currentUserId = state.session?.user?.id;
-        const isOwn = state.profileView === currentUserId;
+        const isOwn = BipProfileUser.isOwnProfile(state.profileView, currentUserId);
 
         const profileData = state.profileViewData;
         const lookupUser = state.searchResults.find(u => u.id === state.profileView) ||
@@ -8545,15 +8593,21 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
           state.usersLookup[state.profileView] ||
           null;
 
-        const user = profileData || lookupUser || {
-          id: state.profileView,
-          username: 'desconhecido',
-          displayName: 'Usuário Desconhecido',
-          status: 'offline',
-          bio: '',
-          avatarColor: '#6E6960',
-          profileColor: null
-        };
+        const user = BipProfileUser.resolve({
+          isOwn,
+          sessionUser: state.session?.user || null,
+          profileData,
+          lookupUser,
+          fallback: {
+            id: state.profileView,
+            username: 'desconhecido',
+            displayName: 'Usuário Desconhecido',
+            status: 'offline',
+            bio: '',
+            avatarColor: '#6E6960',
+            profileColor: null
+          }
+        });
 
         const displayName = user.displayName || user.display_name || user.username || 'Usuário Desconhecido';
         const username = user.username || 'desconhecido';
@@ -8563,7 +8617,8 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
         const friendshipStatus = profileData?.friendshipStatus || (lookupUser?.friendshipStatus || 'none');
         const friendshipId = profileData?.friendshipId || lookupUser?.friendshipId || null;
 
-        const hasBanner = user.bannerUrl;
+        const banner = BipProfileUser.banner(user);
+        const hasBanner = banner.url;
         const hasAvatar = user.avatarUrl;
 
         return `
@@ -8585,10 +8640,10 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
                 <!-- 1. BANNER (largura total, topo) -->
                 ${hasBanner ? `
                   <div class="relative h-40 w-full rounded-2xl overflow-hidden bg-bip-muted border border-bip-border/50">
-                    ${user.bannerIsVideo ? `
-                      <video src="${escapeAttr(api.baseUrl + (user.bannerUrl || ''))}" alt="Banner" class="w-full h-full object-cover" autoplay muted loop playsinline></video>
+                    ${banner.isVideo ? `
+                      <video src="${escapeAttr(api.baseUrl + banner.url)}" alt="Banner" class="w-full h-full object-cover" autoplay muted loop playsinline></video>
                     ` : `
-                      <img src="${escapeAttr(api.baseUrl + (user.bannerUrl || ''))}" alt="Banner" class="w-full h-full object-cover" />
+                      <img src="${escapeAttr(api.baseUrl + banner.url)}" alt="Banner" class="w-full h-full object-cover" />
                     `}
                     ${isOwn ? `
                       <div class="absolute top-2 right-2 flex flex-col gap-1.5">
