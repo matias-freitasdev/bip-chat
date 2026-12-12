@@ -1745,7 +1745,7 @@
         const protocol = backendUrl.protocol === 'https:' ? 'wss:' : 'ws:';
         const socket = new WebSocket(
           `${protocol}//${backendUrl.host}/ws/conversations/${conversationId}`,
-          [`bip-ticket.${ticket}`]
+          [`bip-v1`, `bip-ticket.${ticket}`]
         );
 
         this.conversationSockets.set(conversationId, socket);
@@ -2001,7 +2001,7 @@
         try {
           this.notificationSocket = new WebSocket(
             `${protocol}//${backendUrl.host}/ws/notifications`,
-            [`bip-ticket.${ticket}`]
+            [`bip-v1`, `bip-ticket.${ticket}`]
           );
         } catch (e) {
           this.notificationSocket = null;

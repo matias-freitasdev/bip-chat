@@ -287,3 +287,24 @@ async def test_access_jwt_in_query_is_rejected(ws_server_port):
         with pytest.raises(Exception):
             async with websockets.connect(f"ws://127.0.0.1:{port}{path}?token={token1}"):
                 pass
+
+
+async def test_server_selects_a_subprotocol(ws_server_port):
+    """O navegador exige que o servidor selecione um subprotocolo oferecido."""
+    port = ws_server_port
+    base_url = f"http://127.0.0.1:{port}"
+    token1, _, _, _, conv_id = await _setup_conversation(base_url)
+    ticket = await _get_ticket(base_url, token1)
+
+    uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}"
+    async with websockets.connect(
+        uri, subprotocols=["bip-v1", f"bip-ticket.{ticket}"]
+    ) as ws:
+        assert ws.subprotocol == "bip-v1"
+
+    # Cliente antigo (apenas o ticket): o servidor ecoa o protocolo oferecido.
+    ticket2 = await _get_ticket(base_url, token1)
+    async with websockets.connect(
+        uri, subprotocols=[f"bip-ticket.{ticket2}"]
+    ) as ws:
+        assert ws.subprotocol == f"bip-ticket.{ticket2}"
