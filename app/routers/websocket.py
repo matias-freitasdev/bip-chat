@@ -56,12 +56,11 @@ def _select_subprotocol(subprotocols: list[str] | None) -> str | None:
     """Escolher um subprotocolo para a resposta 101.
 
     O navegador rejeita o handshake (1006) se o cliente ofereceu
-    subprotocolos e o servidor não selecionar nenhum. Só aceitamos os
-    protocolos conhecidos do Bip.
+    subprotocolos e o servidor não selecionar nenhum. Somente ``bip-v1`` é
+    negociado: o ticket nunca é refletido na resposta.
     """
-    for value in subprotocols or []:
-        if value == "bip-v1" or value.startswith("bip-ticket."):
-            return value
+    if "bip-v1" in (subprotocols or []):
+        return "bip-v1"
     return None
 
 

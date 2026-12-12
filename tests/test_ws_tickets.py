@@ -290,21 +290,32 @@ async def test_access_jwt_in_query_is_rejected(ws_server_port):
 
 
 async def test_server_selects_a_subprotocol(ws_server_port):
-    """O navegador exige que o servidor selecione um subprotocolo oferecido."""
+    """O navegador exige um subprotocolo selecionado; o ticket nunca é refletido."""
     port = ws_server_port
     base_url = f"http://127.0.0.1:{port}"
     token1, _, _, _, conv_id = await _setup_conversation(base_url)
-    ticket = await _get_ticket(base_url, token1)
-
     uri = f"ws://127.0.0.1:{port}/ws/conversations/{conv_id}"
+
+    # Cliente atual: oferece bip-v1 e o ticket -> negocia somente bip-v1.
+    ticket = await _get_ticket(base_url, token1)
     async with websockets.connect(
         uri, subprotocols=["bip-v1", f"bip-ticket.{ticket}"]
     ) as ws:
         assert ws.subprotocol == "bip-v1"
 
-    # Cliente antigo (apenas o ticket): o servidor ecoa o protocolo oferecido.
+    # Cliente antigo: oferece apenas o ticket -> nada é refletido, mas a
+    # autenticação continua funcionando.
     ticket2 = await _get_ticket(base_url, token1)
     async with websockets.connect(
         uri, subprotocols=[f"bip-ticket.{ticket2}"]
     ) as ws:
-        assert ws.subprotocol == f"bip-ticket.{ticket2}"
+        assert ws.subprotocol is None
+        await ws.send(json.dumps({"type": "heartbeat", "data": {"timestamp": 1}}))
+        assert json.loads(await ws.recv())["data"]["timestamp"] == 1
+
+    # Protocolo desconhecido + ticket válido: nenhum protocolo é selecionado.
+    ticket3 = await _get_ticket(base_url, token1)
+    async with websockets.connect(
+        uri, subprotocols=["protocolo-desconhecido", f"bip-ticket.{ticket3}"]
+    ) as ws:
+        assert ws.subprotocol is None
