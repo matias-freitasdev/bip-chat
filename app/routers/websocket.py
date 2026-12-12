@@ -52,6 +52,18 @@ async def _authenticate_ws(
     return user
 
 
+def _select_subprotocol(subprotocols: list[str] | None) -> str | None:
+    """Escolher um subprotocolo para a resposta 101.
+
+    O navegador rejeita o handshake (1006) se o cliente ofereceu
+    subprotocolos e o servidor não selecionar nenhum. Somente ``bip-v1`` é
+    negociado: o ticket nunca é refletido na resposta.
+    """
+    if "bip-v1" in (subprotocols or []):
+        return "bip-v1"
+    return None
+
+
 @router.post("/tickets")
 async def create_ws_ticket(
     current_user: User = Depends(get_current_user),
@@ -83,7 +95,9 @@ async def websocket_endpoint(
         return
 
     # Accept the connection now that authentication succeeded
-    await websocket.accept()
+    await websocket.accept(
+        subprotocol=_select_subprotocol(websocket.scope.get("subprotocols"))
+    )
 
     # Step 2: Verify that the conversation exists
     conv_statement = select(Conversation).where(Conversation.id == conversation_id)
@@ -375,7 +389,9 @@ async def notifications_websocket(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await websocket.accept()
+    await websocket.accept(
+        subprotocol=_select_subprotocol(websocket.scope.get("subprotocols"))
+    )
 
     notif_conn_id = str(uuid.uuid4())
     manager_connected = False

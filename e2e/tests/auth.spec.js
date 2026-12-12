@@ -1,0 +1,102 @@
+// E2E-01, E2E-06 e E2E-07: login, ticket, autenticação inválida e credenciais.
+
+const { test, expect } = require('@playwright/test');
+const {
+  API,
+  createUser,
+  loginViaUi,
+  watch,
+  waitTicket,
+} = require('../support/app');
+
+test('E2E-01 login e emissão de ticket', async ({ page, request }) => {
+  const user = await createUser(request, 'login');
+  const observed = watch(page);
+  const ticketPromise = waitTicket(page);
+
+  await loginViaUi(page, user);
+
+  const response = await ticketPromise;
+  expect(response.status()).toBe(200);
+  const payload = await response.json();
+  expect(typeof payload.ticket).toBe('string');
+  expect(payload.ticket.length).toBeGreaterThan(20);
+  expect(payload.expires_in).toBe(30);
+
+  await expect.poll(() => observed.wsUrls.length).toBeGreaterThan(0);
+  for (const url of observed.wsUrls) {
+    expect(url).not.toContain('token=');
+    expect(url).not.toContain('ticket=');
+    expect(url).not.toContain(payload.ticket);
+  }
+});
+
+test('E2E-06 autenticação inválida é rejeitada', async ({ page, request }) => {
+  const user = await createUser(request, 'invalid');
+  await loginViaUi(page, user);
+
+  const connect = (url, protocols) =>
+    page.evaluate(
+      ({ url, protocols }) =>
+        new Promise((resolve) => {
+          const socket = protocols
+            ? new WebSocket(url, protocols)
+            : new WebSocket(url);
+          let opened = false;
+          const timer = setTimeout(() => resolve(opened ? 'open' : 'timeout'), 8000);
+          socket.onopen = () => {
+            opened = true;
+          };
+          socket.onclose = (event) => {
+            clearTimeout(timer);
+            resolve(`closed:${event.code}:opened=${opened}`);
+          };
+        }),
+      { url, protocols }
+    );
+
+  const base = 'ws://127.0.0.1:8100';
+
+  // Ticket inexistente.
+  expect(await connect(`${base}/ws/notifications`, ['bip-ticket.invalido'])).not.toBe('open');
+  // JWT válido na query string não é mais aceito.
+  expect(await connect(`${base}/ws/notifications?token=${user.token}`)).not.toBe('open');
+
+  // Ticket consumido não pode ser reutilizado.
+  const response = await request.post(`${API}/ws/tickets`, {
+    headers: { Authorization: `Bearer ${user.token}` },
+  });
+  const { ticket } = await response.json();
+  expect(await connect(`${base}/ws/notifications`, ['bip-v1', `bip-ticket.${ticket}`])).toBe('open');
+  expect(await connect(`${base}/ws/notifications`, ['bip-v1', `bip-ticket.${ticket}`])).not.toBe('open');
+
+  // Compatibilidade: apenas ?ticket= continua funcionando.
+  const queryTicket = await request.post(`${API}/ws/tickets`, {
+    headers: { Authorization: `Bearer ${user.token}` },
+  });
+  const { ticket: secondTicket } = await queryTicket.json();
+  expect(await connect(`${base}/ws/notifications?ticket=${secondTicket}`)).toBe('open');
+  expect(await connect(`${base}/ws/notifications?ticket=${secondTicket}`)).not.toBe('open');
+});
+
+test('E2E-07 credenciais não aparecem nas URLs nem no console', async ({ page, request }) => {
+  const user = await createUser(request, 'creds');
+  const observed = watch(page);
+  const ticketPromise = waitTicket(page);
+
+  await loginViaUi(page, user);
+  const payload = await (await ticketPromise).json();
+  await page.waitForTimeout(1500);
+
+  expect(observed.wsUrls.length).toBeGreaterThan(0);
+  for (const url of observed.wsUrls) {
+    expect(url).not.toContain('token=');
+    expect(url).not.toContain('ticket=');
+    expect(url).not.toContain(payload.ticket);
+    expect(url).not.toContain(user.token);
+  }
+  for (const text of observed.consoleErrors) {
+    expect(text).not.toContain(payload.ticket);
+    expect(text).not.toContain(user.token);
+  }
+});
