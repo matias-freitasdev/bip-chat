@@ -1518,6 +1518,69 @@
     // ==== BIP_PROFILE_USER_END ====
 
     // ============================================================================
+    // 3.9 POSIÇÃO DO SCROLL NAS CONVERSAS
+    // Preserva a leitura através dos re-renders globais e acompanha novas
+    // mensagens apenas quando o usuário está próximo do final.
+    // ==== BIP_CONVERSATION_SCROLL_START ====
+    const BipConversationScroll = (() => {
+      const NEAR_BOTTOM_PX = 80;
+
+      const normalizeId = (value) =>
+        value === null || value === undefined ? null : String(value);
+
+      const planRestore = ({ previous, nextConversationId, threshold = NEAR_BOTTOM_PX }) => {
+        if (!nextConversationId) return { action: 'none' };
+        if (!previous) return { action: 'bottom' };
+        if (normalizeId(previous.conversationId) !== normalizeId(nextConversationId)) {
+          return { action: 'bottom' };
+        }
+        const maxTop = Math.max(0, (previous.scrollHeight || 0) - (previous.clientHeight || 0));
+        const top = Math.max(0, Math.min(previous.scrollTop || 0, maxTop));
+        if (maxTop - top <= threshold) return { action: 'bottom' };
+        return { action: 'restore', top };
+      };
+
+      const getArea = () =>
+        typeof document === 'undefined'
+          ? null
+          : document.getElementById('messages-scroll-area');
+
+      const capture = () => {
+        const element = getArea();
+        if (!element) return null;
+        return {
+          conversationId: element.dataset ? element.dataset.conversationId || null : null,
+          scrollTop: element.scrollTop,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+        };
+      };
+
+      const apply = (plan) => {
+        const element = getArea();
+        if (!element || !plan) return;
+        if (plan.action === 'bottom') element.scrollTop = element.scrollHeight;
+        else if (plan.action === 'restore') element.scrollTop = plan.top;
+      };
+
+      const restore = (previous) => {
+        const element = getArea();
+        const nextConversationId =
+          element && element.dataset ? element.dataset.conversationId || null : null;
+        const plan = planRestore({ previous, nextConversationId });
+        apply(plan);
+        return plan;
+      };
+
+      return { NEAR_BOTTOM_PX, planRestore, capture, restore, apply };
+    })();
+
+    if (typeof window !== 'undefined') {
+      window.BipConversationScroll = BipConversationScroll;
+    }
+    // ==== BIP_CONVERSATION_SCROLL_END ====
+
+    // ============================================================================
     // BroadcastChannel para sincronização de DADOS PÚBLICOS entre abas
     // Transmite APENAS dados públicos (avatar_url, etc.) - NUNCA tokens, refresh tokens ou dados de sessão
     // Cada aba mantém seu próprio sessionStorage isolado; apenas recebe avisos de atualização pública
@@ -3988,7 +4051,7 @@
         });
         wsClient.connectConversation(convId);
         await this.loadMessages(convId);
-        setTimeout(() => this.scrollMessagesToBottom(), 30);
+        this.scrollMessagesToBottom();
       },
 
       _findMessageById(messageId) {
@@ -4627,7 +4690,7 @@
           store.setState({ groups });
           wsClient.drainOrphans(conversationId);
           if (requestGate.isCurrent(gateKey, requestToken)) {
-            setTimeout(() => this.scrollMessagesToBottom(), 30);
+            this.scrollMessagesToBottom();
           }
         } catch (e) {
           console.error('[loadChannelMessages]', e);
@@ -4656,7 +4719,7 @@
             }
           }
         }
-        setTimeout(() => this.scrollMessagesToBottom(), 30);
+        this.scrollMessagesToBottom();
       },
 
       async sendChannelMessage(event) {
@@ -7633,7 +7696,7 @@
               </header>
 
               <!-- Lista de Mensagens -->
-              <div id="messages-scroll-area" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              <div id="messages-scroll-area" data-conversation-id="${conv.id}" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
                 ${conv.messages.length === 0 ? `
                   <div class="h-full flex flex-col items-center justify-center text-center py-12">
                     ${Components.avatarWithFrame(conv.participant, 'lg')}
@@ -8012,7 +8075,7 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
               </header>
 
               <!-- Mensagens do Canal -->
-              <div id="messages-scroll-area" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              <div id="messages-scroll-area" data-conversation-id="${channel?.conversationId ?? 'none'}" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
                 ${!channel || channel.messages.length === 0 ? `
                   <div class="py-12 text-center max-w-md mx-auto">
                     <div class="w-12 h-12 rounded-2xl bg-bip-sandMuted text-bip-sand flex items-center justify-center mx-auto font-bold text-xl">#</div>
@@ -8920,6 +8983,7 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
       }
 
       const composerState = BipComposerState.capture();
+      const scrollState = BipConversationScroll.capture();
 
       app.innerHTML = `
         <div class="h-screen w-screen flex overflow-hidden bg-bip-bg relative">
@@ -8959,6 +9023,8 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
           blockFocus: ModalManager.isOpen === true,
         })
       );
+
+      BipConversationScroll.restore(scrollState);
     }
 
     // Fechar modal ao clicar fora
@@ -9167,6 +9233,10 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
         const el=document.getElementById('messages-scroll-area');
         const btn=document.getElementById('scroll-bottom-btn');
         if(!el||!btn) return;
+        // Setup idempotente por elemento: evita listeners/observers duplicados
+        // a cada segundo (o elemento é recriado pelos renders globais).
+        if(el.dataset.scrollWatch==='1') return;
+        el.dataset.scrollWatch='1';
         function check(){
           const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
           btn.style.display = nearBottom ? 'none' : 'block';
