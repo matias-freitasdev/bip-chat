@@ -3,6 +3,7 @@ os.environ.setdefault("RATE_LIMIT_LOGIN", "1000")
 os.environ.setdefault("RATE_LIMIT_REGISTER", "1000")
 os.environ.setdefault("RATE_LIMIT_REFRESH", "1000")
 os.environ.setdefault("RATE_LIMIT_INVITE", "1000")
+os.environ.setdefault("RATE_LIMIT_OAUTH", "1000")
 import sys
 import uuid
 import asyncio
@@ -34,6 +35,7 @@ from app.models.group import Group, GroupMember
 from app.models.group_invitation import GroupInvitation
 from app.models.message import Message
 from app.models.notification import Notification
+from app.models.oauth_identity import OAuthIdentity
 from app.models.user import User
 
 

@@ -57,6 +57,8 @@ test('E2E-05 logout encerra conexões e não reconecta', async ({ page, request 
   const closedBefore = observed.closed.length;
 
   await page.click('button[title="Sair da conta"]');
+  await expect(page.locator('#auth-email-choice-btn')).toBeVisible();
+  await page.click('#auth-email-choice-btn');
   await expect(page.locator('#auth-email')).toBeVisible();
 
   // As conexões abertas são encerradas.
@@ -71,5 +73,7 @@ test('E2E-05 logout encerra conexões e não reconecta', async ({ page, request 
 
   // Sessão não continua acessível pelo frontend.
   await page.reload();
+  await expect(page.locator('#auth-email-choice-btn')).toBeVisible();
+  await page.click('#auth-email-choice-btn');
   await expect(page.locator('#auth-email')).toBeVisible();
 });

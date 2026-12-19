@@ -11,7 +11,9 @@ import re
 REDACTED = "[REDACTED]"
 
 _SECRET_QUERY = re.compile(
-    r"((?:ticket|token|access_token|refresh_token)=)[^&\s\"']+",
+    r"((?<![A-Za-z0-9_])(?:ticket|token|access_token|refresh_token|oauth_code|"
+    r"code|state|id_token|client_secret|code_verifier|code_challenge)=)"
+    r"[^&\s\"']+",
     re.IGNORECASE,
 )
 _BEARER = re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+", re.IGNORECASE)
