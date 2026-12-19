@@ -35,6 +35,7 @@ from app.models.group_invitation import GroupInvitation  # noqa: F401
 from app.models.channel import Channel  # noqa: F401
 from app.models.channel import ChannelCategory  # noqa: F401
 from app.models.notification import Notification  # noqa: F401
+from app.models.oauth_identity import OAuthIdentity  # noqa: F401
 
 target_metadata = SQLModel.metadata
 

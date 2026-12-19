@@ -3,6 +3,30 @@
 
 <head>
   <meta charset="UTF-8" />
+  <script>
+    // ==== BIP_OAUTH_EARLY_CALLBACK_START ====
+    (function () {
+      const params = new URLSearchParams(window.location.search || '');
+      const rawCode = (params.get('oauth_code') || '').trim();
+      const rawError = (params.get('oauth_error') || '').trim();
+      const code = rawCode && rawCode.length <= 512 ? rawCode : '';
+      if (params.has('oauth_code') || params.has('oauth_error')) {
+        params.delete('oauth_code');
+        params.delete('oauth_error');
+        const query = params.toString();
+        const pathname = window.location.pathname || '/';
+        const hash = window.location.hash || '';
+        const cleanUrl = `${pathname}${query ? `?${query}` : ''}${hash}`;
+        if (window.history && typeof window.history.replaceState === 'function') {
+          try {
+            window.history.replaceState(null, '', cleanUrl);
+          } catch (e) { }
+        }
+      }
+      window.__bipOAuthCallback = Object.freeze({ code, error: rawError });
+    })();
+    // ==== BIP_OAUTH_EARLY_CALLBACK_END ====
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Bip Chat — Conversas sem ruído</title>
   <link rel="icon"
@@ -261,6 +285,8 @@
           shield: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>`,
           edit: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>`,
           arrowLeft: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>`,
+          mail: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>`,
+          google: `<svg class="${cls}" viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 01-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.81.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 009 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 013.69 9c0-.6.1-1.18.28-1.72V4.95H.96A9 9 0 000 9c0 1.45.35 2.82.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.51.45 3.44 1.35l2.58-2.58C13.47.9 11.43 0 9 0A9 9 0 00.96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>`,
           play: `<svg class="${cls}" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>`,
           reply: `<svg class="${cls}" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>`
         };
@@ -332,6 +358,9 @@
           session: savedSession ? JSON.parse(savedSession) : null,
           isLoading: false,
           authMode: 'login',
+          authStep: 'choice',
+          authError: null,
+          oauthProcessing: false,
           activeNav: 'dms',
           friendsTab: 'all',
           selectedConversationId: null,
@@ -1744,29 +1773,50 @@
     //   - ?api=https://seu-backend.onrender.com
     //   - localStorage.setItem('bip_api_url', 'https://seu-backend.onrender.com')
     //   - <meta name="bip-api-url" content="https://seu-backend.onrender.com">
+    // ==== BIP_API_BASE_URL_START ====
+    function normalizeApiBaseUrl(value) {
+      const raw = String(value || '').trim();
+      if (!raw || /[\s\u0000-\u001F\u007F]/.test(raw)) return '';
+      let parsed;
+      try {
+        parsed = new URL(raw);
+      } catch (e) {
+        return '';
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+      if (!parsed.hostname || parsed.username || parsed.password) return '';
+      if (parsed.search || parsed.hash) return '';
+      return parsed.href.replace(/\/+$/, '');
+    }
+
     const BIP_API_BASE_URL = (() => {
-      const normalize = (value) => (value || '').trim().replace(/\/+$/, '');
       const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
       try {
-        const fromQuery = new URLSearchParams(window.location.search).get('api');
+        const fromQuery = normalizeApiBaseUrl(
+          new URLSearchParams(window.location.search).get('api')
+        );
         if (fromQuery) {
-          const normalized = normalize(fromQuery);
-          localStorage.setItem('bip_api_url', normalized);
-          return normalized;
+          try {
+            window.localStorage.setItem('bip_api_url', fromQuery);
+          } catch (e) { }
+          return fromQuery;
         }
       } catch (e) { }
       // Em localhost, o padrão é sempre o backend local. Para apontar para
       // outro backend use ?api=https://...
       if (isLocal) return 'http://127.0.0.1:8000';
       try {
-        const stored = normalize(localStorage.getItem('bip_api_url'));
+        const stored = normalizeApiBaseUrl(window.localStorage.getItem('bip_api_url'));
         if (stored) return stored;
       } catch (e) { }
-      const fromMeta = normalize(document.querySelector('meta[name="bip-api-url"]')?.content);
+      const fromMeta = normalizeApiBaseUrl(
+        document.querySelector('meta[name="bip-api-url"]')?.content
+      );
       if (fromMeta) return fromMeta;
       return 'https://bip-chat.onrender.com';
     })();
     window.BIP_API_BASE_URL = BIP_API_BASE_URL;
+    // ==== BIP_API_BASE_URL_END ====
 
     class ApiClient {
       constructor(baseUrl = BIP_API_BASE_URL) {
@@ -2879,12 +2929,106 @@
       return fallback;
     }
 
+    // ==== BIP_OAUTH_FLOW_START ====
+    const BipOAuthFlow = (() => {
+      const ERROR_MESSAGES = {
+        cancelled: 'Login com Google cancelado.',
+        account_exists: 'Já existe uma conta com este e-mail. Entre com e-mail e senha.',
+        account_conflict: 'Não foi possível vincular esta conta Google.',
+        invalid_request: 'A solicitação de login expirou ou é inválida. Tente novamente.',
+        google_unavailable: 'O Google está indisponível no momento. Tente novamente.',
+        oauth_failed: 'Não foi possível entrar com Google. Tente novamente.',
+        exchange_failed: 'Não foi possível concluir o login com Google. Tente novamente.'
+      };
+      const GENERIC_ERROR = 'Não foi possível entrar com Google. Tente novamente.';
+
+      function sanitizeCallback(codeValue, errorValue) {
+        const rawCode = String(codeValue || '').trim();
+        const error = String(errorValue || '').trim();
+        const code = rawCode && rawCode.length <= 512 ? rawCode : '';
+        return { code, error };
+      }
+
+      function parseCallback(search) {
+        const params = new URLSearchParams(search || '');
+        return sanitizeCallback(
+          params.get('oauth_code'),
+          params.get('oauth_error')
+        );
+      }
+
+      function consumeCallbackUrl(locationLike, historyLike, preloaded) {
+        const result = preloaded && typeof preloaded === 'object'
+          ? sanitizeCallback(preloaded.code, preloaded.error)
+          : parseCallback(locationLike && locationLike.search);
+        const params = new URLSearchParams((locationLike && locationLike.search) || '');
+        if (params.has('oauth_code') || params.has('oauth_error')) {
+          params.delete('oauth_code');
+          params.delete('oauth_error');
+          const query = params.toString();
+          const pathname = (locationLike && locationLike.pathname) || '/';
+          const hash = (locationLike && locationLike.hash) || '';
+          const cleanUrl = `${pathname}${query ? `?${query}` : ''}${hash}`;
+          if (historyLike && typeof historyLike.replaceState === 'function') {
+            historyLike.replaceState(null, '', cleanUrl);
+          }
+        }
+        return result;
+      }
+
+      function errorMessage(code) {
+        return Object.hasOwn(ERROR_MESSAGES, code) ? ERROR_MESSAGES[code] : GENERIC_ERROR;
+      }
+
+      function startUrl(apiBase) {
+        const raw = String(apiBase || '').trim();
+        if (!raw || /[\s\u0000-\u001F\u007F]/.test(raw)) return '';
+        let parsed;
+        try {
+          parsed = new URL(raw);
+        } catch (e) {
+          return '';
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+        if (!parsed.hostname || parsed.username || parsed.password) return '';
+        if (parsed.search || parsed.hash) return '';
+        return `${parsed.href.replace(/\/+$/, '')}/auth/google/start`;
+      }
+
+      return { parseCallback, consumeCallbackUrl, errorMessage, startUrl, ERROR_MESSAGES };
+    })();
+    window.BipOAuthFlow = BipOAuthFlow;
+    // ==== BIP_OAUTH_FLOW_END ====
+
     // ============================================================================
     // 6. AUTH SERVICE
     // ============================================================================
     class AuthService {
       static dashboardPromise = null;
       static refreshPromise = null;
+
+      static async completeSession(data) {
+        store.setState({
+          session: {
+            accessToken: data.access_token,
+            refreshToken: data.refresh_token,
+            user: null
+          },
+          isLoading: true,
+          authError: null
+        });
+
+        await AuthService.loadProfile();
+        await AuthService.loadDashboardData();
+
+        store.setState({ isLoading: false, oauthProcessing: false });
+        wsClient.connectNotifications();
+        if (typeof window.connectSocketIO === 'function') {
+          window.connectSocketIO(store.state.session.accessToken);
+        }
+        ToastManager.show(`Bem-vindo de volta, ${store.state.session.user.displayName}!`, 'success');
+        return store.state.session;
+      }
 
       static async login(email, password) {
         if (!email || !password) throw new Error('Preencha e-mail e senha.');
@@ -2912,29 +3056,36 @@
           }
 
           const data = await response.json();
-
-          store.setState({
-            session: {
-              accessToken: data.access_token,
-              refreshToken: data.refresh_token,
-              user: null
-            },
-            isLoading: true
-          });
-
-          await AuthService.loadProfile();
-          await AuthService.loadDashboardData();
-
-          store.setState({ isLoading: false });
-          wsClient.connectNotifications();
-          if (typeof window.connectSocketIO === 'function') {
-            window.connectSocketIO(store.state.session.accessToken);
-          }
-          ToastManager.show(`Bem-vindo de volta, ${store.state.session.user.displayName}!`, 'success');
-          return store.state.session;
+          return await AuthService.completeSession(data);
         } catch (error) {
           console.error('[AuthService.login]', error);
           store.setState({ isLoading: false, session: null });
+          throw error;
+        }
+      }
+
+      static async exchangeGoogleCode(code) {
+        if (!code) throw new Error('Código de autenticação inválido.');
+
+        store.setState({ isLoading: true });
+
+        try {
+          const response = await fetch(`${api.baseUrl}/auth/google/exchange`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code })
+          });
+
+          if (!response.ok) {
+            const err = await response.json().catch(() => ({ detail: 'Não foi possível entrar com Google.' }));
+            throw new Error(extractErrorDetail(err, 'Não foi possível entrar com Google.'));
+          }
+
+          const data = await response.json();
+          return await AuthService.completeSession(data);
+        } catch (error) {
+          console.error('[AuthService.exchangeGoogleCode]', error);
+          store.setState({ isLoading: false, oauthProcessing: false, session: null });
           throw error;
         }
       }
@@ -3354,7 +3505,11 @@
         store.setState({
           session: null,
           selectedConversationId: null,
-          activeNav: 'dms'
+          activeNav: 'dms',
+          isLoading: false,
+          oauthProcessing: false,
+          authStep: 'choice',
+          authError: null
         });
         ToastManager.show('Sessão encerrada com segurança.', 'info');
       }
@@ -6986,6 +7141,10 @@
     const Views = {
       renderAuth(state) {
         const isLogin = state.authMode === 'login';
+        const isChoice = state.authStep !== 'email';
+        const authErrorHtml = state.authError
+          ? `<div id="auth-error-box" class="mt-4 p-3 rounded-xl bg-bip-danger/10 border border-bip-danger/30 text-xs text-bip-danger">${escapeHtml(state.authError)}</div>`
+          : `<div id="auth-error-box" class="hidden mt-4 p-3 rounded-xl bg-bip-danger/10 border border-bip-danger/30 text-xs text-bip-danger"></div>`;
         return `
           <div class="min-h-screen w-full bg-bip-bg flex flex-col justify-between p-4 sm:p-8 overflow-y-auto">
             <!-- Header minimalista igual landing page -->
@@ -7010,6 +7169,35 @@
                   <span>Workspace Noturno &amp; BIP Groups</span>
                 </div>
 
+                ${isChoice ? `
+                <h1 class="text-2xl font-bold tracking-tight text-bip-text">
+                  Bem-vindo ao Bip!
+                </h1>
+                <p class="text-xs text-bip-muted mt-1.5 leading-relaxed">
+                  Escolha como deseja continuar para acessar suas conversas e grupos.
+                </p>
+
+                ${authErrorHtml}
+
+                <div class="mt-6 flex flex-col gap-3">
+                  <button id="auth-email-choice-btn" type="button" onclick="store.setState({ authStep: 'email', authError: null })"
+                    class="w-full py-3 px-4 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-sm transition shadow-lg flex items-center justify-center gap-2">
+                    ${Assets.icon('mail', 'w-4 h-4')}
+                    <span>Continuar com e-mail</span>
+                  </button>
+                  <button id="auth-google-btn" type="button" onclick="Views.startGoogleLogin()"
+                    class="w-full py-3 px-4 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-sm transition shadow-lg flex items-center justify-center gap-2">
+                    ${Assets.icon('google', 'w-4 h-4')}
+                    <span>Continuar com Google</span>
+                  </button>
+                </div>
+                ` : `
+                <button type="button" onclick="store.setState({ authStep: 'choice', authError: null })"
+                  class="mb-4 inline-flex items-center gap-1.5 text-xs text-bip-muted hover:text-bip-text transition">
+                  ${Assets.icon('arrowLeft', 'w-3.5 h-3.5')}
+                  <span>Voltar</span>
+                </button>
+
                 <h1 class="text-2xl font-bold tracking-tight text-bip-text">
                   ${isLogin ? 'Bem-vindo de volta' : 'Crie sua conta no Bip'}
                 </h1>
@@ -7019,7 +7207,7 @@
             : 'Configure seu perfil e comece a conversar sem ruído.'}
                 </p>
 
-                <div id="auth-error-box" class="hidden mt-4 p-3 rounded-xl bg-bip-danger/10 border border-bip-danger/30 text-xs text-bip-danger"></div>
+                ${authErrorHtml}
 
                 <form onsubmit="Views.handleAuthSubmit(event)" class="mt-6 space-y-4">
                   ${!isLogin ? `
@@ -7077,6 +7265,7 @@
                     ${isLogin ? 'Cadastrar agora' : 'Fazer login'}
                   </button>
                 </div>
+                `}
               </div>
             </main>
 
@@ -7085,6 +7274,15 @@
             </footer>
           </div>
         `;
+      },
+
+      startGoogleLogin() {
+        const url = BipOAuthFlow.startUrl(api.baseUrl);
+        if (!url) {
+          ToastManager.show(BipOAuthFlow.errorMessage('invalid_request'), 'error');
+          return;
+        }
+        window.location.assign(url);
       },
 
       togglePasswordVisibility(inputId) {
@@ -8949,8 +9147,8 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
       const app = document.getElementById('app');
       if (!app) return;
 
-      // Estado de carregamento durante restauração de sessão
-      if (state.session && state.isLoading) {
+      // Estado de carregamento durante restauração de sessão ou login OAuth
+      if ((state.session || state.oauthProcessing) && state.isLoading) {
         app.innerHTML = `
           <div class="min-h-screen w-full bg-bip-bg flex items-center justify-center">
             <div class="text-center">
@@ -9041,6 +9239,54 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
 
     store.subscribe(renderAll);
     window.onload = async () => {
+      const earlyOAuthCallback = window.__bipOAuthCallback;
+      window.__bipOAuthCallback = null;
+      const oauthCallback = BipOAuthFlow.consumeCallbackUrl(
+        window.location,
+        window.history,
+        earlyOAuthCallback
+      );
+      if (oauthCallback.code) {
+        store.setState({
+          session: null,
+          isLoading: true,
+          oauthProcessing: true,
+          authStep: 'choice',
+          authError: null
+        });
+        renderAll(store.state);
+        try {
+          await AuthService.exchangeGoogleCode(oauthCallback.code);
+        } catch (e) {
+          console.error('[window.onload google exchange]', e);
+          const message = BipOAuthFlow.errorMessage('exchange_failed');
+          store.setState({
+            session: null,
+            isLoading: false,
+            oauthProcessing: false,
+            authStep: 'choice',
+            authError: message
+          });
+          renderAll(store.state);
+          ToastManager.show(message, 'error');
+        }
+        return;
+      }
+
+      if (oauthCallback.error) {
+        const message = BipOAuthFlow.errorMessage(oauthCallback.error);
+        store.setState({
+          session: null,
+          isLoading: false,
+          oauthProcessing: false,
+          authStep: 'choice',
+          authError: message
+        });
+        renderAll(store.state);
+        ToastManager.show(message, 'error');
+        return;
+      }
+
       if (store.state.session) {
         if (typeof window.connectSocketIO === 'function' && store.state.session.accessToken) {
           window.connectSocketIO(store.state.session.accessToken);

@@ -64,6 +64,10 @@ class UserService:
         if not user:
             raise InvalidCredentialsError("E-mail ou senha inválidos")
 
+        # Usuários criados via OAuth podem não possuir senha local.
+        if not user.hash_password:
+            raise InvalidCredentialsError("E-mail ou senha inválidos")
+
         is_valid_password = await verify_password(password, user.hash_password)
 
         if not is_valid_password:

@@ -24,6 +24,7 @@ from app.routers.category import router as category_router
 from app.routers.profile import router as profile_router
 from app.routers.admin import router as admin_router
 from app.routers.media import router as media_router
+from app.routers.oauth import router as oauth_router
 from app.models.conversation import Conversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.friendship import Friendship
@@ -105,6 +106,7 @@ app.include_router(category_router)
 app.include_router(profile_router)
 app.include_router(admin_router)
 app.include_router(media_router)
+app.include_router(oauth_router)
 
 # Uploads são servidos por app/routers/media.py (B2 ou disco local legado).
 
