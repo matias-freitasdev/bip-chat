@@ -69,6 +69,8 @@ login_rate_limiter = RateLimiter(max_requests=int(os.getenv("RATE_LIMIT_LOGIN", 
 register_rate_limiter = RateLimiter(max_requests=int(os.getenv("RATE_LIMIT_REGISTER", "10")), window_seconds=60)
 # Refresh: 10 tentativas por minuto por IP
 refresh_rate_limiter = RateLimiter(max_requests=int(os.getenv("RATE_LIMIT_REFRESH", "10")), window_seconds=60)
+# OAuth Google: limite por IP e ação (start/callback/exchange)
+oauth_rate_limiter = RateLimiter(max_requests=int(os.getenv("RATE_LIMIT_OAUTH", "10")), window_seconds=60)
 
 
 def check_login_rate_limit(ip: str, email: str) -> None:
@@ -114,9 +116,21 @@ def check_refresh_rate_limit(ip: str) -> None:
         )
 
 
+def check_oauth_rate_limit(ip: str, action: str) -> None:
+    """Verificar rate limit dos endpoints OAuth. Levanta HTTP 429 se excedido."""
+    allowed, retry_after = oauth_rate_limiter.is_allowed(f"oauth:{action}:ip:{ip}")
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Muitas tentativas. Tente novamente mais tarde.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
 def reset_all_rate_limiters() -> None:
     """Resetar todos os rate limiters (útil para testes)."""
     invite_code_rate_limiter.reset()
     login_rate_limiter.reset()
     register_rate_limiter.reset()
     refresh_rate_limiter.reset()
+    oauth_rate_limiter.reset()

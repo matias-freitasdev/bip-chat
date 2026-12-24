@@ -79,6 +79,45 @@ test('E2E-06 autenticação inválida é rejeitada', async ({ page, request }) =
   expect(await connect(`${base}/ws/notifications?ticket=${secondTicket}`)).not.toBe('open');
 });
 
+test('E2E-08 tela inicial oferece e-mail e Google com botões equivalentes', async ({ page }) => {
+  await page.goto('/?api=http%3A%2F%2F127.0.0.1%3A8100');
+
+  await expect(page.getByRole('heading', { name: 'Bem-vindo ao Bip!' })).toBeVisible();
+  const emailButton = page.locator('#auth-email-choice-btn');
+  const googleButton = page.locator('#auth-google-btn');
+  await expect(emailButton).toHaveText('Continuar com e-mail');
+  await expect(googleButton).toHaveText('Continuar com Google');
+
+  const emailBox = await emailButton.boundingBox();
+  const googleBox = await googleButton.boundingBox();
+  expect(Math.round(emailBox.width)).toBe(Math.round(googleBox.width));
+  expect(Math.round(emailBox.height)).toBe(Math.round(googleBox.height));
+  expect(googleBox.y).toBeGreaterThan(emailBox.y + emailBox.height - 1);
+
+  const bodyText = await page.locator('#app').innerText();
+  expect(bodyText).not.toMatch(/(^|\n)\s*OU\s*($|\n)/);
+
+  await emailButton.click();
+  await expect(page.locator('#auth-email')).toBeVisible();
+  await page.getByRole('button', { name: 'Voltar' }).click();
+  await expect(googleButton).toBeVisible();
+});
+
+test('E2E-09 retorno OAuth com erro usa mensagem segura e limpa a URL', async ({ page }) => {
+  const payload = encodeURIComponent('<img src=x onerror=alert(1)>');
+  await page.goto(
+    `/?api=http%3A%2F%2F127.0.0.1%3A8100&oauth_error=${payload}&manter=1`
+  );
+
+  await expect(page.getByRole('heading', { name: 'Bem-vindo ao Bip!' })).toBeVisible();
+  await expect(page.locator('#auth-error-box')).toHaveText(
+    'Não foi possível entrar com Google. Tente novamente.'
+  );
+  expect(await page.locator('#auth-error-box img').count()).toBe(0);
+  expect(page.url()).not.toContain('oauth_error');
+  expect(page.url()).toContain('manter=1');
+});
+
 test('E2E-07 credenciais não aparecem nas URLs nem no console', async ({ page, request }) => {
   const user = await createUser(request, 'creds');
   const observed = watch(page);

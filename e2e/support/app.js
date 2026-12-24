@@ -56,8 +56,14 @@ async function openApp(page) {
   await page.goto(`/?api=${encodeURIComponent(API)}`);
 }
 
+async function chooseEmailLogin(page) {
+  await page.click('#auth-email-choice-btn');
+  await expect(page.locator('#auth-email')).toBeVisible();
+}
+
 async function loginViaUi(page, user) {
   await openApp(page);
+  await chooseEmailLogin(page);
   await page.fill('#auth-email', user.email);
   await page.fill('#auth-password', user.password);
   await page.click('#auth-submit-btn');
@@ -97,6 +103,7 @@ module.exports = {
   makeFriends,
   createConversation,
   openApp,
+  chooseEmailLogin,
   loginViaUi,
   watch,
   waitTicket,

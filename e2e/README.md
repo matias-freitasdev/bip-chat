@@ -12,6 +12,8 @@ Cobertura:
 - E2E-05: logout encerra as conexões e não reconecta.
 - E2E-06: autenticação inválida (ticket inexistente/reutilizado, JWT na URL).
 - E2E-07: JWT e ticket não aparecem em URLs nem no console.
+- E2E-08: tela inicial com escolha entre e-mail e Google.
+- E2E-09: retorno OAuth com erro seguro e limpeza da URL.
 
 ## Pré-requisitos
 

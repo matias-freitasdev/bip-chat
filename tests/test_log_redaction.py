@@ -21,9 +21,22 @@ def test_redact_query_credentials():
     )
 
 
+def test_redact_oauth_credentials():
+    text = (
+        "/auth/google/callback?code=abc123&state=xyz789&id_token=jwt.valor&"
+        "oauth_code=handoff&client_secret=segredo"
+    )
+    redacted = redact_secrets(text)
+    for secret in ("abc123", "xyz789", "jwt.valor", "handoff", "segredo"):
+        assert secret not in redacted
+    assert redacted.count(REDACTED) == 5
+
+
 def test_redact_preserves_normal_text():
     assert redact_secrets("texto normal sem segredo") == "texto normal sem segredo"
     assert redact_secrets("ticket_id=5") == "ticket_id=5"
+    assert redact_secrets("status_code=200") == "status_code=200"
+    assert redact_secrets("error_code=invalid") == "error_code=invalid"
     assert redact_secrets(None) is None
 
 
