@@ -321,3 +321,94 @@ class TestGroupInvitations:
         invites = [n for n in notifications if n["type"] == "group_invite_received"]
         assert len(invites) == 1
 
+
+class TestGroupChannelAccessAfterInvitation:
+    """Membro que entra por convite deve acessar todos os canais do grupo."""
+
+    async def test_member_can_read_and_send_in_all_channels(self, client):
+        headers_owner, owner_id, headers_member, member_id = await _make_friends(
+            client, "gchacc_a", "gchacc_b"
+        )
+        headers_outsider, outsider_id = await _auth_header(
+            client, "gchacc_c", "gchacc_c"
+        )
+        group_id = await _create_group(client, headers_owner, "Grupo Acesso Canais")
+
+        # Categoria + canal criados ANTES de o membro entrar no grupo.
+        resp = await client.post(
+            f"/groups/{group_id}/categories",
+            headers=headers_owner,
+            json={"name": "Categoria Acesso"},
+        )
+        assert resp.status_code == 201, resp.text
+        category_id = resp.json()["id"]
+
+        resp = await client.post(
+            f"/groups/{group_id}/channels",
+            headers=headers_owner,
+            json={"name": "canal-acesso", "category_id": category_id},
+        )
+        assert resp.status_code == 201, resp.text
+        conv_id = resp.json()["conversation_id"]
+
+        # OWNER envia a primeira mensagem.
+        resp = await client.post(
+            f"/conversations/{conv_id}/messages",
+            headers=headers_owner,
+            json={"content": "mensagem do owner"},
+        )
+        assert resp.status_code == 201, resp.text
+        owner_message_id = resp.json()["id"]
+
+        # MEMBER entra por convite.
+        resp = await client.post(
+            f"/groups/{group_id}/invitations",
+            headers=headers_owner,
+            json={"invitee_id": member_id},
+        )
+        assert resp.status_code == 201, resp.text
+        invitation_id = resp.json()["id"]
+        resp = await client.post(
+            f"/groups/invitations/{invitation_id}/respond",
+            headers=headers_member,
+            json={"accept": True},
+        )
+        assert resp.status_code == 200, resp.text
+
+        # MEMBER lê o histórico do canal.
+        resp = await client.get(
+            f"/conversations/{conv_id}/messages", headers=headers_member
+        )
+        assert resp.status_code == 200, resp.text
+        assert [m["id"] for m in resp.json()] == [owner_message_id]
+
+        # MEMBER envia mensagem no canal.
+        resp = await client.post(
+            f"/conversations/{conv_id}/messages",
+            headers=headers_member,
+            json={"content": "mensagem do membro"},
+        )
+        assert resp.status_code == 201, resp.text
+        member_message_id = resp.json()["id"]
+
+        # OWNER recebe a mensagem do MEMBER no histórico.
+        resp = await client.get(
+            f"/conversations/{conv_id}/messages", headers=headers_owner
+        )
+        assert resp.status_code == 200, resp.text
+        ids = [m["id"] for m in resp.json()]
+        assert owner_message_id in ids
+        assert member_message_id in ids
+
+        # Usuário externo continua sem acesso (leitura e escrita).
+        resp = await client.get(
+            f"/conversations/{conv_id}/messages", headers=headers_outsider
+        )
+        assert resp.status_code == 403
+        resp = await client.post(
+            f"/conversations/{conv_id}/messages",
+            headers=headers_outsider,
+            json={"content": "intruso"},
+        )
+        assert resp.status_code == 403
+

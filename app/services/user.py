@@ -54,12 +54,12 @@ class UserService:
 
     async def _authenticate_user(self, raw_email: str, password: str) -> User:
         # Try to find user by normalized email first
-        email = self._normalize_email(raw_email)
-        user = await self.repository.get_by_email(email)
+        normalized_email = self._normalize_email(raw_email)
+        user = await self.repository.get_by_email(normalized_email)
 
-        # If not found by email, try by username
+        # If not found by email, try by username (preserve original case)
         if not user:
-            user = await self.repository.get_by_username(email)
+            user = await self.repository.get_by_username(raw_email.strip())
 
         if not user:
             raise InvalidCredentialsError("E-mail ou senha inválidos")

@@ -134,6 +134,23 @@ class TestAuthentication:
         })
         assert resp.status_code == 401
 
+    async def test_login_by_username_preserves_case(self, client):
+        email = unique_email("mixedcase")
+        username = unique_username("MixedCaseUser")
+        await client.post("/users/register", json={
+            "username": username,
+            "email": email,
+            "password": "Str0ng!Pass",
+        })
+        resp = await client.post("/users/login", data={
+            "username": username,
+            "password": "Str0ng!Pass",
+        })
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "access_token" in data
+        assert data["token_type"] == "bearer"
+
 
 class TestUserSearch:
     async def _auth_header(self, client, base_username, base_email, password):

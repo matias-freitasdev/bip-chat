@@ -196,31 +196,33 @@ class GroupInvitationService:
                 member = GroupMember(
                     group_id=invitation.group_id,
                     user_id=invitee_id,
-                    role="member",
+                    role="MEMBER",
                 )
                 self.session.add(member)
 
-            # Buscar ou criar conversa do grupo
-            statement = None
-            from sqlmodel import select
-            statement = select(Conversation).where(Conversation.group_id == invitation.group_id)
-            result = await self.session.exec(statement)
-            conversation = result.first()
-            if not conversation:
+            # Garantir o convidado como participante de TODAS as conversas
+            # (canais) do grupo, não apenas da primeira. Sem isso, quem entra
+            # por convite recebe 403 ao abrir canais criados antes da entrada.
+            result = await self.session.exec(
+                select(Conversation).where(Conversation.group_id == invitation.group_id)
+            )
+            conversations = result.all()
+            if not conversations:
                 conversation = Conversation(group_id=invitation.group_id)
                 self.session.add(conversation)
                 await self.session.flush()
+                conversations = [conversation]
 
-            # Adicionar como participante da conversa do grupo (se ainda não for)
-            already_participant = await self.conversation_repo.check_participation(
-                conversation.id, invitee_id
-            )
-            if not already_participant:
-                participant = ConversationParticipant(
-                    user_id=invitee_id,
-                    conversation_id=conversation.id,
+            for conversation in conversations:
+                already_participant = await self.conversation_repo.check_participation(
+                    conversation.id, invitee_id
                 )
-                self.session.add(participant)
+                if not already_participant:
+                    participant = ConversationParticipant(
+                        user_id=invitee_id,
+                        conversation_id=conversation.id,
+                    )
+                    self.session.add(participant)
 
         # Notificar o inviter sobre a resposta (idempotente)
         invitee = await self.user_repo.get_by_id(invitee_id)
