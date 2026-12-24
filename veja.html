@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <script>
     // ==== BIP_OAUTH_EARLY_CALLBACK_START ====
-    (function () {
+    const takeInitialOAuthCallback = (() => {
       const params = new URLSearchParams(window.location.search || '');
       const rawCode = (params.get('oauth_code') || '').trim();
       const rawError = (params.get('oauth_error') || '').trim();
@@ -23,7 +23,12 @@
           } catch (e) { }
         }
       }
-      window.__bipOAuthCallback = Object.freeze({ code, error: rawError });
+      let pending = { code, error: rawError };
+      return () => {
+        const result = pending;
+        pending = null;
+        return result;
+      };
     })();
     // ==== BIP_OAUTH_EARLY_CALLBACK_END ====
   </script>
@@ -9239,12 +9244,10 @@ ${m.senderAvatar ? `<img src="${escapeAttr(api.baseUrl + (m.senderAvatar || ''))
 
     store.subscribe(renderAll);
     window.onload = async () => {
-      const earlyOAuthCallback = window.__bipOAuthCallback;
-      window.__bipOAuthCallback = null;
       const oauthCallback = BipOAuthFlow.consumeCallbackUrl(
         window.location,
         window.history,
-        earlyOAuthCallback
+        takeInitialOAuthCallback()
       );
       if (oauthCallback.code) {
         store.setState({

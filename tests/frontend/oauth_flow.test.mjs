@@ -306,78 +306,103 @@ const earlyStart = html.indexOf(EARLY_START);
 const earlyEnd = html.indexOf(EARLY_END);
 const firstExternalScript = html.indexOf('<script src=');
 assert.ok(earlyStart >= 0 && earlyEnd > earlyStart, 'bloco OAuth antecipado não encontrado');
+assert.ok(earlyEnd < html.indexOf('<body'), 'captura OAuth deve ocorrer antes do body');
 assert.ok(
-  firstExternalScript > earlyEnd,
+  firstExternalScript === -1 || firstExternalScript > earlyEnd,
   'limpeza antecipada do OAuth deve ocorrer antes dos scripts externos'
 );
 const earlyBlock = html.slice(earlyStart, earlyEnd);
 
 function runEarlyCallback({ search = '', pathname = '/', hash = '' } = {}) {
   const calls = [];
-  const sandbox = {
-    window: {
-      location: { search, pathname, hash },
-      history: {
-        replaceState(state, title, url) {
-          calls.push(url);
-        },
+  const windowObject = {
+    location: { search, pathname, hash },
+    history: {
+      replaceState(state, title, url) {
+        calls.push(url);
       },
     },
-    URLSearchParams,
   };
-  vm.runInContext(earlyBlock, vm.createContext(sandbox), {
+  const sandbox = { window: windowObject, URLSearchParams };
+  const context = vm.createContext(sandbox);
+  vm.runInContext(earlyBlock, context, {
     filename: 'veja.html#BIP_OAUTH_EARLY_CALLBACK',
   });
+  const consume = vm.runInContext('takeInitialOAuthCallback', context);
   return {
-    callback: { ...sandbox.window.__bipOAuthCallback },
+    consume,
+    windowObject,
+    globalKeys: Object.getOwnPropertyNames(sandbox),
     calls,
   };
 }
 
-test('10. limpeza antecipada captura e remove oauth_code antes do onload', () => {
+test('10. captura inicial remove oauth_code da URL sem expor handoff em window', () => {
   const result = runEarlyCallback({
     search: '?api=http%3A%2F%2F127.0.0.1%3A8100&oauth_code=handoff123&x=1',
     pathname: '/veja.html',
     hash: '#topo',
   });
-  assert.deepEqual(result.callback, { code: 'handoff123', error: '' });
+  assert.deepEqual(plain(result.consume()), { code: 'handoff123', error: '' });
+  assert.equal(result.consume(), null);
   assert.deepEqual(result.calls, [
     '/veja.html?api=http%3A%2F%2F127.0.0.1%3A8100&x=1#topo',
   ]);
   assert.equal(result.calls[0].includes('handoff123'), false);
 
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(result.windowObject, '__bipOAuthCallback'),
+    false
+  );
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(result.windowObject, 'takeInitialOAuthCallback'),
+    false
+  );
+  assert.equal(
+    JSON.stringify(Object.keys(result.windowObject)).includes('handoff123'),
+    false
+  );
+  assert.equal(result.globalKeys.includes('__bipOAuthCallback'), false);
+  assert.equal(result.globalKeys.includes('takeInitialOAuthCallback'), false);
+
   const history = fakeHistory();
   const consumed = consumeCallbackUrl(
     fakeLocation('/?api=http%3A%2F%2F127.0.0.1%3A8100', '/veja.html', '#topo'),
     history,
-    result.callback
+    { code: 'handoff123', error: '' }
   );
   assert.deepEqual(plain(consumed), { code: 'handoff123', error: '' });
   assert.deepEqual(history.calls, []);
-
-  const clean = consumeCallbackUrl(
-    fakeLocation('?api=http%3A%2F%2Fapi'),
-    history
-  );
-  assert.deepEqual(plain(clean), { code: '', error: '' });
 });
 
-test('10b. limpeza antecipada trata oauth_error, código inválido e URL limpa', () => {
+test('10b. captura inicial trata oauth_error, código inválido e URL limpa', () => {
   const errorResult = runEarlyCallback({
     search: '?oauth_error=account_exists&manter=1',
     pathname: '/',
   });
-  assert.deepEqual(errorResult.callback, { code: '', error: 'account_exists' });
+  assert.deepEqual(plain(errorResult.consume()), { code: '', error: 'account_exists' });
   assert.deepEqual(errorResult.calls, ['/?manter=1']);
 
   const invalid = runEarlyCallback({
     search: `?oauth_code=${'a'.repeat(513)}&api=http%3A%2F%2Fapi`,
     pathname: '/',
   });
-  assert.deepEqual(invalid.callback, { code: '', error: '' });
+  assert.deepEqual(plain(invalid.consume()), { code: '', error: '' });
   assert.deepEqual(invalid.calls, ['/?api=http%3A%2F%2Fapi']);
 
   const clean = runEarlyCallback({ search: '?api=http%3A%2F%2Fapi', pathname: '/' });
-  assert.deepEqual(clean.callback, { code: '', error: '' });
+  assert.deepEqual(plain(clean.consume()), { code: '', error: '' });
   assert.deepEqual(clean.calls, []);
+});
+
+test('10c. handoff não é exposto como variável global em veja.html', () => {
+  assert.equal(html.includes('__bipOAuthCallback'), false);
+  assert.equal(/\bwindow\s*\[[^\]]*oauth/i.test(html), false);
+  assert.equal(/window\.[A-Za-z_$][\w$]*\s*=/.test(earlyBlock), false);
+  assert.equal(earlyBlock.includes('window.location'), true);
+  assert.equal(earlyBlock.includes('window.history'), true);
+  assert.match(
+    html,
+    /const oauthCallback = BipOAuthFlow\.consumeCallbackUrl\(\s*window\.location,\s*window\.history,\s*takeInitialOAuthCallback\(\)\s*\)/
+  );
 });
