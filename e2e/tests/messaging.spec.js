@@ -26,8 +26,8 @@ test('E2E-02 WebSocket de conversa e troca de mensagens', async ({ browser, requ
     await loginViaUi(pageA, alice);
     await loginViaUi(pageB, bob);
 
-    await pageA.locator(`button[onclick="Actions.selectConversation(${conversationId})"]`).click();
-    await pageB.locator(`button[onclick="Actions.selectConversation(${conversationId})"]`).click();
+    await pageA.locator(`[data-action="select-dm"][data-id="${conversationId}"]`).click();
+    await pageB.locator(`[data-action="select-dm"][data-id="${conversationId}"]`).click();
     await expect(pageA.locator('#chat-message-input')).toBeVisible();
     await expect(pageB.locator('#chat-message-input')).toBeVisible();
 

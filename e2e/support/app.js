@@ -54,20 +54,21 @@ async function createConversation(request, owner, otherId) {
 
 async function openApp(page) {
   await page.goto(`/?api=${encodeURIComponent(API)}`);
+  await expect(page.locator('#auth-view')).toBeVisible();
 }
 
 async function chooseEmailLogin(page) {
-  await page.click('#auth-email-choice-btn');
-  await expect(page.locator('#auth-email')).toBeVisible();
+  await expect(page.locator('#auth-identifier')).toBeVisible();
 }
 
 async function loginViaUi(page, user) {
   await openApp(page);
   await chooseEmailLogin(page);
-  await page.fill('#auth-email', user.email);
+  await page.fill('#auth-identifier', user.email);
   await page.fill('#auth-password', user.password);
-  await page.click('#auth-submit-btn');
-  await expect(page.locator('button[title="Sair da conta"]')).toBeVisible();
+  await page.click('#auth-submit');
+  await expect(page.locator('#app-view')).toBeVisible();
+  await expect(page.locator('#btn-logout')).toBeVisible();
 }
 
 function watch(page) {
@@ -96,9 +97,34 @@ function waitTicket(page) {
   );
 }
 
+function latestDbPath() {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = path.join(__dirname, '..', '.tmp');
+  const files = fs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.db'))
+    .map((name) => path.join(dir, name))
+    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+  return files[0] || null;
+}
+
+function promoteToAdmin(userId) {
+  const { DatabaseSync } = require('node:sqlite');
+  const dbPath = latestDbPath();
+  if (!dbPath) throw new Error('Banco E2E não encontrado');
+  const db = new DatabaseSync(dbPath);
+  try {
+    db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(userId);
+  } finally {
+    db.close();
+  }
+}
+
 module.exports = {
   API,
   WEB,
+  unique,
   createUser,
   makeFriends,
   createConversation,
@@ -107,4 +133,5 @@ module.exports = {
   loginViaUi,
   watch,
   waitTicket,
+  promoteToAdmin,
 };
