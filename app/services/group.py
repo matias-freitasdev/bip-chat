@@ -445,7 +445,7 @@ class GroupService:
             if participant:
                 await self.session.delete(participant)
             # Invalidar conexões WebSocket abertas para este usuário nesta conversa
-            manager.kick_user(conversation.id, target_user_id)
+            await manager.kick_user(conversation.id, target_user_id)
 
         await self.session.commit()
         await self.member_repo.remove_member(target_member)
@@ -494,7 +494,7 @@ class GroupService:
             if participant:
                 await self.session.delete(participant)
             # Invalidar conexões WebSocket abertas para este usuário nesta conversa
-            manager.kick_user(conversation.id, current_user.id)
+            await manager.kick_user(conversation.id, current_user.id)
 
         await self.session.commit()
         await self.member_repo.remove_member(member)
