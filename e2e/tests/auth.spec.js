@@ -79,28 +79,22 @@ test('E2E-06 autenticação inválida é rejeitada', async ({ page, request }) =
   expect(await connect(`${base}/ws/notifications?ticket=${secondTicket}`)).not.toBe('open');
 });
 
-test('E2E-08 tela inicial oferece e-mail e Google com botões equivalentes', async ({ page }) => {
+test('E2E-08 tela inicial oferece login por e-mail/usuário, cadastro e Google', async ({ page }) => {
   await page.goto('/?api=http%3A%2F%2F127.0.0.1%3A8100');
 
-  await expect(page.getByRole('heading', { name: 'Bem-vindo ao Bip!' })).toBeVisible();
-  const emailButton = page.locator('#auth-email-choice-btn');
-  const googleButton = page.locator('#auth-google-btn');
-  await expect(emailButton).toHaveText('Continuar com e-mail');
-  await expect(googleButton).toHaveText('Continuar com Google');
+  await expect(page.locator('#auth-view')).toBeVisible();
+  await expect(page.locator('#auth-identifier')).toBeVisible();
+  await expect(page.locator('#auth-password')).toBeVisible();
+  await expect(page.locator('#auth-submit')).toBeVisible();
 
-  const emailBox = await emailButton.boundingBox();
-  const googleBox = await googleButton.boundingBox();
-  expect(Math.round(emailBox.width)).toBe(Math.round(googleBox.width));
-  expect(Math.round(emailBox.height)).toBe(Math.round(googleBox.height));
-  expect(googleBox.y).toBeGreaterThan(emailBox.y + emailBox.height - 1);
+  const googleButton = page.locator('#btn-google-oauth');
+  await expect(googleButton).toContainText('Continuar com Google');
 
-  const bodyText = await page.locator('#app').innerText();
-  expect(bodyText).not.toMatch(/(^|\n)\s*OU\s*($|\n)/);
-
-  await emailButton.click();
-  await expect(page.locator('#auth-email')).toBeVisible();
-  await page.getByRole('button', { name: 'Voltar' }).click();
-  await expect(googleButton).toBeVisible();
+  await page.click('[data-auth-tab="register"]');
+  await expect(page.locator('#auth-register-fields')).toBeVisible();
+  await expect(page.locator('#auth-login-fields')).toBeHidden();
+  await page.click('[data-auth-tab="login"]');
+  await expect(page.locator('#auth-login-fields')).toBeVisible();
 });
 
 test('E2E-09 retorno OAuth com erro usa mensagem segura e limpa a URL', async ({ page }) => {
@@ -109,7 +103,7 @@ test('E2E-09 retorno OAuth com erro usa mensagem segura e limpa a URL', async ({
     `/?api=http%3A%2F%2F127.0.0.1%3A8100&oauth_error=${payload}&manter=1`
   );
 
-  await expect(page.getByRole('heading', { name: 'Bem-vindo ao Bip!' })).toBeVisible();
+  await expect(page.locator('#auth-view')).toBeVisible();
   await expect(page.locator('#auth-error-box')).toHaveText(
     'Não foi possível entrar com Google. Tente novamente.'
   );

@@ -150,22 +150,26 @@ test('6b. startUrl rejeita esquemas perigosos e URLs inválidas', () => {
   }
 });
 
-test('7. tela inicial tem os dois botões empilhados e equivalentes, sem separador OU', () => {
-  const authStart = html.indexOf('renderAuth(state) {');
-  const authEnd = html.indexOf('startGoogleLogin() {', authStart);
+test('7. tela inicial oferece login por e-mail/usuário, cadastro e Google', () => {
+  const authStart = html.indexOf('function renderAuth(state) {');
+  const authEnd = html.indexOf('async function startGoogleLogin() {', authStart);
   assert.ok(authStart >= 0 && authEnd > authStart, 'renderAuth não encontrado');
   const authSection = html.slice(authStart, authEnd);
 
-  assert.ok(authSection.includes('Bem-vindo ao Bip!'));
-  assert.ok(authSection.includes('Continuar com e-mail'));
-  assert.ok(authSection.includes('Continuar com Google'));
-  assert.ok(authSection.includes('flex-col gap-3'));
-  assert.equal(authSection.includes('>OU<'), false);
-  assert.equal(/\bOU\b/.test(authSection), false);
+  assert.ok(authSection.includes('authMode'));
+  assert.ok(authSection.includes('authBusy'));
+  assert.ok(authSection.includes('oauthProcessing'));
 
-  const buttonClass =
-    'class="w-full py-3 px-4 rounded-xl bg-bip-sand hover:bg-bip-sandHover text-bip-bg font-semibold text-sm transition shadow-lg flex items-center justify-center gap-2"';
-  assert.equal(authSection.split(buttonClass).length - 1, 2);
+  assert.ok(html.includes('data-auth-tab="login"'));
+  assert.ok(html.includes('data-auth-tab="register"'));
+  assert.ok(html.includes('id="auth-identifier"'));
+  assert.ok(html.includes('id="auth-password"'));
+  assert.ok(html.includes('id="auth-submit"'));
+  assert.ok(html.includes('id="auth-username"'));
+  assert.ok(html.includes('id="auth-email"'));
+  assert.ok(html.includes('id="btn-google-oauth"'));
+  assert.ok(html.includes('Continuar com Google'));
+  assert.equal(html.includes('__BIP_GOOGLE_AUTH_URL__'), false);
 });
 
 test('8. segredo do cliente Google nunca aparece no frontend', () => {
@@ -306,7 +310,7 @@ const earlyStart = html.indexOf(EARLY_START);
 const earlyEnd = html.indexOf(EARLY_END);
 const firstExternalScript = html.indexOf('<script src=');
 assert.ok(earlyStart >= 0 && earlyEnd > earlyStart, 'bloco OAuth antecipado não encontrado');
-assert.ok(earlyEnd < html.indexOf('<body'), 'captura OAuth deve ocorrer antes do body');
+assert.ok(earlyEnd < html.indexOf('<body>'), 'captura OAuth deve ocorrer antes do body');
 assert.ok(
   firstExternalScript === -1 || firstExternalScript > earlyEnd,
   'limpeza antecipada do OAuth deve ocorrer antes dos scripts externos'
@@ -401,8 +405,81 @@ test('10c. handoff não é exposto como variável global em veja.html', () => {
   assert.equal(/window\.[A-Za-z_$][\w$]*\s*=/.test(earlyBlock), false);
   assert.equal(earlyBlock.includes('window.location'), true);
   assert.equal(earlyBlock.includes('window.history'), true);
-  assert.match(
-    html,
-    /const oauthCallback = BipOAuthFlow\.consumeCallbackUrl\(\s*window\.location,\s*window\.history,\s*takeInitialOAuthCallback\(\)\s*\)/
-  );
+});
+
+function loadCompleteOAuthCallback(initialResult) {
+  const cbStart = html.indexOf('async function completeOAuthCallback() {');
+  const cbEnd = html.indexOf('function switchAuthMode(mode) {', cbStart);
+  assert.ok(cbStart >= 0 && cbEnd > cbStart, 'completeOAuthCallback não encontrado');
+  const source = html.slice(cbStart, cbEnd);
+  const calls = { exchange: [], applyTokens: [], setMe: [], clearTokens: 0, enterApp: 0 };
+  const state = { screen: 'auth', authError: '', oauthProcessing: false };
+  const sandbox = {
+    takeInitialOAuthCallback: () => initialResult,
+    BipOAuthFlow: context.window.BipOAuthFlow,
+    state,
+    renderAll() {},
+    api: {
+      auth: {
+        async exchangeGoogle(code) {
+          calls.exchange.push(code);
+          return { access_token: 'access-1', refresh_token: 'refresh-1' };
+        },
+      },
+      users: {
+        async me() {
+          return { id: 7, username: 'google-user' };
+        },
+      },
+    },
+    applyTokens(tokens) {
+      calls.applyTokens.push(tokens);
+    },
+    setMe(user) {
+      calls.setMe.push(user);
+    },
+    async enterApp() {
+      calls.enterApp += 1;
+    },
+    http: {
+      clearTokens() {
+        calls.clearTokens += 1;
+      },
+    },
+    apiErrorMessage(error, fallback) {
+      return fallback;
+    },
+  };
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(source, ctx, { filename: 'veja.html#completeOAuthCallback' });
+  return {
+    run: () => vm.runInContext('completeOAuthCallback()', ctx),
+    calls,
+    state,
+  };
+}
+
+test('11. callback completo troca o handoff privado por tokens e entra no app', async () => {
+  const flow = loadCompleteOAuthCallback({ code: 'handoff123', error: '' });
+  assert.equal(await flow.run(), true);
+  assert.deepEqual(flow.calls.exchange, ['handoff123']);
+  assert.deepEqual(flow.calls.applyTokens, [
+    { access_token: 'access-1', refresh_token: 'refresh-1' },
+  ]);
+  assert.deepEqual(flow.calls.setMe, [{ id: 7, username: 'google-user' }]);
+  assert.equal(flow.calls.enterApp, 1);
+  assert.equal(flow.calls.clearTokens, 0);
+  assert.equal(flow.state.oauthProcessing, false);
+});
+
+test('11b. callback completo trata erro sem trocar código e ausência de callback', async () => {
+  const errorFlow = loadCompleteOAuthCallback({ code: '', error: 'cancelled' });
+  assert.equal(await errorFlow.run(), true);
+  assert.deepEqual(errorFlow.calls.exchange, []);
+  assert.equal(errorFlow.calls.enterApp, 0);
+  assert.match(errorFlow.state.authError, /cancelado/);
+
+  const emptyFlow = loadCompleteOAuthCallback({ code: '', error: '' });
+  assert.equal(await emptyFlow.run(), false);
+  assert.deepEqual(emptyFlow.calls.exchange, []);
 });
